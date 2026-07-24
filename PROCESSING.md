@@ -18,7 +18,7 @@
 |-----------|----|---------------------------------------------------------|
 | 项目基础架构    | ✅  | 依赖包、入口配置、Material 3 主题、路由、数据库                           |
 | 数据层       | ✅  | Order/Invoice/OcrResult/InvoiceOrderRelation 模型、仓库层、服务层 |
-| 状态管理      | ✅  | Riverpod StateNotifier (order/invoice/ocr)              |
+| 状态管理      | ✅  | Riverpod 3 Notifier / NotifierProvider（订单、发票、识别与导出） |
 | UI组件库     | ✅  | `AppCard`、按钮、字段与状态标签使用扁平不透明填充和等宽细描边；`AppNotice` 将成功、警告、错误、信息及联动反馈统一为状态栏下方的顶部纸签；顶栏、导航、Sheet 与 Dialog 仅在需要区分悬浮层级时使用有界高实色模糊 |
 | 报销装订轨视觉系统 | ✅ | 全局 Tinos + Noto Serif SC 衬线体系、扁平控件、连续四栏导航、独立新增侧键、连续月账页、浅暗色与减少动态效果支持；Android 系统栏使用 edge-to-edge 并适配手势导航安全区 |
 | 订单管理      | ✅  | “订单列表”使用透明顶栏，筛选条紧接标题区、左缘与标题及账页的 16dp 边线对齐，并以透明背景固定在滚动视口上方；搜索、今日和月份条件持续显示为可清除标签；展示、排序、筛选、搜索及统计统一使用业务日期；保存前按附件哈希、订单号及商家+日期+金额分级提示重复记录 |
@@ -32,7 +32,7 @@
 | 完整报销流程  | ✅  | 按订单/按发票双依据选择；日期筛选、清除日期和手动刷新保留完整选择，并持续披露筛选范围外已选数量；全选/反选仅作用当前可见项；三类材料生成期间冻结参数并拦截返回，完成页逐项显示结果、打开/预览/分享/重试，支持分享全部与按需 ZIP |
 | 待关联发票订单 | ✅  | 原“开票助手”的用户可见名称；默认全部日期，按店铺聚合尚未关联发票的订单，并可批量预选订单新建发票及写入关联 |
 | 分享功能      | ✅  | 图片/PDF 分享导入支持“稍后处理”保留当前待办，另设需确认的“放弃全部”；导出结果支持单项分享、分享全部和可选 ZIP |
-| PDF预览     | ✅  | syncfusion_flutter_pdfviewer                            |
+| PDF预览     | ✅  | pdfrx / PDFium                                          |
 | 设置        | ✅  | 从主导航移出，由首页齿轮进入；整合模型、存储、清理、备份、隐私、开源、版本、更新与应用信息 |
 | 数据清理      | ✅  | 订单/发票清理只允许直选当前筛选可见项；级联带入范围外记录时持续披露隐藏数量并计入完整金额；实际删除期间明确拦截返回，完成结果确认后再离开 |
 | OCR引擎     | ✅  | RapidOcrAndroidOnnx；取消识别会使当前请求失效，迟到结果不得回填表单 |
@@ -181,15 +181,15 @@ assets/
     ├── privacy_policy.md          # 隐私政策 Markdown 文档
     └── open_source.md             # 开源信息 Markdown 文档
 
-docs/design/
-├── fresh-redesign/                 # 晨雾视觉探索稿，不作为页面内容基线
-├── hybrid-redesign/                # 历史混合方案，不作为页面内容基线
-├── ledger-redesign/                # 历史墨色账簿方案，不作为页面内容基线
-├── morning-ledger-ce04/            # 历史 ce04 首页 Golden Gallery
-├── morning-ledger-mid-bold-preview/ # 已否决的“单张连续归档页”候选稿
-├── morning-ledger-relief-island-preview/ # 已确认并迁移的“晨雾浮签·实体层与悬浮岛”设计基准
-├── reimbursement-binding-preview/  # 已确认并迁移 Flutter 的整体信息架构基准
-└── reimbursement-export-mode-preview/ # 已确认并迁移的报销双依据选择高保真基准
+docs/screenshots/
+├── 01-home-workbench.png            # v1.0.0 README 首页工作台截图
+├── 02-order-ledger.png              # 订单连续账页
+├── 03-invoice-ledger.png            # 发票连续账页
+├── 04-unlinked-orders.png           # 待关联发票订单
+├── 05-reimbursement-selection.png   # 报销范围选择
+├── 06-export-options.png            # 三类材料导出选项
+├── 07-export-result.png             # 实际导出成功结果
+└── 08-settings.png                  # 设置与 v1.0.0 版本信息
 
 android/app/src/main/
 ├── cpp/
@@ -237,7 +237,7 @@ tools/
 
 ### 页面内容与功能基线
 
-- `docs/design/reimbursement-binding-preview/` 与 `reimbursement-export-mode-preview/` 已升级为当前信息架构与报销选择页视觉基准；旧 `ce04b3c` 哈希冻结契约已退役，导航、快捷任务、双依据报销选择、连续账页、衬线字体和雾边等长期语义由业务单元测试、Widget 测试与真实 Golden 共同约束，不再保留迁移期的源码字符串冻结测试。
+- 当前信息架构与报销选择页已经迁移到真实 Flutter；临时 HTML 设计稿仅供本地开发参考，不进入 Git。旧 `ce04b3c` 哈希冻结契约已退役，导航、快捷任务、双依据报销选择、连续账页、衬线字体和雾边等长期语义由业务单元测试、Widget 测试与真实 Golden 共同约束，不再保留迁移期的源码字符串冻结测试。
 - 主导航连续呈现“首页—订单—发票—报销”。新增不再打断导航，作为右侧同高收件侧键打开“新增”；待处理分享资料可从该入口恢复，添加订单和添加发票仍使用原录入路由。
 - Android BACK 始终由 Flutter 框架先处理，避免多 Navigator 的分支根页错误覆盖主壳返回能力；到达主壳时，第一次只显示顶部“再次返回回到桌面”提示，2 秒内第二次才将应用移到后台。详情页与设置页仍正常逐级返回，切换主导航或离开前台会重置确认窗口。
 - “设置”移出主导航，由首页顶栏齿轮进入。模型、存储、数据清理、备份还原、隐私、开源、版本更新、GitHub 和隐藏日志导出能力继续保留。
@@ -266,20 +266,20 @@ tools/
 - `LedgerMonthSummary`、`HomeOverview`、`ExportState`、`InvoiceExportState` 和兼容的 `ReimbursementState` 都是只读或进程内投影，不写入数据库。订单与发票 UI 仍是长列表虚拟化，不把性能测试中的“40 条一页”声明为产品分页规则。
 - `test/performance/ledger_sqlite_performance_test.dart` 使用 1,000 条订单、500 张发票和 36 个月的真实 SQLite 夹具，包含 40 条一页的查询工作负载、月份汇总、连续筛选和分块关系查询；其中“40 条”是 DAO 性能测试参数，不是当前 UI 的分页行为。
 
-### 设计预览与回归资产
+### 发布截图与回归资产
 
-- `docs/design/ledger-redesign/`、`fresh-redesign/`、`hybrid-redesign/` 与 `morning-ledger-*` 保存历史探索或前代视觉，不再作为当前页面验收标准。
-- `docs/design/reimbursement-binding-preview/` 是已迁移的整体信息架构基准；`reimbursement-export-mode-preview/` 补充已迁移的报销一级页面，覆盖默认按订单、下拉展开与按发票三种状态。迁移后的首页三入口重排、透明顶栏操作、可取消的双列表月份筛选、报销双依据选择与组内粘性月份栏，以本节说明、真实 Flutter、Widget 测试和 Golden 为最终验收标准；HTML 大字体画板只用于策略说明。
-- HTML 设计画板统一使用根目录 `package.json` 与 `pnpm-lock.yaml` 锁定的 `playwright-core`，配合本机 Chrome/Edge 渲染；脚本不再读取用户目录下的 Codex runtime。干净 checkout 先执行 `pnpm install --frozen-lockfile`，再使用对应的 `pnpm run render:design:*` 命令。
+- `docs/screenshots/` 保存 README 使用的 v1.0.0 实际 Android 截图；截图数据与附件均为虚构演示样本，页面由 ADB 原始截取，其中导出完成页来自真实生成的用餐证明 PDF、发票 PDF 与用餐明细 XLSX 三项成功结果。
+- `docs/design/`、`docs/performance/` 与 `docs/superpowers/` 只保存本地开发期间的临时设计、性能采样或过程资料，统一从 Git 排除，不作为干净 checkout 的产品内容或验收基线。
+- 迁移后的首页入口、透明顶栏操作、双列表月份筛选、报销双依据选择与组内粘性月份栏，以本节说明、真实 Flutter、Widget 测试和 Golden 为最终验收标准。
 - Flutter 视觉以 `test/goldens/baselines/` 中的 19 张真实 Golden 为准：12 张首页覆盖 412×915、360×800、浅色、暗色及 1.0/1.3/2.0 文本缩放；4 张主壳组件覆盖双视口浅暗色下的连续账页、四栏导航和独立新增键；3 张关联检查页覆盖常规、紧凑和暗色 2.0× 字号状态。
 - `test/goldens/scenarios/manifest.json` 是后续路由截图计划，不代表所有场景已生成；实际可比较 Golden 数量以上述基线文件为准。
 - Golden 使用固定时钟、脱敏夹具、仓库字体和减少动态效果设置，不依赖用户数据或远程资源。新增或更新基线前必须人工核对差异，不得在普通修复中无条件执行 `--update-goldens`。
 - 真实组件回归覆盖浅暗色提示文字、导航小字和状态标签至少 `4.5:1` 的对比度、`AppIconButton` 与收件键至少 `48dp` 的命中与语义区域，以及系统减少动态效果下的零时长选择动画。
-- SQLite 性能测试与 x86_64 profile 报告只验证数据查询或测试流程。迁移后的 1,738 帧模拟器回归为 build p90/p99 `1.58/2.992ms`、raster p90/p99 `6.275/8.973ms`、慢帧比例 `0.23%`，流程目标通过；`docs/performance/profile-x86-emulator.json` 仍明确为 `certified: false`。认证 harness 直接使用 `kProfileMode`、`device_info_plus.isPhysicalDevice` 与 `Abi.current()` 核验构建模式、物理设备和实际进程 ABI，并强制采集月份快速滚动帧；调用方不能通过 `dart-define` 自报认证条件。只有中档 ARM64 真机 profile mode 结果才可用于正式性能认证，当前不作该声明。
+- SQLite 性能测试与本地 x86_64 profile 报告只验证数据查询或测试流程；临时采样报告不进入 Git。认证 harness 直接使用 `kProfileMode`、`device_info_plus.isPhysicalDevice` 与 `Abi.current()` 核验构建模式、物理设备和实际进程 ABI，并强制采集月份快速滚动帧；调用方不能通过 `dart-define` 自报认证条件。只有中档 ARM64 真机 profile mode 结果才可用于正式性能认证，当前不作该声明。
 
 ### 兼容性边界
 
-本轮信息架构与视觉迁移调整了主导航、首页内容、设置入口及完整报销步骤。随后的一对多约束修复将数据库从版本 1 升至版本 2：启动时清理同一订单的重复发票关联，保留最近更新/收录的发票，并为 `order_id` 建立唯一索引。本轮可靠性、金额展示、导出性能与 Android edge-to-edge 系统栏适配未再次变更备份包格式、数据库版本或应用版本号；版本 1 备份会先在隔离副本中清理孤立/重复关系并升级，验证通过后才进入还原。报销双依据清单、筛选后保留选择与分享导入待办都只使用 Riverpod/页面进程内状态，不新增持久化字段；重复附件哈希按需计算且不写入数据库，云端域名确认只保存为设备本地偏好，因此现有备份与还原逻辑无需扩展。金额分摊公式与导出归档目录不变，一票多单的展示语义与快捷导出的分摊基数得到统一。备份还原的校验、提交及冲突处理已经加强，不应再视为“逻辑未改变”。
+本轮信息架构与视觉迁移调整了主导航、首页内容、设置入口及完整报销步骤。随后的一对多约束修复将数据库从版本 1 升至版本 2：启动时清理同一订单的重复发票关联，保留最近更新/收录的发票，并为 `order_id` 建立唯一索引。v1.0.0 发布资料更新将应用版本名提升为 `1.0.0`，但未再次变更备份包格式或数据库版本；版本 1 备份会先在隔离副本中清理孤立/重复关系并升级，验证通过后才进入还原。报销双依据清单、筛选后保留选择与分享导入待办都只使用 Riverpod/页面进程内状态，不新增持久化字段；重复附件哈希按需计算且不写入数据库，云端域名确认只保存为设备本地偏好，因此现有备份与还原逻辑无需扩展。金额分摊公式与导出归档目录不变，一票多单的展示语义与快捷导出的分摊基数得到统一。备份还原的校验、提交及冲突处理已经加强，不应再视为“逻辑未改变”。
 
 ---
 
@@ -586,7 +586,7 @@ backup.zip
 ```json
 {
   "version": "1.0",
-  "app_version": "0.5.2",
+  "app_version": "1.0.0",
   "database_version": 2,
   "backup_time": "2026-03-27T10:30:00Z",
   "order_count": 50,

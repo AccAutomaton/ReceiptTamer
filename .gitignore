@@ -51,8 +51,10 @@ app.*.map.json
 android/key.properties
 .claude/settings.local.json
 
-# Superpowers docs (local only)
-docs/superpowers/
+# Local-only development materials
+/docs/design/
+/docs/performance/
+/docs/superpowers/
 /.superpowers/
 
 # codex

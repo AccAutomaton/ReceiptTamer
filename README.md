@@ -1,17 +1,253 @@
-# ReceiptTamer
+<div align="center">
+  <img src="assets/icon.png" width="104" alt="ReceiptTamer 应用图标">
+  <h1>ReceiptTamer</h1>
+  <p>把餐饮订单与电子发票，整理成一套可交付的报销材料。</p>
+  <p>
+    <img src="https://img.shields.io/badge/version-1.0.0-2B716C" alt="Version 1.0.0">
+    <img src="https://img.shields.io/badge/platform-Android%207.0%2B-2B716C" alt="Android 7.0+">
+    <img src="https://img.shields.io/badge/architecture-arm64--v8a-52686A" alt="arm64-v8a">
+    <img src="https://img.shields.io/badge/Flutter-3.41-52686A" alt="Flutter 3.41">
+  </p>
+</div>
 
-ReceiptTamer - A Receipt Management App
+ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料整理工具。它把订单截图、电子发票、订单—发票关联和报销材料生成整合为一条完整流程，一次可生成用餐证明 PDF、发票合集 PDF 与用餐明细 XLSX。
 
-## Getting Started
+应用无需注册账号。你可以完全手工录入，也可以选择设备本地模型，或主动配置 OpenAI-compatible 云端模型；所有识别结果都能在保存前人工核对和修改。
 
-This project is a starting point for a Flutter application.
+## 应用截图
 
-A few resources to get you started if this is your first Flutter project:
+下列截图均来自 ReceiptTamer 在 Android 模拟器中的实际运行界面。店铺、订单号、发票号、金额及附件均为本项目专门制作的虚构演示数据。
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-home-workbench.png" width="230" alt="ReceiptTamer 首页工作台"><br><sub>首页工作台</sub></td>
+    <td align="center"><img src="docs/screenshots/02-order-ledger.png" width="230" alt="ReceiptTamer 订单列表"><br><sub>订单连续账页</sub></td>
+    <td align="center"><img src="docs/screenshots/03-invoice-ledger.png" width="230" alt="ReceiptTamer 发票列表"><br><sub>发票连续账页</sub></td>
+    <td align="center"><img src="docs/screenshots/04-unlinked-orders.png" width="230" alt="ReceiptTamer 待关联发票订单"><br><sub>待关联发票订单</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-reimbursement-selection.png" width="230" alt="ReceiptTamer 报销范围选择"><br><sub>按订单选择报销范围</sub></td>
+    <td align="center"><img src="docs/screenshots/06-export-options.png" width="230" alt="ReceiptTamer 导出选项"><br><sub>三类材料与导出选项</sub></td>
+    <td align="center"><img src="docs/screenshots/07-export-result.png" width="230" alt="ReceiptTamer 导出完成页"><br><sub>材料生成与分享</sub></td>
+    <td align="center"><img src="docs/screenshots/08-settings.png" width="230" alt="ReceiptTamer 设置页"><br><sub>模型、数据与应用设置</sub></td>
+  </tr>
+</table>
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## 从截图到报销材料
+
+1. **导入订单**：从相册、相机或 Android 分享菜单加入外卖订单截图。
+2. **录入并核对**：手工填写，或用本地/云端模型提取店铺、金额、日期、餐时和订单号。
+3. **导入发票**：保存发票图片或 PDF，并录入发票号码、开票日期、价税合计和销售方。
+4. **建立关联**：一张发票可关联多笔订单，每笔订单最多归属一张发票。
+5. **选择报销范围**：既可按订单选择，也可按发票选择；筛选不会悄悄丢掉范围外的已选项。
+6. **生成与交付**：一次生成三类材料，逐项打开、预览、分享、重试，或按需打包 ZIP。
+
+## 核心能力
+
+### 订单与发票管理
+
+- 按业务日期组织连续月份账页，支持搜索、今日/月度筛选和关联状态筛选。
+- 首页集中展示订单、发票、待关联订单和最近收录记录。
+- 发票支持图片与 PDF 附件，并可关联一笔或多笔订单。
+- “待关联发票订单”按店铺汇总未关联订单，可批量选择后直接新建发票并写入关联。
+- 跨发票转移订单时，会展示原发票、目标发票、受影响订单和金额，并要求二次确认。
+- 保存前按附件内容、订单号/发票号，以及商家或销售方＋日期＋金额分级提示重复记录；应用不会未经确认自动删除数据。
+
+### 三种录入方式
+
+| 方式 | 数据处理 | 适合场景 |
+|---|---|---|
+| 纯手工 | 不调用识别模型 | 不想配置模型，或只需录入少量资料 |
+| 本地模型 | RapidOCR 在设备上提取文字，Qwen3.5-0.8B 通过 MNN 在本机结构化 | 优先考虑隐私、离线使用，可接受首次下载/导入模型 |
+| 云端模型 | 调用用户配置的 OpenAI-compatible 接口 | 追求识别速度或使用多模态模型，接受服务商费用与数据处理条款 |
+
+云端模式提供 Xiaomi MiMo、DeepSeek 等预设，也支持自定义兼容端点。每个目标域名第一次接收内容前，应用会明确显示域名，并说明本次发送的是图片还是本地提取的文字；只有用户确认后才继续。
+
+可识别字段包括：
+
+- 订单：店铺名称、实付金额、下单时间、订单号，并根据时间辅助归类早餐、午餐或晚餐。
+- 发票：发票号码、开票日期、价税合计、销售方名称。
+
+所有字段都可以手工修改。发票图片和文本型 PDF 可用于识别；扫描件或图片型 PDF 目前可以保存、预览和导出，但不支持直接 OCR 识别。
+
+### 一票多单与金额分配
+
+一张发票可以对应多笔订单，但一笔订单只能归属一张发票。导出时，ReceiptTamer 会按关联订单金额比例分配发票金额，并保证各笔分配额的汇总与发票总额一致。
+
+用餐证明会为一票多单明确显示“本单分配额 / 整票额”。即使只从某笔订单发起快捷导出，金额分配仍以该发票的全部关联订单为基数，避免不同入口产生不同结果。
+
+### 三类报销材料
+
+| 材料 | 格式与内容 |
+|---|---|
+| 用餐证明 | A4 PDF，每页以 2×2 排列四张订单截图，标注日期、餐时和金额 |
+| 发票合集 | A4 PDF，每页两张发票；图片自动适配方向，PDF 附件取首页渲染后合并，可附备注和关联订单时间 |
+| 用餐明细 | XLSX，按日期及早餐/午餐/晚餐汇总订单实付、发票分配额和总计 |
+
+生成前会检查全部所选附件是否存在且非空；如果后续图片解码或 PDF 渲染失败，对应材料会明确标记失败并可按原选择重试。多种材料一起生成时，每一项都独立记录成功或失败；成功项可打开、预览或分享。
+
+## 数据、隐私与备份
+
+### 本地优先
+
+- 无需账号，订单、发票、关联关系和原始附件默认存放在应用沙箱。
+- 未主动启用云端模型时，资料不会为了识别而上传到模型服务商。
+- 云端 API key 保存在设备本地设置中，不会进入 ReceiptTamer 备份。
+- 应用未集成广告、行为分析或推送 SDK。
+- 网络权限仅用于检查 GitHub Release 更新、下载可选本地模型，以及用户主动启用的云端识别。
+
+生成材料、备份和手动导出的日志包位于公共下载目录，因此卸载应用后这些文件不会被系统自动删除：
+
+```text
+Download/ReceiptTamer/
+├── materials/YYYYMMDD/
+│   ├── 用餐证明_*.pdf
+│   ├── 发票_*.pdf
+│   └── 用餐明细_*.xlsx
+├── backup/YYYYMMDD/
+│   └── ReceiptTamer_Backup_*.zip
+└── logs/
+```
+
+完整说明见 [隐私政策](assets/docs/privacy_policy.md)。
+
+### 备份与还原
+
+备份包包含 SQLite 数据库、订单/发票附件和用于校验的清单：
+
+```text
+backup.zip
+├── manifest.json
+├── database/receipt_tamer.db
+├── images/
+└── pdfs/
+```
+
+备份不包含云端 API key、本地模型、应用偏好、日志、缓存或已经导出的报销材料。
+
+ReceiptTamer 会校验 ZIP 结构、清单计数、SQLite 完整性、外键、数据库版本、必需表列和附件完整性。你可以选择：
+
+- **覆盖还原**：经过隔离暂存、完整复验和原子替换后，用备份数据替换当前数据。
+- **增量还原**：保留当前数据，按记录指纹跳过已导入内容；关系冲突保留现有关系并给出警告。
+
+## 安装与使用要求
+
+当前正式产物仅支持：
+
+- Android 7.0（API 24）及以上。
+- 64 位 ARM 设备（`arm64-v8a`）。
+- 简体中文界面。
+
+前往 [GitHub Releases](https://github.com/AccAutomaton/ReceiptTamer/releases) 下载最新的 `app-release.apk`。首次侧载 APK 时，Android 可能要求你允许当前文件管理器或浏览器安装未知应用；请只从本仓库的 Release 页面下载安装包。
+
+应用支持跟随系统浅色/暗色主题、edge-to-edge 系统栏、文字缩放和减少动态效果设置。
+
+## 技术实现
+
+ReceiptTamer 使用分层的 Flutter/Android 架构：
+
+```text
+Flutter UI + GoRouter
+        ↓
+Riverpod Notifier
+        ↓
+Repository + 业务 Service
+   ├─ SQLite / 本地附件
+   ├─ PDF、XLSX、备份与归档
+   ├─ MethodChannel → Kotlin/C++ → RapidOCR / MNN
+   └─ OpenAI-compatible HTTP（仅用户主动启用）
+```
+
+主要技术：
+
+- Flutter 3.41、Dart 3.11、Material 3、GoRouter。
+- Riverpod 3、Freezed、JSON Serializable。
+- SQLite / sqflite，当前数据库版本为 2。
+- Syncfusion PDF、XlsIO 与 DatePicker 用于材料生成和日期选择。
+- pdfrx / PDFium 用于发票 PDF 预览、渲染和字体兜底。
+- RapidOcrAndroidOnnx / ONNX Runtime、MNN、Qwen3.5-0.8B。
+- Kotlin、C++、JNI 与 Flutter MethodChannel 负责 Android 原生桥接。
+- Android 10+ 通过 MediaStore 保存公共下载文件。
+
+### 项目结构
+
+```text
+lib/
+├── core/            # 常量、日志、主题和通用工具
+├── data/
+│   ├── models/      # 订单、发票、关系及导出模型
+│   ├── datasources/ # SQLite 表与数据库生命周期
+│   ├── repositories/
+│   └── services/    # OCR、LLM、导出、备份、清理和更新
+├── presentation/
+│   ├── providers/   # Riverpod 状态与只读投影
+│   ├── screens/
+│   └── widgets/
+└── router/
+
+android/app/src/main/
+├── kotlin/          # Android 桥接、存储、OCR/LLM 调度
+├── cpp/             # MNN JNI
+├── jniLibs/         # arm64-v8a 原生库
+└── libs/            # RapidOcrAndroidOnnx AAR
+
+assets/              # 字体、隐私政策和开源信息
+docs/screenshots/    # README 发布截图
+test/                # 单元、Widget、SQLite 性能与 Golden 测试
+integration_test/    # Android profile 流程
+```
+
+## 本地开发
+
+环境要求：
+
+- Flutter 3.41.x。
+- Dart 3.11.x。
+- Android SDK 与可用的 JDK/Gradle 环境。
+
+```powershell
+flutter pub get
+flutter run
+```
+
+构建 Android 发布包：
+
+```powershell
+flutter build apk --release
+```
+
+运行测试：
+
+```powershell
+flutter test
+```
+
+仓库包含业务单元测试、Widget 流程测试、真实 Flutter Golden、SQLite 查询性能测试及 Android profile 集成流程。本地 MNN 原生运行时只随 ARM64 APK 打包；在 x86_64 AVD 中开发界面和业务流程时，应用会跳过 MNN 加载。
+
+## 常见问题
+
+<details>
+  <summary><strong>必须配置 AI 才能使用吗？</strong></summary>
+  <p>不需要。纯手工录入可以完成从订单、发票关联到材料导出的全部流程。</p>
+</details>
+
+<details>
+  <summary><strong>ReceiptTamer 会自动上传订单或发票吗？</strong></summary>
+  <p>不会。只有你主动配置并选择云端识别，且确认目标域名后，应用才会发送本次识别所需的图片或文字。</p>
+</details>
+
+<details>
+  <summary><strong>为什么扫描版 PDF 发票无法识别？</strong></summary>
+  <p>当前 PDF 识别只支持可以提取文字的文本型 PDF。扫描版或图片型 PDF 仍可保存、预览、关联和导出；如需识别，可先将发票作为图片导入。</p>
+</details>
+
+<details>
+  <summary><strong>备份可以迁移全部设置吗？</strong></summary>
+  <p>备份面向报销数据，包含数据库和订单/发票附件，不包含 API key、模型、应用偏好、日志和已导出的材料。</p>
+</details>
+
+## 反馈
+
+遇到问题或希望提出功能建议，请前往 [GitHub Issues](https://github.com/AccAutomaton/ReceiptTamer/issues)。提交问题时请先移除截图、发票和日志中的个人或公司敏感信息。
+
+AI/OCR 结果可能存在误差，请在保存和报销前核对关键字段。

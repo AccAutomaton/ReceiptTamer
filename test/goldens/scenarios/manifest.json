@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "contentBaseline": {
     "id": "reimbursement_binding_approved",
-    "design": "docs/design/reimbursement-binding-preview",
+    "source": "production_flutter_and_PROCESSING.md",
     "policy": "preserve_confirmed_navigation_shortcuts_range_semantics_and_relationship_checks"
   },
   "visualStyle": {

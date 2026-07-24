@@ -760,7 +760,8 @@ class _SelectionControls extends StatelessWidget {
                             key: const ValueKey(
                               'clear-reimbursement-selection',
                             ),
-                            label: '清空选择',
+                            label: '',
+                            semanticLabel: '清空选择',
                             icon: Icons.deselect_rounded,
                             onPressed: onClearSelection,
                           ),
@@ -768,14 +769,12 @@ class _SelectionControls extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  TextButton(
+                  AppIconButton(
                     onPressed: onOpenHistory,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      foregroundColor: AppPalette.actionPrimaryFor(context),
-                    ),
-                    child: const Text('导出记录'),
+                    icon: Icons.history_rounded,
+                    tooltip: '导出记录',
+                    foregroundColor: AppPalette.actionPrimaryFor(context),
+                    size: 48,
                   ),
                 ],
               ),

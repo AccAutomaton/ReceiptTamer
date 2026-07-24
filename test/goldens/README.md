@@ -1,8 +1,9 @@
 # Android 视觉回归验收
 
-本目录保存 ReceiptTamer「报销装订轨」的可复现 Flutter 截图资产。当前信息架构与
-视觉来源是 `docs/design/reimbursement-binding-preview/`；长期行为由首页、账页、报销
-流程的单元与 Widget 测试约束，视觉由本目录的真实 Golden 约束。
+本目录保存 ReceiptTamer「报销装订轨」的可复现 Flutter 截图资产。当前信息架构以
+`PROCESSING.md`、生产 Flutter 页面和测试场景清单为准；临时 HTML 设计稿仅供本地开发
+参考且不进入 Git。长期行为由首页、账页、报销流程的单元与 Widget 测试约束，视觉由
+本目录的真实 Golden 约束。
 
 ## 固定条件
 
