@@ -530,6 +530,15 @@ void main() {
         expect(await AssistantSchema.identity(db), isNot(previous));
         expect(await _count(db, 'assistant_journal'), 0);
         expect(await _count(db, 'assistant_versions'), 0);
+        for (final table in [
+          'assistant_save',
+          'assistant_order_basis',
+          'assistant_learning',
+          'assistant_grants',
+          'assistant_pending_links',
+        ]) {
+          expect(await _count(db, table), 0, reason: table);
+        }
         expect(LedgerCoordinator.generation, generation + 1);
         expect(await link.route(), isNull);
         expect(reader.links, isEmpty);
@@ -1307,6 +1316,16 @@ Future<void> _writeStandaloneBackup(
 }
 
 Future<void> _addPrivateReceipt(Database db) async {
+  await db.insert('assistant_save', {'id': 1});
+  await db.insert('assistant_pending_links', {
+    'batch': 'SECRET_PENDING',
+    'invoice_id': 1,
+  });
+  await db.insert('assistant_order_basis', {
+    'order_id': 1,
+    'manual': 0,
+    'billable': 2350,
+  });
   await db.insert('assistant_journal', {
     'op': 'private',
     'batch': 'b',

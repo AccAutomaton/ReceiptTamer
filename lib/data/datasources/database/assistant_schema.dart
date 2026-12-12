@@ -22,6 +22,7 @@ abstract final class AssistantSchema {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS assistant_by_batch ON assistant_journal(batch)',
     );
+    await _learning(db);
     for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
       for (final action in ['INSERT', 'UPDATE', 'DELETE']) {
         final record = action == 'DELETE' ? 'OLD' : 'NEW';
@@ -49,11 +50,80 @@ abstract final class AssistantSchema {
     }
   }
 
+  // Additive local tables installed on every open, including existing v3
+  // ledgers. Neither learning data nor prior authorizations are portable.
+  static Future<void> _learning(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_save (
+      id INTEGER PRIMARY KEY CHECK(id=1))''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_grants (
+      seller TEXT PRIMARY KEY, shop TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_learning (
+      invoice_id INTEGER PRIMARY KEY, seller TEXT NOT NULL, stamp TEXT,
+      observed_ms INTEGER, correct INTEGER, category TEXT)''');
+
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_order_basis (
+      order_id INTEGER PRIMARY KEY, delivery INTEGER, billable INTEGER,
+      manual INTEGER NOT NULL)''');
+    await db.execute(
+      '''CREATE TABLE IF NOT EXISTS assistant_pending_links (
+      batch TEXT NOT NULL, invoice_id INTEGER NOT NULL, PRIMARY KEY(batch,invoice_id))''',
+    );
+    await db.execute(
+      '''CREATE TRIGGER IF NOT EXISTS rt_forget_basis AFTER DELETE ON orders BEGIN
+      DELETE FROM assistant_order_basis WHERE order_id=OLD.id;
+    END''',
+    );
+    await db.execute(
+      '''CREATE TRIGGER IF NOT EXISTS rt_forget_pending AFTER DELETE ON invoices BEGIN
+      DELETE FROM assistant_pending_links WHERE invoice_id=OLD.id;
+    END''',
+    );
+
+    // Keep a non-voting seller fingerprint for invalidated invoices. A redo
+    // must neither restore a vote nor allow a later correction to go unnoticed.
+    for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
+      for (final event in ['INSERT', 'UPDATE', 'DELETE']) {
+        if (event == 'INSERT' && table != 'invoice_order_relations') continue;
+        final ids = switch (table) {
+          'orders' =>
+            'SELECT invoice_id FROM invoice_order_relations WHERE order_id=OLD.id',
+          'invoices' => 'OLD.id',
+          _ => [
+            if (event != 'INSERT') 'SELECT OLD.invoice_id',
+            if (event != 'DELETE') ...[
+              'SELECT NEW.invoice_id',
+              'SELECT invoice_id FROM invoice_order_relations WHERE order_id=NEW.order_id',
+            ],
+          ].join(' UNION '),
+        };
+        await db.execute(
+          '''CREATE TRIGGER IF NOT EXISTS rt_learning_${table}_$event
+          BEFORE $event ON $table BEGIN
+          DELETE FROM assistant_grants WHERE seller IN
+            (SELECT seller FROM assistant_learning WHERE invoice_id IN ($ids)
+             AND (stamp IS NOT NULL OR observed_ms IS NULL));
+          UPDATE assistant_learning SET stamp=NULL,observed_ms=NULL,correct=NULL,category=NULL
+            WHERE invoice_id IN ($ids);
+        END''',
+        );
+      }
+    }
+  }
+
+  static Future<void> clearLearning(DatabaseExecutor db) async {
+    await db.delete('assistant_grants');
+    await db.delete('assistant_learning');
+    await db.delete('assistant_order_basis');
+  }
+
   static Future<String> identity(DatabaseExecutor db) async =>
       (await db.query('assistant_state', columns: ['ledger'])).single['ledger']
           as String;
   static Future<void> reset(DatabaseExecutor db) async {
     await install(db);
+    await clearLearning(db);
+    await db.delete('assistant_save');
+    await db.delete('assistant_pending_links');
     await db.delete('assistant_journal');
     await db.delete('assistant_versions');
     await db.update('assistant_state', {
