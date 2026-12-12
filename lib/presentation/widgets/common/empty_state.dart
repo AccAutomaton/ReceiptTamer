@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Empty state component with icon and message
 class EmptyState extends StatelessWidget {

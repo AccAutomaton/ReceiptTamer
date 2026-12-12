@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/llm_backend.dart';
 import '../../data/services/ai_use_disclosure_service.dart';

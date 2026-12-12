@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
@@ -10,25 +11,47 @@ import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/home/home_screen.dart';
+import 'package:receipt_tamer/presentation/screens/invoice_assistant/invoice_assistant_screen.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
-  testWidgets('home quick access includes shop-based invoice assistant', (
+  testWidgets('home quick access opens the shop-based invoice assistant', (
     tester,
   ) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+        GoRoute(
+          path: '/invoice-assistant',
+          builder: (_, _) => const InvoiceAssistantScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           orderRepositoryProvider.overrideWithValue(_FakeOrderRepository()),
           invoiceRepositoryProvider.overrideWithValue(_FakeInvoiceRepository()),
         ],
-        child: const MaterialApp(home: HomeScreen()),
+        child: MaterialApp.router(routerConfig: router),
       ),
     );
 
     await tester.pumpAndSettle();
 
+    final shortcut = find.byKey(
+      const ValueKey('home-invoice-assistant-action'),
+    );
+    await tester.ensureVisible(shortcut);
+    expect(
+      find.descendant(of: shortcut, matching: find.text('待关联订单')),
+      findsOneWidget,
+    );
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.byType(InvoiceAssistantScreen), findsOneWidget);
     expect(find.text('待关联发票订单'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

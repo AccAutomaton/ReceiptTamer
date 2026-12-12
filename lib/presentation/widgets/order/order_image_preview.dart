@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:share_plus/share_plus.dart';

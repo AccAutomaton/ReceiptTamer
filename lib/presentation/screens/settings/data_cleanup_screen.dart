@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -142,7 +142,7 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
 
   Widget _buildModeOption({
     required CleanupMode mode,
-    required IconData icon,
+    required FaIconData icon,
     required String title,
     required String description,
     required ColorScheme colorScheme,

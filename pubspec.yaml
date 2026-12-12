@@ -6,16 +6,19 @@ version: 1.0.0+20260725
 
 environment:
   sdk: ^3.11.0
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  material_ui: ^1.13.0
+  cupertino_ui: ^1.1.8
 
   # Icons
   cupertino_icons: ^1.0.6
-  font_awesome_flutter: ^10.8.0
+  font_awesome_flutter: ^11.0.0
 
   # State Management
   flutter_riverpod: ^3.2.1
@@ -70,6 +73,8 @@ dependencies:
 
   # PDF Rendering
   pdfrx: ^2.4.1
+  # Earlier engines fail to compile against Dart 3.14's cache nullability.
+  pdfrx_engine: ^0.4.7
 
   # Logging
   logger: ^2.5.0

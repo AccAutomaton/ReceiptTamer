@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
 enum GlassSurfacePreset { panel, floating, navigation, sheet, dialog }
@@ -103,7 +103,8 @@ class _GlassSurfaceFallback extends StatelessWidget {
         borderRadius: borderRadius,
         border: Border.all(color: effectiveBorder),
       ),
-      child: child,
+      // Keep ink from tiles and actions above the glass fill.
+      child: Material(type: MaterialType.transparency, child: child),
     );
     final effectiveBlurSigma = blurSigma.clamp(0.0, 12.0).toDouble();
     final clippedBody = !isFloating || effectiveBlurSigma <= 0

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Custom receipt icon that adapts to theme
 class ReceiptIcon extends StatelessWidget {

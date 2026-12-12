@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -525,7 +525,7 @@ class _DirectoryTask extends StatelessWidget {
                     child: Padding(
                       key: const ValueKey('home-assistant-copy-column'),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
+                        horizontal: 2,
                         vertical: 13,
                       ),
                       child: Column(

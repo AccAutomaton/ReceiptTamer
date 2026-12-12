@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
@@ -124,7 +124,12 @@ class _AppCardChrome extends StatelessWidget {
             ? null
             : Border.fromBorderSide(borderSide),
       ),
-      child: child,
+      // Tile ink belongs above the card fill, even on non-tappable cards.
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: borderRadius,
+        child: child,
+      ),
     );
   }
 }
@@ -196,7 +201,7 @@ class AppCardWithHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (actions != null) ...actions!,
+                ...?actions,
               ],
             ),
           ),

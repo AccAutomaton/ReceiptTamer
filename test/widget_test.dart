@@ -6,7 +6,7 @@
 // tree, read text, and verify that the values of widget properties are correct.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -195,12 +195,20 @@ void main() {
     await tester.pump();
 
     final more = find.byKey(const ValueKey('home-recent-orders-more'));
-    for (var attempt = 0; attempt < 10 && more.evaluate().isEmpty; attempt++) {
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(more, findsOneWidget);
+    // The first-use checklist can push recent orders beyond the sliver cache.
+    await tester.scrollUntilVisible(
+      more.hitTestable(),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('home-scroll-view')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(more.hitTestable(), findsOneWidget);
 
-    await tester.ensureVisible(more);
     await tester.tap(more);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
