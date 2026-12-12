@@ -125,21 +125,26 @@ class AssistantSession extends ChangeNotifier {
     required String branch,
     required int turn,
     required String batch,
+    String? confirmation,
     required String request,
     required List<AssistantAttachment> files,
   }) {
     if (branch != _branch ||
-        turn != _sequence ||
+        turn > _sequence ||
         turn <= 0 ||
         batch.isEmpty ||
         _turns.any((t) => t.batch == batch || t.sequence == turn)) {
       return false;
     }
     _forgetLedgerLinks(const {});
-    _turns.add(
+    // A file task can finish after a later question. Rewind follows the
+    // user's original turn order, irrespective of completion order.
+    final next = _turns.indexWhere((t) => t.sequence > turn);
+    _turns.insert(
+      next < 0 ? _turns.length : next,
       AssistantTurn(
         request.trim().isEmpty ? '整理 ${files.length} 份附件' : request,
-        '已按你的确认保存到账本。可以查看这批操作，或撤销其中一步。',
+        confirmation ?? '已按你的确认保存到账本。可以查看这批操作，或撤销其中一步。',
         local: true,
         usesLedger: true,
         sequence: turn,

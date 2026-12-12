@@ -105,6 +105,22 @@ void main() {
         files: files,
       );
 
+  test('同一分支的后台回执按发送顺序归位，回退只涉及选中的轮次', () {
+    final first = session.reserveTurn();
+    expect(record('later'), isTrue);
+    bool finish() => session.committed(
+      branch: session.branch,
+      turn: first,
+      batch: 'first',
+      request: '',
+      files: const [],
+    );
+    expect(finish(), isTrue);
+    expect(finish(), isFalse);
+    expect(session.turns.map((t) => t.batch), ['first', 'later']);
+    expect(RewindPoint(session, 1).batches, {'later'});
+  });
+
   test('回退后保留祖先批次，跳过仅回退对话留下的分支和已撤销记录，迟到回执作废', () async {
     expect(record('old'), isTrue);
     expect(record('other'), isTrue);
