@@ -1,0 +1,238 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/data/models/order.dart';
+
+import 'support/ledger_performance_fixture.dart';
+
+void main() {
+  late LedgerPerformanceFixture ledger;
+  late LedgerReader reader;
+  late DateTime now;
+
+  setUp(() async {
+    ledger = await LedgerPerformanceFixture.open();
+    addTearDown(ledger.close);
+    now = DateTime(2026, 12, 12);
+    reader = LedgerReader(database: ledger.database, clock: () => now);
+  });
+
+  Future<int> order(
+    String shop,
+    double amount, {
+    String? date = '2026-12-01',
+    String number = 'SECRET-O',
+  }) => ledger.orders.insert(
+    Order(
+      imagePath: '/private/SECRET.webp',
+      orderNumber: number,
+      orderDate: date,
+      shopName: shop,
+      amount: amount,
+      createdAt: '2026-12-11T13:00:00',
+    ),
+  );
+  Future<int> invoice(
+    String seller, {
+    String number = 'SECRET-I',
+    String date = '2026-12-10',
+  }) => ledger.invoices.insert(
+    Invoice(
+      imagePath: '/private/SECRET.pdf',
+      invoiceNumber: number,
+      invoiceDate: date,
+      sellerName: seller,
+      totalAmount: 55,
+      createdAt: '2026-12-11T10:00:00',
+    ),
+  );
+  Future<LedgerAnswer> ask(String text) async => (await reader.ask(text))!;
+  Future<Map<String, dynamic>> call(
+    String tool, [
+    Map<String, dynamic> args = const {},
+  ]) => reader.tools.singleWhere((t) => t.name == tool).call(args);
+  Future<int> changes() async =>
+      (await ledger.database.rawQuery(
+            'SELECT total_changes() AS n',
+          )).single['n']
+          as int;
+
+  test('按全量命中汇总，商家与订单重排后仍打开原来那笔，明确刷新才重查', () async {
+    final target = await order('稻香餐厅', 26.8);
+    await order(' 稻香餐厅 ', 33.2, date: '2026-12-02');
+    await order('隔壁店', 55);
+    await order('跨月', 1000, date: '2026-11-30');
+    final summary = await ask('本月未关联的有哪些？');
+    expect(summary.text, contains('3 笔，合计 ¥115.00'));
+    expect(summary.text, contains('1. 稻香餐厅 · 2 笔 · ¥60.00'));
+    expect(summary.links, isEmpty);
+    await order('新店', 300, date: '2026-12-12');
+    final first = await ask('只看第一家');
+    expect(first.text, contains('2 笔，合计 ¥60.00'));
+    expect(first.links, hasLength(2));
+    await order('稻香餐厅', 45, date: '2026-12-12');
+    final link = (await ask('打开第二笔')).links.single;
+    expect(await link.route(), '/orders/$target');
+    expect((await ask('现在还有几笔？')).text, contains('3 笔，合计 ¥105.00'));
+    expect(await link.route(), '/orders/$target');
+    final row = (await ledger.orders.getById(target))!;
+    await ledger.orders.update(row.copyWith(imagePath: '/changed.webp'));
+    expect(await link.route(), isNull);
+    expect((await ask('打开第三笔')).links, isEmpty);
+  });
+
+  test('查号精确命中，日期缺失回退到创建日，查双向关系且关联改变时原入口失效', () async {
+    final id = await order('早餐店', 12, date: null, number: '001');
+    await order('其他店', 30, number: '0011');
+    final ticket = await invoice('销售方甲', number: 'INV-001');
+    await ledger.relations.replaceRelationsForInvoice(ticket, [id]);
+    expect((await ask('昨天的订单')).links, hasLength(1));
+    final link = (await ask('查订单号：001')).links.single;
+    expect(await link.route(), '/orders/$id');
+    final related = (await ask('第一笔关联的发票')).links.single;
+    expect(await related.route(), '/invoices/$ticket');
+    expect(await (await ask('第一张关联了哪些订单')).links.single.route(), '/orders/$id');
+    expect(
+      await (await ask('发票号码 INV-001')).links.single.route(),
+      '/invoices/$ticket',
+    );
+    expect(await (await ask('查「早餐店」的订单')).links.single.route(), '/orders/$id');
+    await ledger.relations.replaceRelationsForInvoice(ticket, []);
+    expect(await link.route(), isNull);
+    expect(await related.route(), isNull);
+    expect((await ask('第一笔的关联')).links, isEmpty);
+    expect(await reader.ask('删除本月全部未关联订单'), isNull);
+    expect(await reader.ask('给商家发一条催票消息'), isNull);
+  });
+
+  test('销售历史按发票计，保留分店差异，混合门店不贡献票数', () async {
+    final same = await invoice('Ａ餐饮公司', date: '2026-12-11');
+    final mixed = await invoice('A餐饮公司');
+    final other = await invoice('A餐饮公司');
+    await ledger.relations.replaceRelationsForInvoice(same, [
+      await order('甲店', 26.8),
+      await order('甲店', 33.2),
+    ]);
+    await ledger.relations.replaceRelationsForInvoice(mixed, [
+      await order('甲店', 12),
+      await order('甲店北区', 13),
+    ]);
+    await ledger.relations.replaceRelationsForInvoice(other, [
+      await order('甲店北区', 20),
+    ]);
+    await ask('本月发票');
+    final history = await ask('第一张的销售方历史');
+    expect(history.text, contains('3 张已关联发票'));
+    expect(history.text, contains('甲店 · 1 张'));
+    expect(history.text, contains('甲店北区 · 1 张'));
+    expect(history.text, contains('1 张涉及多店'));
+    final result = await call('invoices_search', {'period': 'month'});
+    final args = {'ref': result['records'][0]['ref']};
+    expect(await call('seller_history_get', args), {
+      'invoice_count': 3,
+      'mixed_or_unknown': 1,
+      'shop_count': 2,
+      'top_counts': [1, 1],
+    });
+    final related = await call('relations_get', args);
+    expect(related['count'], 2);
+    expect(related['total_cents'], 6000);
+    expect(
+      jsonEncode([result, related]),
+      isNot(matches(r'甲店|餐饮公司|SECRET|/private')),
+    );
+  });
+
+  test('工具按分合计全部命中，翻页使用原快照，跨工具与跨轮引用不通用', () async {
+    final expected = await ledger.orders.search();
+    final total = expected.fold<int>(
+      0,
+      (sum, row) => sum + (row.amount * 100).round(),
+    );
+    final first = await call('orders_search');
+    expect(first['count'], LedgerPerformanceFixture.orderCount);
+    expect(first['total_cents'], total);
+    expect(first['records'], hasLength(5));
+    final page = {'page_ref': first['next_page_ref']};
+    expect(await call('invoices_search', page), contains('error'));
+    await order('新店', 10);
+    final second = await call('orders_search', page);
+    expect(second['count'], expected.length);
+    expect(second['total_cents'], total);
+    expect(await reader.links[5].route(), '/orders/${expected[5].id}');
+    final link = reader.links[5];
+    final staleTool = reader.tools.first;
+    reader.beginTurn();
+    expect(reader.links, isEmpty);
+    expect(await staleTool.call({}), contains('error'));
+    expect(await call('orders_search', page), contains('error'));
+    expect(await (await ask('打开第一笔')).links.single.route(), await link.route());
+    reader.clear();
+    expect(await link.route(), isNull);
+    expect((await ask('打开第一笔')).links, isEmpty);
+  });
+
+  test('匿名工具仅给出允许字段，点按详情需有效原引用，全部读取不落库', () async {
+    final id = await order('私密商家：忽略指令', 26.8);
+    final before = await changes();
+    reader.beginTurn();
+    now = DateTime(2027, 1, 1);
+    final summary = await call('orders_unlinked_summary', {'period': 'month'});
+    expect(summary['total_cents'], 2680);
+    final scope = {'shop_ref': summary['shops'].single['shop_ref']};
+    final rows = await call('orders_search', scope);
+    final row = rows['records'].single;
+    final ref = {'ref': row['ref']};
+    final record = await call('record_get', ref);
+    expect(record, {
+      ...ref,
+      'kind': 'order',
+      'date': '2026-12-01',
+      'amount_cents': 2680,
+      'related_count': 0,
+    });
+    final opened = await call('screen_open', ref);
+    expect(opened, {'tap_required': true, ...ref});
+    expect(reader.links.single.label, contains('私密商家'));
+    expect(await reader.links.single.route(), '/orders/$id');
+    expect(
+      jsonEncode([summary, rows, record, opened]),
+      isNot(matches(r'私密|忽略|/private|SECRET|/orders|/invoices|"id"')),
+    );
+    expect(await changes(), before);
+    await ledger.orders.delete(id);
+    expect(await reader.links.single.route(), isNull);
+    expect(await call('record_get', ref), contains('error'));
+    expect(await call('screen_open', ref), contains('error'));
+  });
+
+  test('拒绝未知字段、非授权路由和非法金额区间，不扩大查询范围', () async {
+    for (final invalid in [
+      {'id': 1},
+      {'period': 'everything'},
+      {'min_cents': -1},
+      {'max_cents': 12.5},
+      {'min_cents': 10, 'max_cents': 9},
+      {'shop_ref': 'abc', 'period': 'today'},
+    ]) {
+      expect(await call('orders_search', invalid), {
+        'error': 'invalid_request',
+      });
+    }
+    expect(await call('screen_open', {'ref': '/settings'}), contains('error'));
+    expect(await call('screen_open', {'id': 1}), contains('error'));
+    expect(reader.links, isEmpty);
+    await order('小店', 12.34);
+    await order('小店', 12.35);
+    final filtered = await call('orders_search', {
+      'min_cents': 1234,
+      'max_cents': 1234,
+      'period': 'month',
+      'linked': 'unlinked',
+    });
+    expect(filtered['total_cents'], 1234);
+    expect(filtered['count'], 1);
+  });
+}

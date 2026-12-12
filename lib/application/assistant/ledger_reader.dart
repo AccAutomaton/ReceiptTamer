@@ -1,0 +1,249 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:sqflite/sqflite.dart' show Database;
+import 'package:uuid/uuid.dart';
+
+import '../../core/utils/date_formatter.dart';
+import '../../data/datasources/database/database_helper.dart';
+import '../../data/datasources/database/invoice_order_relation_table.dart';
+import '../../data/datasources/database/invoice_table.dart';
+import '../../data/datasources/database/order_table.dart';
+import '../../data/models/invoice.dart';
+import '../../data/models/order.dart';
+import 'pairing.dart' show normalizeParty;
+import 'read_agent.dart';
+
+part 'ledger_store.dart';
+part 'ledger_tools.dart';
+
+String _money(int cents) => DateFormatter.formatAmount(cents / 100);
+
+class LedgerLink {
+  const LedgerLink(this.label, this._resolve);
+  final String label;
+  final Future<String?> Function() _resolve;
+  Future<String?> route() => _resolve();
+}
+
+class LedgerAnswer {
+  const LedgerAnswer(this.text, [this.links = const []]);
+  final String text;
+  final List<LedgerLink> links;
+}
+
+/// Session-local read access. The user can refer back to the last visible
+/// page. A model receives new opaque handles for each approved turn only.
+class LedgerReader {
+  LedgerReader({Database? database, DateTime Function()? clock})
+    : _database = database,
+      _clock = clock ?? DateTime.now;
+
+  final Database? _database;
+  final DateTime Function() _clock;
+  Future<_Store> get _store async =>
+      _Store(_database ?? await DatabaseHelper().database);
+
+  int _generation = 0;
+  _Page? _last;
+  late _Turn _turn = _Turn(_clock());
+  List<LedgerLink> get links => List.unmodifiable(_turn.links.values);
+  List<ReadTool> get tools => _tools(_turn);
+
+  void beginTurn() => _turn = _Turn(_clock());
+
+  void clear() {
+    _generation++;
+    _last = null;
+    beginTurn();
+  }
+
+  LedgerLink _link(_Entry row) {
+    final generation = _generation;
+    return LedgerLink(row.label, () async {
+      try {
+        if (generation != _generation ||
+            !await (await _store).current(row) ||
+            generation != _generation) {
+          return null;
+        }
+        return row.invoice ? '/invoices/${row.id}' : '/orders/${row.id}';
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  void _display(_Page page) {
+    _last = page;
+    for (final row in page.entries) {
+      _turn.links[(row.invoice, row.id)] = _link(row);
+    }
+  }
+
+  static const _stale = LedgerAnswer('原记录或关联已变化，请重新查询。');
+  static const _missing = LedgerAnswer('上一页结果中没有这一项，请先查找对应的订单或发票。');
+
+  LedgerAnswer _present(_Page? page) {
+    if (page == null) return _stale;
+    _display(page);
+    final query = page.query;
+    final invoice = query.kind == _Kind.invoices;
+    final name = invoice ? '发票' : '订单';
+    final unit = invoice ? '张' : '笔';
+    final period = switch (query.period) {
+      'month' => '本月',
+      'last_month' => '上月',
+      'today' => '今天',
+      'year' => '今年',
+      'yesterday' => '昨天',
+      _ => '',
+    };
+    final status = switch (query.linked) {
+      true => '已关联',
+      false => '未关联',
+      null => '',
+    };
+    final scope =
+        '$period${query.party ?? ''}${query.relatedTo == null ? status : '关联的'}$name';
+    if (page.rows.isEmpty) return LedgerAnswer('没有查到$scope。');
+    final lines = [
+      '$scope共 ${page.rows.length} $unit，合计 ${_money(page.cents)}。'
+          '${page.grouped ? '共 ${page.shops.length} 家店，按实付总额排序。' : ''}',
+      if (page.offset != 0) '第 ${page.offset ~/ _Page._size + 1} 页',
+      for (final (i, shop) in page.groups.indexed)
+        '${i + 1}. ${shop.name.isEmpty ? '未命名店铺' : shop.name} · ${shop.rows.length} 笔 · ${_money(shop.cents)}',
+      for (final (i, row) in page.entries.indexed)
+        '${i + 1}. ${row.label} · ${row.related.isEmpty ? '未关联' : '已关联'}',
+      if (page.grouped) '说「只看第一家」查看明细。',
+      if (page.next != null) '说「下一页」继续查看。',
+    ];
+    return LedgerAnswer(lines.join('\n'), links);
+  }
+
+  Future<LedgerAnswer> _search(_Query query) async {
+    final turn = _turn;
+    final page = await (await _store).search(query, turn.now);
+    return turn == _turn ? _present(page) : _stale;
+  }
+
+  Future<LedgerAnswer> _history(String seller) async {
+    if (seller.trim().isEmpty) return const LedgerAnswer('这张发票没有销售方名称，无法查询历史。');
+    final turn = _turn;
+    final history = await (await _store).history(seller);
+    if (turn != _turn) return _stale;
+    return LedgerAnswer(
+      [
+        '$seller 有 ${history.count} 张已关联发票。同店合开只计一张。',
+        for (final entry in history.shops.take(_Page._size))
+          '${entry.key} · ${entry.value} 张',
+        if (history.shops.length > _Page._size)
+          '共 ${history.shops.length} 家店，仅显示前 ${_Page._size} 家。',
+        if (history.ambiguous > 0) '另有 ${history.ambiguous} 张涉及多店或店名不明，未计入各店。',
+        if (history.count > 0) '历史关联仅供参考，请核对实际门店。',
+      ].join('\n'),
+    );
+  }
+
+  Future<LedgerAnswer> _follow(RegExpMatch match) async {
+    final ordinal = match[1]!;
+    final index = (int.tryParse(ordinal) ?? '零一二三四五六七八九十'.indexOf(ordinal)) - 1;
+    final page = _last;
+    if (page == null || index < 0) return _missing;
+    final unit = match[2]!;
+    final request = match[3];
+    if (unit == '家') {
+      final shop = page.groups.elementAtOrNull(index);
+      return shop == null || request != null
+          ? _missing
+          : _present(page.forShop(shop));
+    }
+    final row = page.entries.elementAtOrNull(index);
+    if (row == null || row.invoice != (unit == '张')) return _missing;
+    if (request != null && request.contains('关联')) {
+      return _search(
+        _Query(row.invoice ? _Kind.orders : _Kind.invoices, relatedTo: row),
+      );
+    }
+    final turn = _turn;
+    if (!await (await _store).current(row) || turn != _turn) return _stale;
+    if (request != null) return row.invoice ? _history(row.name) : _missing;
+    _turn.links[(row.invoice, row.id)] = _link(row);
+    return LedgerAnswer('${row.label}。点按下方记录查看详情。', links);
+  }
+
+  /// Only accept complete, deterministic read commands. A failed local lookup
+  /// must not be reinterpreted as consent to a model request.
+  Future<LedgerAnswer?> ask(String text) async {
+    beginTurn();
+    final input = text
+        .trim()
+        .replaceFirst(RegExp(r'[。？?！!]+$'), '')
+        .replaceFirst(
+          RegExp(r'^(?:请)?(?:帮我)?(?:查询|查找|查一下|查查|查看|看看|统计|列出|查)?'),
+          '',
+        )
+        .trim();
+    final compact = input.replaceAll(RegExp(r'\s+'), '');
+    if (compact == '下一页') {
+      final next = _last?.next;
+      return next == null ? const LedgerAnswer('没有下一页了。') : _present(next);
+    }
+    if (RegExp(r'^(?:刷新|重新查询|现在还有(?:几笔|几张|多少))$').hasMatch(compact)) {
+      final query = _last?.query;
+      return query == null ? _missing : _search(query);
+    }
+    final follow = RegExp(
+      r'^(?:只看|打开|看)?第([一二三四五六七八九十]|\d{1,2})(家|笔|张)(?:店铺?|订单|发票)?(?:的)?(关联(?:了哪些|的)?(?:订单|发票)?|销售(?:方)?历史)?$',
+    ).firstMatch(compact);
+    if (follow != null) return _follow(follow);
+    final history = RegExp(
+      r'^销售方[「“"](.{1,100})[」”"]的?(?:关联)?历史$',
+    ).firstMatch(input);
+    if (history != null) return _history(history[1]!);
+    final byNumber = RegExp(
+      r'^(订单|发票)(?:号|号码|编号)[：:]?([a-zA-Z0-9_-]{1,80})$',
+    ).firstMatch(compact);
+    if (byNumber != null) {
+      return _search(
+        _Query(
+          byNumber[1] == '订单' ? _Kind.orders : _Kind.invoices,
+          number: byNumber[2],
+        ),
+      );
+    }
+    final byName = RegExp(r'^[「“"](.{1,100})[」”"]的?(订单|发票)$').firstMatch(input);
+    if (byName != null) {
+      return _search(
+        _Query(
+          byName[2] == '订单' ? _Kind.orders : _Kind.invoices,
+          party: byName[1]!.trim(),
+        ),
+      );
+    }
+    final query = RegExp(
+      r'^(本月|这个月|上月|上个月|今天|今日|昨天|今年|全部|所有)?的?(未关联|待关联|已关联|未开票)?的?(订单|发票)?的?(?:有哪些|有多少(?:笔|张)?|有几(?:笔|张)|总额|金额|合计|共多少钱|多少钱|有吗)?$',
+    ).firstMatch(compact);
+    if (query == null || query[2] == null && query[3] == null) return null;
+    final linked = switch (query[2]) {
+      '已关联' => true,
+      null => null,
+      _ => false,
+    };
+    final period = switch (query[1]) {
+      '本月' || '这个月' => 'month',
+      '上月' || '上个月' => 'last_month',
+      '今日' || '今天' => 'today',
+      '昨天' => 'yesterday',
+      '今年' => 'year',
+      _ => 'all',
+    };
+    final kind = query[3] == '发票'
+        ? _Kind.invoices
+        : linked == false
+        ? _Kind.shops
+        : _Kind.orders;
+    return _search(_Query(kind, linked: linked, period: period));
+  }
+}
