@@ -17,7 +17,17 @@ class PairItem {
   final DateTime date;
   final int? delivery, billable;
   final String? version;
-  int? get basis => billable ?? (delivery == null ? null : cents - delivery!);
+
+  /// Both values describe the same deduction. Conflicting or impossible
+  /// amounts cannot substantiate either a single order or a group.
+  int? get basis {
+    final fee = delivery, amount = billable;
+    if (fee != null && (fee < 0 || fee >= cents)) return null;
+    if (amount != null && (amount <= 0 || amount > cents)) return null;
+    if (fee != null && amount != null && cents - fee != amount) return null;
+    return amount ?? (fee == null ? null : cents - fee);
+  }
+
   String get normalized => normalizeParty(name);
 }
 
@@ -60,12 +70,15 @@ class PairPreview {
   PairPreview(
     this.invoice,
     this.choices, {
-    required this.complete,
+    required bool complete,
     required this.historyConflict,
-  });
+    this.hasHistoricalAlternative = false,
+  }) : _complete = complete && !hasHistoricalAlternative;
   final PairItem invoice;
   final List<PairChoice> choices;
-  final bool complete, historyConflict;
+  final bool historyConflict, hasHistoricalAlternative;
+  bool _complete;
+  bool get complete => _complete;
   bool overlap = false;
   bool get ambiguous =>
       !complete || historyConflict || overlap || choices.length != 1;
@@ -74,101 +87,132 @@ class PairPreview {
 class Pairing {
   const Pairing({this.budget = 12000, this.maxSize = 6});
   final int budget, maxSize;
+
   List<PairPreview> suggest(
     List<PairItem> invoices,
     List<PairItem> orders,
     List<PairHistory> history, {
     bool complete = true,
+    bool currentBatchOnly = false,
   }) {
     final results = <PairPreview>[];
     final used = <int, PairPreview>{};
+    final prior = <String, Map<int, PairHistory>>{};
+    for (final sample in history) {
+      final seller = sample.invoice.normalized;
+      if (seller.isNotEmpty) {
+        (prior[seller] ??= {}).putIfAbsent(sample.invoice.key, () => sample);
+      }
+    }
+    var exhaustive = complete;
+    final limit = maxSize.clamp(0, 6);
     for (final invoice in invoices) {
-      final seen = <int>{};
-      final samples = history
-          .where(
-            (h) =>
-                invoice.normalized.isNotEmpty &&
-                h.invoice.normalized == invoice.normalized &&
-                seen.add(h.invoice.key),
-          )
-          .toList();
-      final shops = samples.map((s) => s.shop).toSet();
+      final samples =
+          prior[invoice.normalized]?.values ?? const <PairHistory>[];
+      final shops = <String?, List<PairHistory>>{};
+      for (final sample in samples) {
+        (shops[sample.shop] ??= []).add(sample);
+      }
       final groups = <String, List<PairItem>>{};
-      var exhaustive = complete;
+      final ids = <int>{};
       for (final order in orders) {
-        if (order.normalized.isEmpty ||
-            order.cents <= 0 ||
-            order.date.isAfter(invoice.date)) {
+        if (order.date.isAfter(invoice.date)) continue;
+        final shop = order.normalized;
+        if (!ids.add(order.key) || shop.isEmpty || order.cents <= 0) {
+          exhaustive = false;
           continue;
         }
-        if (shops.whereType<String>().isNotEmpty &&
-            !shops.contains(order.normalized) &&
-            order.normalized != invoice.normalized) {
-          continue;
+        if ((order.delivery != null || order.billable != null) &&
+            order.basis == null) {
+          exhaustive = false;
         }
-        (groups[order.normalized] ??= []).add(order);
+        // An observed shop is a ranking signal. Excluding other shops here
+        // could conceal a competing invoice or a second branch of the seller.
+        (groups[shop] ??= []).add(order);
       }
-      final options = <PairChoice>[];
-      int left = budget;
-      for (final entry in groups.entries) {
-        final rows = entry.value
-          ..sort((a, b) {
-            final byDate = b.date.compareTo(a.date);
-            return byDate == 0 ? a.key.compareTo(b.key) : byDate;
-          });
-        final prior = samples.where((h) => h.shop == entry.key).toList();
-        final taken = <PairItem>[];
-        void search(int start, int sum) {
-          for (var i = start; i < rows.length; i++) {
-            if (--left < 0) {
-              exhaustive = false;
-              return;
-            }
-            final order = rows[i];
-            final total = sum + order.cents;
-            final gap = total - invoice.cents;
-            taken.add(order);
-            final explicit =
-                taken.every((o) => o.basis != null && o.basis! > 0) &&
-                taken.fold<int>(0, (s, o) => s + o.basis!) == invoice.cents;
-            final typical = prior.any(
-              (h) =>
-                  h.orders.length == taken.length &&
-                  h.orders.fold<int>(0, (s, o) => s + o.cents) -
-                          h.invoice.cents ==
-                      gap,
-            );
-            // Unknown fees can justify a preview only. Do not infer a fee from
-            // the gap, or discard an exact single when a batch is plausible.
-            final allowance = max(1000 * taken.length, invoice.cents ~/ 4);
-            if (gap >= 0 && (gap <= allowance || explicit || typical)) {
-              options.add(
-                PairChoice(
-                  List.unmodifiable(taken),
-                  gap,
-                  explicit,
-                  prior.length,
-                  typical,
-                  invoice.date.difference(order.date).inDays,
-                ),
-              );
-            }
-            if (i + 1 < rows.length &&
-                total <
-                    invoice.cents + max(maxSize * 1000, invoice.cents ~/ 4)) {
-              if (taken.length < maxSize) {
-                search(i + 1, total);
-              } else if (total < invoice.cents) {
-                exhaustive = false;
-              }
-            }
-            taken.removeLast();
-          }
-        }
 
-        search(0, 0);
-        if (left < 0) break;
+      final options = <PairChoice>[];
+      final competing = <int>{};
+      final requireNewOrder = currentBatchOnly && invoice.key > 0;
+      var hidden = false;
+      var left = budget;
+      final searches = <_ShopSearch>[];
+      for (final entry in groups.entries) {
+        if (entry.value.length > limit) exhaustive = false;
+        searches.add(_ShopSearch(entry.value, shops[entry.key] ?? const []));
       }
+      // Visit singletons before groups, so a large shop cannot consume the
+      // entire budget before we examine a different shop's single orders.
+      search:
+      for (var size = 1; size <= limit; size++) {
+        for (final search in searches) {
+          if (search.rows.length < size) continue;
+          final taken = <PairItem>[];
+          void visit(int start, int remaining, int paid, int net, int unknown) {
+            for (var i = start; i <= search.rows.length - remaining; i++) {
+              if (left <= 0) {
+                exhaustive = false;
+                left = -1;
+                return;
+              }
+              final order = search.rows[i];
+              final basis = order.basis;
+              final sum = paid + order.cents;
+              final adjusted = net + (basis ?? order.cents);
+              final missing = unknown + (basis == null ? 1 : 0);
+              taken.add(order);
+              if (remaining > 1) {
+                // Never prune by gross paid amount. Already known deductions
+                // may make a much larger group an exact billable match.
+                visit(i + 1, remaining - 1, sum, adjusted, missing);
+              } else {
+                left--;
+                final gap = sum - invoice.cents;
+                final unexplained = adjusted - invoice.cents;
+                final explicit = missing == 0 && unexplained == 0;
+                final typical = search.gaps.contains((size, gap));
+                final allowance = max(1000 * size, invoice.cents ~/ 4);
+                if (gap >= 0 &&
+                    (explicit ||
+                        typical ||
+                        gap <= allowance ||
+                        (missing > 0 &&
+                            unexplained >= 0 &&
+                            unexplained <= allowance))) {
+                  // Record every conflict before the UI filters and ranks
+                  // options, including matches for entirely historical bills.
+                  for (final candidate in taken) {
+                    competing.add(candidate.key);
+                  }
+                  if (requireNewOrder && taken.every((o) => o.key > 0)) {
+                    hidden = true;
+                  } else {
+                    options.add(
+                      PairChoice(
+                        List.unmodifiable(taken),
+                        gap,
+                        explicit,
+                        search.count,
+                        typical,
+                        invoice.date.difference(order.date).inDays,
+                      ),
+                    );
+                  }
+                } else if (gap > allowance) {
+                  // A heuristic fee ceiling cannot prove an alternative absent.
+                  exhaustive = false;
+                }
+              }
+              taken.removeLast();
+              if (left < 0) return;
+            }
+          }
+
+          visit(0, size, 0, 0, 0);
+          if (left < 0) break search;
+        }
+      }
+
       options.sort((a, b) {
         final rank = b.rank.compareTo(a.rank);
         if (rank != 0) return rank;
@@ -178,20 +222,50 @@ class Pairing {
       final preview = PairPreview(
         invoice,
         options.take(8).toList(),
-        complete: exhaustive && options.length <= 8,
-        historyConflict: shops.contains(null) || shops.length > 1,
+        complete: options.length <= 8,
+        historyConflict: shops.containsKey(null) || shops.length > 1,
+        hasHistoricalAlternative: hidden,
       );
-      for (final option in options) {
-        for (final row in option.orders) {
-          final previous = used.putIfAbsent(row.key, () => preview);
-          if (previous != preview) {
-            previous.overlap = true;
-            preview.overlap = true;
-          }
+      for (final key in competing) {
+        final previous = used.putIfAbsent(key, () => preview);
+        if (previous != preview) {
+          previous.overlap = true;
+          preview.overlap = true;
         }
       }
-      results.add(preview);
+      if (!requireNewOrder || options.isNotEmpty) {
+        results.add(preview);
+      }
+    }
+    // A competing invoice's unexplored combinations can also contain the
+    // apparently unique choice of an otherwise fully searched invoice.
+    if (!exhaustive) {
+      for (final preview in results) {
+        preview._complete = false;
+      }
     }
     return results;
   }
+}
+
+class _ShopSearch {
+  _ShopSearch(this.rows, List<PairHistory> history)
+    : count = history.length,
+      gaps = {
+        for (final sample in history)
+          (
+            sample.orders.length,
+            sample.orders.fold<int>(0, (sum, o) => sum + o.cents) -
+                sample.invoice.cents,
+          ),
+      } {
+    rows.sort((a, b) {
+      final byDate = b.date.compareTo(a.date);
+      return byDate == 0 ? a.key.compareTo(b.key) : byDate;
+    });
+  }
+
+  final List<PairItem> rows;
+  final int count;
+  final Set<(int, int)> gaps;
 }
