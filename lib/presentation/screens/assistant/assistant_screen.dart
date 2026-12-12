@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -13,6 +15,7 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.d
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
 import 'review_desk.dart';
+import 'rewind_screen.dart';
 
 /// The shell retains this branch. Drafts and chat do not enter preferences,
 /// the business database, the file archive or backups.
@@ -20,10 +23,12 @@ class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
     super.key,
     this.adapter,
+    this.journal,
     this.pickFiles = pickAssistantAttachments,
   });
 
   final DeepSeekAdapter? adapter;
+  final AssistantJournal? journal;
   final Future<List<AssistantAttachment>> Function() pickFiles;
 
   @override
@@ -42,7 +47,70 @@ class _AssistantScreenState extends State<AssistantScreen> {
   bool _asking = false;
 
   @override
+  void initState() {
+    super.initState();
+    LedgerCoordinator.restored.addListener(_clearDraft);
+  }
+
+  void _clearDraft() {
+    _inputFocus.unfocus();
+    _draft.clear();
+    setState(_files.clear);
+  }
+
+  Future<void> _rewind({
+    int? keep,
+    String? batch,
+    bool conversation = false,
+  }) async {
+    if (_asking || _picking || _session.pending != null) {
+      AppNotice.info(context, '请先停止或完成当前操作。');
+      return;
+    }
+    if (keep == _session.turns.length) {
+      AppNotice.info(context, '这已经是最后一条回复。');
+      return;
+    }
+    _inputFocus.unfocus();
+    _asking = true;
+    try {
+      final result = await Navigator.of(context, rootNavigator: true)
+          .push<String>(
+            MaterialPageRoute(
+              builder: (_) => RewindScreen(
+                session: _session,
+                journal: widget.journal ?? AssistantJournal(),
+                initialKeep: keep,
+                batch: batch,
+                conversation: conversation,
+                hasDraft: _draft.text.isNotEmpty || _files.isNotEmpty,
+                onRestore: (text, files) {
+                  if (!mounted) return;
+                  setState(() {
+                    _draft.value = TextEditingValue(
+                      text: text,
+                      selection: TextSelection.collapsed(offset: text.length),
+                    );
+                    _files
+                      ..clear()
+                      ..addAll(files);
+                  });
+                },
+              ),
+            ),
+          );
+      if (mounted && result != null) {
+        _toLatest();
+        AppNotice.info(context, result);
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
+  @override
   void dispose() {
+    LedgerCoordinator.restored.removeListener(_clearDraft);
     _session.dispose();
     _scroll.dispose();
     _draft.dispose();
@@ -66,9 +134,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_picking) return;
     _inputFocus.unfocus();
     _picking = true;
+    final generation = LedgerCoordinator.generation;
     try {
       final selected = await widget.pickFiles();
-      if (!mounted || selected.isEmpty) return;
+      if (!mounted ||
+          selected.isEmpty ||
+          generation != LedgerCoordinator.generation) {
+        return;
+      }
       final paths = _files.map((file) => file.path).toSet();
       setState(() {
         _files.addAll(
@@ -121,19 +194,50 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_asking || _session.pending != null) return;
     _inputFocus.unfocus();
     final text = _draft.text.trim();
+    final generation = LedgerCoordinator.generation;
+    if (text == '/rewind') {
+      _draft.clear();
+      await _rewind(conversation: true);
+      return;
+    }
+    final files = List<AssistantAttachment>.unmodifiable(_files);
     if (_files.isNotEmpty &&
         (text.isEmpty ||
-            RegExp('只查重|查重|识别|预览|入库|保存|配对|匹配|整理附件|先看看|关联订单').hasMatch(text))) {
+            RegExp(
+              '查重|检查重复|识别|预览|入库|保存|存票|配对|匹配|整理附件|先看看|关联订单',
+            ).hasMatch(text))) {
       _asking = true;
       try {
-        final files = List<AssistantAttachment>.of(_files);
+        final branch = _session.branch;
+        final turn = _session.reserveTurn();
         final manual = <String>{};
+        var committed = false;
         await Navigator.of(context, rootNavigator: true).push<void>(
           MaterialPageRoute(
-            builder: (_) =>
-                ReviewDesk(files: files, request: text, onConsumed: manual.add),
+            builder: (_) => ReviewDesk(
+              files: files,
+              request: text,
+              onConsumed: manual.add,
+              branch: branch,
+              turn: turn,
+              onCommitted: (batch) {
+                if (!mounted || committed) return;
+                committed = _session.committed(
+                  branch: branch,
+                  turn: turn,
+                  batch: batch,
+                  request: text,
+                  files: files,
+                );
+              },
+            ),
           ),
         );
+        if (generation != LedgerCoordinator.generation) return;
+        if (mounted && committed) {
+          if (_draft.text.trim() == text) _draft.clear();
+          _toLatest();
+        }
         if (mounted && manual.isNotEmpty) {
           setState(() => _files.removeWhere((f) => manual.contains(f.path)));
         }
@@ -145,9 +249,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (text.isEmpty) return;
     _asking = true;
     final previous = _session.turns.length;
-    final answered = await _session.answerLocally(text);
+    final answered = await _session.answerLocally(text, files: files);
     _asking = false;
-    if (!mounted || text != _draft.text.trim()) return;
+    if (!mounted ||
+        text != _draft.text.trim() ||
+        generation != LedgerCoordinator.generation) {
+      return;
+    }
     if (answered) {
       if (_session.turns.length > previous) _draft.clear();
       _toLatest();
@@ -187,13 +295,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
       ),
     );
     _asking = false;
-    if (choice == null || !mounted || text != _draft.text.trim()) return;
+    if (choice == null ||
+        !mounted ||
+        text != _draft.text.trim() ||
+        generation != LedgerCoordinator.generation) {
+      return;
+    }
     _toLatest();
     final received = await _session.send(
       approvedConnection: connection,
       text: text,
       includeContext: choice == _TextScope.recent,
       withTools: choice == _TextScope.ledger,
+      files: files,
     );
     if (!mounted) return;
     if (received && text == _draft.text.trim()) _draft.clear();
@@ -228,7 +342,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
       itemCount: turns.length + 1,
       itemBuilder: (context, index) {
         if (index > 0) {
-          return AssistantExchange(turn: turns[turns.length - index]);
+          final i = turns.length - index;
+          final turn = turns[i];
+          return AssistantExchange(
+            turn: turn,
+            onBefore: () => _rewind(keep: i),
+            onAfter: () => _rewind(keep: i + 1),
+            onReceipt: () => _rewind(batch: turn.batch),
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -283,7 +404,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
         ),
-        if (scale > 24)
+        if (scale > 24 || (compact && MediaQuery.sizeOf(context).width < 340))
           IconButton(
             tooltip: caption,
             icon: Icon(
@@ -307,6 +428,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ),
             ),
           ),
+        IconButton(
+          tooltip: '操作历史',
+          onPressed: _session.pending == null ? () => _rewind() : null,
+          icon: const Icon(Icons.history_rounded),
+        ),
         IconButton(
           tooltip: '新对话',
           onPressed: _session.pending == null ? _reset : null,

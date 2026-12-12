@@ -3,7 +3,10 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:uuid/uuid.dart';
 
+import 'assistant_attachment.dart';
 import 'ledger_reader.dart';
 import 'read_agent.dart';
 
@@ -14,15 +17,42 @@ class AssistantTurn {
     this.local = false,
     this.usesLedger = false,
     this.links = const [],
+    this.files = const [],
+    this.sequence = 0,
+    this.batch,
+    this.status,
+    this.draft,
   });
   final String question, answer;
   final bool local, usesLedger;
   final List<LedgerLink> links;
+  final List<AssistantAttachment> files;
+  final int sequence;
+  final String? batch, status, draft;
+
+  String get visibleAnswer => switch (status) {
+    '已撤销' => '这批操作已全部撤销。可在操作历史中重做。',
+    '部分已撤销' => '这批操作已部分撤销。请查看明细核对剩余项目。',
+    _ => answer,
+  };
+
+  AssistantTurn withoutReferences(String? state) => AssistantTurn(
+    question,
+    answer,
+    local: local,
+    usesLedger: usesLedger,
+    files: files,
+    sequence: sequence,
+    batch: batch,
+    draft: draft,
+    status: state ?? status,
+  );
 }
 
 /// Local answers and tools never become plain-chat history.
 class AssistantSession extends ChangeNotifier {
   AssistantSession(this._adapter) {
+    LedgerCoordinator.restored.addListener(clear);
     _adapter.addListener(refresh);
     unawaited(refresh());
   }
@@ -30,6 +60,12 @@ class AssistantSession extends ChangeNotifier {
   final DeepSeekAdapter _adapter;
   LedgerReader _reader = LedgerReader();
   final _turns = <AssistantTurn>[];
+  String _branch = const Uuid().v4();
+  int _sequence = 0;
+  String get branch => _branch;
+
+  /// A dismissed review can leave a gap. Never recycle its approval scope.
+  int reserveTurn() => ++_sequence;
   String? _connectionId;
   String? _problem;
   String? _pending;
@@ -44,13 +80,16 @@ class AssistantSession extends ChangeNotifier {
       _turns.where((t) => !t.local && !t.usesLedger).toList();
   int get contextCount => min(6, _ordinary.length);
 
-  Future<bool> answerLocally(String text) async {
+  Future<bool> answerLocally(
+    String text, {
+    List<AssistantAttachment> files = const [],
+  }) async {
     if (_pending != null) return false;
     final reader = _reader;
     try {
       final result = await reader.ask(text);
-      if (result == null) return false;
       if (reader != _reader) return true;
+      if (result == null) return false;
       _turns.add(
         AssistantTurn(
           text,
@@ -58,6 +97,8 @@ class AssistantSession extends ChangeNotifier {
           local: true,
           usesLedger: true,
           links: List.unmodifiable(result.links),
+          sequence: reserveTurn(),
+          files: List.unmodifiable(files),
         ),
       );
       _problem = null;
@@ -74,6 +115,69 @@ class AssistantSession extends ChangeNotifier {
   void _dropReferences() {
     _reader.clear();
     _reader = LedgerReader();
+  }
+
+  /// A receipt is local even when its request originally mentioned a model.
+  /// Ignore a late callback for a previous conversation or consumed turn.
+  bool committed({
+    required String branch,
+    required int turn,
+    required String batch,
+    required String request,
+    required List<AssistantAttachment> files,
+  }) {
+    if (branch != _branch ||
+        turn != _sequence ||
+        turn <= 0 ||
+        batch.isEmpty ||
+        _turns.any((t) => t.batch == batch || t.sequence == turn)) {
+      return false;
+    }
+    _forgetLedgerLinks(const {});
+    _turns.add(
+      AssistantTurn(
+        request.trim().isEmpty ? '整理 ${files.length} 份附件' : request,
+        '已按你的确认保存到账本。可以查看这批操作，或撤销其中一步。',
+        local: true,
+        usesLedger: true,
+        sequence: turn,
+        batch: batch,
+        files: List.unmodifiable(files),
+        draft: request,
+      ),
+    );
+    _problem = null;
+    notifyListeners();
+    return true;
+  }
+
+  void _forgetLedgerLinks(Map<String, String> statuses) {
+    _dropReferences();
+    for (var i = 0; i < _turns.length; i++) {
+      final turn = _turns[i];
+      if (turn.usesLedger) {
+        _turns[i] = turn.withoutReferences(statuses[turn.batch]);
+      }
+    }
+  }
+
+  /// Called only after a successful journal change or an explicit chat-only
+  /// confirmation. Retained messages keep their original batch identifiers.
+  bool rewind({
+    required String branch,
+    int? keep,
+    Map<String, String> statuses = const {},
+  }) {
+    if (branch != _branch || _pending != null) return false;
+    if (keep != null) {
+      if (keep < 0 || keep >= _turns.length) return false;
+      _turns.removeRange(keep, _turns.length);
+      _branch = const Uuid().v4();
+    }
+    _forgetLedgerLinks(statuses);
+    _problem = null;
+    notifyListeners();
+    return true;
   }
 
   Future<void> refresh() async {
@@ -97,6 +201,8 @@ class AssistantSession extends ChangeNotifier {
   void _resetConnection(String? id) {
     _cancelPending();
     _connectionId = id;
+    _branch = const Uuid().v4();
+    _sequence = 0;
     _turns.clear();
     _dropReferences();
     _problem = null;
@@ -109,6 +215,7 @@ class AssistantSession extends ChangeNotifier {
     required String text,
     required bool includeContext,
     bool withTools = false,
+    List<AssistantAttachment> files = const [],
   }) async {
     final question = text.trim();
     if (_pending != null || question.isEmpty) return false;
@@ -165,6 +272,8 @@ class AssistantSession extends ChangeNotifier {
           answer.trim(),
           usesLedger: withTools,
           links: withTools ? List.unmodifiable(_reader.links) : const [],
+          sequence: reserveTurn(),
+          files: List.unmodifiable(files),
         ),
       );
       return true;
@@ -197,6 +306,8 @@ class AssistantSession extends ChangeNotifier {
 
   void clear() {
     _cancelPending();
+    _branch = const Uuid().v4();
+    _sequence = 0;
     _turns.clear();
     _dropReferences();
     _problem = null;
@@ -205,6 +316,7 @@ class AssistantSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    LedgerCoordinator.restored.removeListener(clear);
     _adapter.removeListener(refresh);
     _dropReferences();
     _refreshEpoch++;

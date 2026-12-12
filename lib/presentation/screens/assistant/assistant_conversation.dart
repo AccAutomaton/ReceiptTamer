@@ -158,9 +158,37 @@ class AssistantWelcome extends StatelessWidget {
 }
 
 class AssistantExchange extends StatelessWidget {
-  const AssistantExchange({super.key, required this.turn});
+  const AssistantExchange({
+    super.key,
+    required this.turn,
+    required this.onBefore,
+    required this.onAfter,
+    required this.onReceipt,
+  });
 
   final AssistantTurn turn;
+  final VoidCallback onBefore;
+  final VoidCallback? onAfter;
+  final VoidCallback onReceipt;
+
+  // Keep Android's native text selection, including copy and select-all.
+  EditableTextContextMenuBuilder? _menu(String label, VoidCallback? action) =>
+      action == null
+      ? null
+      : (_, state) => AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          buttonItems: [
+            ContextMenuButtonItem(
+              label: label,
+              onPressed: () {
+                state.hideToolbar();
+                state.widget.focusNode.unfocus();
+                action();
+              },
+            ),
+            ...state.contextMenuButtonItems,
+          ],
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -191,6 +219,7 @@ class AssistantExchange extends StatelessWidget {
                   ),
                   child: SelectableText(
                     turn.question,
+                    contextMenuBuilder: _menu('回到发送前', onBefore),
                     style: theme.textTheme.bodyLarge,
                   ),
                 ),
@@ -208,7 +237,9 @@ class AssistantExchange extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  turn.local
+                  turn.batch != null
+                      ? '本机保存 · 第 ${turn.sequence} 轮'
+                      : turn.local
                       ? '本机查询'
                       : turn.usesLedger
                       ? 'DeepSeek · 只读查询'
@@ -223,7 +254,23 @@ class AssistantExchange extends StatelessWidget {
           const SizedBox(height: 8),
           // Render model output inertly. Remote images, links and HTML must
           // never trigger another request or navigate on the user's behalf.
-          SelectableText(turn.answer, style: theme.textTheme.bodyLarge),
+          SelectableText(
+            turn.visibleAnswer,
+            style: theme.textTheme.bodyLarge,
+            contextMenuBuilder:
+                _menu('保留到这里', onAfter) ??
+                (context, state) => AdaptiveTextSelectionToolbar.editableText(
+                  editableTextState: state,
+                ),
+          ),
+          if (turn.batch != null)
+            TextButton.icon(
+              onPressed: onReceipt,
+              icon: const Icon(Icons.history_rounded, size: 18),
+              label: Text(
+                turn.status == null ? '查看本批与撤销' : '${turn.status} · 查看本批',
+              ),
+            ),
           for (final link in turn.links)
             TextButton.icon(
               icon: const Icon(Icons.open_in_new_rounded, size: 18),

@@ -4,6 +4,10 @@ import '../../../application/assistant/intake.dart';
 import '../../../application/assistant/pair_review.dart';
 import '../../../application/assistant/pairing.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../data/services/ledger_coordinator.dart';
+import '../../../application/assistant/journal.dart';
+import '../../widgets/common/glass_alert_dialog.dart';
+import 'assistant_refresh.dart';
 import 'assistant_attachments.dart';
 import 'intake_preview.dart';
 
@@ -13,22 +17,58 @@ class ReviewDesk extends StatefulWidget {
     required this.files,
     required this.request,
     required this.onConsumed,
+    required this.branch,
+    required this.turn,
+    required this.onCommitted,
   });
   final List<AssistantAttachment> files;
   final String request;
-  final ValueChanged<String> onConsumed;
+  final ValueChanged<String> onConsumed, onCommitted;
+  final String branch;
+  final int turn;
 
   @override
   State<ReviewDesk> createState() => _ReviewDeskState();
 }
 
 class _ReviewDeskState extends State<ReviewDesk> {
+  final _instance = LedgerCoordinator.generation;
+
+  @override
+  void initState() {
+    super.initState();
+    LedgerCoordinator.restored.addListener(_invalidate);
+  }
+
+  void _invalidate() => setState(() {
+    generation++;
+    snapshot = null;
+  });
+
+  @override
+  void dispose() {
+    LedgerCoordinator.restored.removeListener(_invalidate);
+    super.dispose();
+  }
+
   late final files = [...widget.files];
   List<IntakeDraft> drafts = const [];
   List<PairPreview> suggestions = const [];
   final selected = <int, PairChoice>{};
   int generation = 0;
   bool searching = false;
+  final journal = AssistantJournal();
+  LedgerSnapshot? snapshot;
+  bool committing = false;
+  bool get onlyInvoices => RegExp('只存票|先存票|仅存票|只保存发票').hasMatch(widget.request);
+  bool get previewOnly =>
+      duplicatesOnly ||
+      RegExp(
+        '只看|只预览|预览|先看看|先看|别保存|不要保存|不入库|先不存|只识别|仅识别|不要入库|不保存',
+      ).hasMatch(widget.request);
+  int get ready =>
+      drafts.where((d) => d.canSave && (!onlyInvoices || d.isInvoice)).length;
+
   String? warning;
 
   bool get duplicatesOnly => RegExp('只查重|仅查重|仅检查重复').hasMatch(widget.request);
@@ -49,6 +89,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     final ticket = ++generation;
     setState(() {
       selected.clear();
+      snapshot = null;
       drafts = List.unmodifiable(items);
       suggestions = const [];
       warning = null;
@@ -56,14 +97,94 @@ class _ReviewDeskState extends State<ReviewDesk> {
     });
     if (!searching) return;
     try {
-      final result = await const PairReview().preview(drafts);
-      if (mounted && generation == ticket) setState(() => suggestions = result);
+      final before = await journal.snapshot();
+      final result = onlyInvoices
+          ? <PairPreview>[]
+          : await const PairReview().preview(drafts);
+      if (mounted && generation == ticket) {
+        setState(() {
+          suggestions = result;
+          snapshot = before;
+        });
+      }
     } catch (_) {
       if (mounted && generation == ticket) {
         setState(() => warning = '暂时无法检查历史关联，请重新核对。');
       }
     } finally {
       if (mounted && generation == ticket) setState(() => searching = false);
+    }
+  }
+
+  Future<void> _save() async {
+    final current = snapshot;
+    if (current == null || committing || previewOnly || ready == 0) return;
+    final ticket = generation;
+    final plan = JournalPlan(
+      snapshot: current,
+      branch: widget.branch,
+      turn: widget.turn,
+      drafts: drafts,
+      selected: selected,
+      onlyInvoices: onlyInvoices,
+    );
+    final n = plan.accepted.values.where((item) => item.isInvoice).length;
+    final links = selected.values.fold<int>(0, (s, c) => s + c.orders.length);
+    final remaining = drafts.length - ready;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => GlassAlertDialog(
+        title: const Text('确认本次入库？'),
+        scrollable: true,
+        content: Text(
+          [
+            '新增 ${ready - n} 笔订单、$n 张发票，建立 $links 条关联。',
+            if (remaining > 0) '另外 $remaining 份将保留在草稿中。',
+            if (links > 0) '关联只使用你选中的订单组合。',
+            '可在 30 天内从操作历史撤销。后续手工修改受保护。',
+          ].join('\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('再核对'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('确认保存'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || approved != true || committing || ticket != generation) {
+      return;
+    }
+    setState(() {
+      committing = true;
+      warning = null;
+    });
+    try {
+      final batch = await journal.commit(
+        plan,
+        cancelled: () => !mounted || ticket != generation,
+      );
+      if (!mounted) return;
+      for (final d in plan.accepted.values) {
+        widget.onConsumed(d.path);
+      }
+      widget.onCommitted(batch);
+      await refreshLedger(context);
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          warning = error is JournalConflict
+              ? error.message
+              : '未能确认保存结果，请先查看操作历史。';
+          snapshot = null;
+          committing = false;
+        });
+      }
     }
   }
 
@@ -178,46 +299,78 @@ class _ReviewDeskState extends State<ReviewDesk> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(duplicatesOnly ? '本机查重' : '核对单据')),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${files.length} 份原件 · 预览不会改动账本',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (widget.request.isNotEmpty)
-              Text(
-                widget.request,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) =>
+      _instance != LedgerCoordinator.generation
+      ? Scaffold(
+          appBar: AppBar(title: const Text('核对已结束')),
+          body: const Center(child: Text('账本已还原，请重新选择单据。')),
+        )
+      : PopScope(
+          canPop: !committing,
+          child: AbsorbPointer(
+            absorbing: committing,
+            child: Scaffold(
+              appBar: AppBar(title: Text(duplicatesOnly ? '本机查重' : '核对单据')),
+              body: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${files.length} 份原件 · 预览不会改动账本',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (widget.request.isNotEmpty)
+                        Text(
+                          widget.request,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      const SizedBox(height: 12),
+                      IntakePreview(
+                        key: const ValueKey('intake-preview'),
+                        files: List.unmodifiable(files),
+                        initialDrafts: drafts,
+                        onChanged: _changed,
+                        onManual: _manual,
+                      ),
+                      if (searching) ...[
+                        const LinearProgressIndicator(),
+                        const Text('正在本机核对历史关联…'),
+                      ],
+                      if (warning != null) ...[
+                        Text(warning!),
+                        TextButton(
+                          onPressed: () => _changed(drafts),
+                          child: const Text('重新核对'),
+                        ),
+                      ],
+                      if (suggestions.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          '可能的关联',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const Text('可对照单笔和合并开票，未选的发票保留待关联状态。'),
+                        for (final item in suggestions) _ticket(item),
+                      ],
+                      if (snapshot != null &&
+                          !searching &&
+                          ready > 0 &&
+                          !previewOnly) ...[
+                        const SizedBox(height: 18),
+                        FilledButton.icon(
+                          icon: const Icon(Icons.check_rounded),
+                          onPressed: committing ? null : _save,
+                          label: Text(committing ? '正在保存…' : '核对并保存 $ready 份'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            const SizedBox(height: 12),
-            IntakePreview(
-              key: const ValueKey('intake-preview'),
-              files: List.unmodifiable(files),
-              initialDrafts: drafts,
-              onChanged: _changed,
-              onManual: _manual,
             ),
-            if (searching) ...[
-              const LinearProgressIndicator(),
-              const Text('正在本机核对历史关联…'),
-            ],
-            if (warning != null) Text(warning!),
-            if (suggestions.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text('可能的关联', style: Theme.of(context).textTheme.titleLarge),
-              const Text('可对照单笔和合并开票，点选组合仅供核对。'),
-              for (final item in suggestions) _ticket(item),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
+          ),
+        );
 }
