@@ -1,12 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
-import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/liquid_glass_background.dart';
 import 'package:receipt_tamer/presentation/widgets/common/update_dialog.dart';
@@ -38,17 +35,16 @@ class MainShellBackExitGuard {
 }
 
 /// Shell widget that provides bottom navigation bar
-class MainShell extends ConsumerStatefulWidget {
+class MainShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
   const MainShell({super.key, required this.navigationShell});
 
   @override
-  ConsumerState<MainShell> createState() => _MainShellState();
+  State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends ConsumerState<MainShell>
-    with WidgetsBindingObserver {
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final MainShellBackExitGuard _backExitGuard = MainShellBackExitGuard();
   bool _updateChecked = false;
 
@@ -57,127 +53,34 @@ class _MainShellState extends ConsumerState<MainShell>
   /// Path of the downloaded APK file (for cleanup after install)
   String? _downloadedApkPath;
 
-  // 四个连续的业务目的地；新增入口独立放在右侧。
-  static const _destinations = [
-    _NavDestination(
-      path: '/',
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home,
-      label: '首页',
-    ),
-    _NavDestination(
-      path: '/orders',
-      icon: Icons.receipt_long_outlined,
-      selectedIcon: Icons.receipt_long,
-      label: '订单',
-    ),
-    _NavDestination(
-      path: '/invoices',
-      icon: Icons.description_outlined,
-      selectedIcon: Icons.description,
-      label: '发票',
-    ),
-    _NavDestination(
-      path: '/export',
-      icon: Icons.inventory_2_outlined,
-      selectedIcon: Icons.inventory_2,
-      label: '报销',
-    ),
-  ];
+  AppNoticeHandle? _exitNotice;
+
+  void _resetBackGuard() {
+    _backExitGuard.reset();
+    _exitNotice?.dismiss();
+    _exitNotice = null;
+  }
 
   void _onDestinationSelected(int index) {
-    _backExitGuard.reset();
-    widget.navigationShell.goBranch(
-      index,
-      initialLocation: index == widget.navigationShell.currentIndex,
-    );
+    _resetBackGuard();
+    final reselected = index == widget.navigationShell.currentIndex;
+    // Keep the draft and cursor in place on repeated assistant taps.
+    if (reselected && index == MainDestination.assistant.index) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.navigationShell.goBranch(index, initialLocation: reselected);
   }
 
-  void _onAddPressed() {
-    final shareHandler = ShareHandlerService();
-    final pendingItems = shareHandler.pendingSharedMedia ?? const [];
-    final pendingImages = pendingItems.where((item) => item.isImage).length;
-    final pendingPdfs = pendingItems.where((item) => item.isPdf).length;
-
-    showGlassBottomSheet<void>(
-      context: context,
-      builder: (context) => GlassBottomSheet(
-        key: const ValueKey('glass_add_sheet'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 42,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurfaceVariant.withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '新增',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (pendingItems.isNotEmpty) ...[
-              GlassActionTile(
-                key: const ValueKey('resume_shared_media'),
-                icon: Icons.move_to_inbox_outlined,
-                title: '待处理文件',
-                subtitle: '图片 $pendingImages · PDF $pendingPdfs',
-                onTap: () {
-                  Navigator.pop(context);
-                  context.push('/share');
-                },
-              ),
-              const SizedBox(height: 6),
-            ],
-            GlassActionTile(
-              icon: Icons.receipt_long,
-              title: '添加订单',
-              subtitle: '导入订单截图',
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/orders/new');
-              },
-            ),
-            const SizedBox(height: 6),
-            GlassActionTile(
-              icon: Icons.description,
-              title: '添加发票',
-              subtitle: '导入图片或 PDF',
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/invoices/new');
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The shell owns only the four root tabs. Routes above it pop normally;
-  /// every BACK attempt that reaches the shell therefore follows this guard.
+  /// Routes above the shell pop normally. At a root, dismiss the keyboard
+  /// first so editing text can never count towards the double-BACK exit.
   void _handleBackPress() {
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+      _resetBackGuard();
+      FocusManager.instance.primaryFocus?.unfocus();
+      return;
+    }
     switch (_backExitGuard.register(DateTime.now())) {
       case MainShellBackDecision.showPrompt:
-        AppNotice.info(
+        _exitNotice = AppNotice.info(
           context,
           '再次返回回到桌面',
           duration: const Duration(seconds: 2),
@@ -200,7 +103,7 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
-      _backExitGuard.reset();
+      _resetBackGuard();
     }
     if (state == AppLifecycleState.resumed) {
       // Clean up APK file after returning from installation
@@ -275,7 +178,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   Widget build(BuildContext context) {
-    final selectedIndex = widget.navigationShell.currentIndex;
+    final showNavigation = MediaQuery.viewInsetsOf(context).bottom == 0;
 
     return PopScope(
       canPop: false,
@@ -284,48 +187,27 @@ class _MainShellState extends ConsumerState<MainShell>
         _handleBackPress();
       },
       child: Scaffold(
-        extendBody: true,
+        // The active branch owns its keyboard insets.
+        resizeToAvoidBottomInset: false,
         backgroundColor: Colors.transparent,
         body: Stack(
           children: [
             Positioned.fill(
               child: LiquidGlassBackground(child: widget.navigationShell),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: GlassNavigationBar(
-                selectedIndex: selectedIndex,
-                items: [
-                  for (final destination in _destinations)
-                    GlassNavItem(
-                      icon: destination.icon,
-                      selectedIcon: destination.selectedIcon,
-                      label: destination.label,
-                    ),
-                ],
-                onDestinationSelected: _onDestinationSelected,
-                onIntakePressed: _onAddPressed,
+            if (showNavigation)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: GlassNavigationBar(
+                  selectedIndex: widget.navigationShell.currentIndex,
+                  onDestinationSelected: _onDestinationSelected,
+                ),
               ),
-            ),
           ],
         ),
       ),
     );
   }
-}
-
-class _NavDestination {
-  final String path;
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-
-  const _NavDestination({
-    required this.path,
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-  });
 }

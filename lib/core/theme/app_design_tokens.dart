@@ -6,55 +6,51 @@ import 'package:material_ui/material_ui.dart';
 /// not need to know which concrete paint treatment a surface uses.
 enum AppSurfaceStyle { ledger, raised, glass, danger }
 
-/// Shared visual tokens for the flat "morning-mist ledger" direction.
-///
-/// The names from the ce04b3c theme remain intact so the original screens and
-/// widgets can adopt the new appearance without structural changes.
+/// Shared surface colors and semantic accents.
 class AppPalette {
   const AppPalette._();
 
-  // Morning mist, filing paper and binding ink.
-  static const morningMist = Color(0xFFEEF5F2);
-  static const raisedWhite = Color(0xFFFCFEFD);
-  static const mistLayer = Color(0xFFE6F2EE);
-  static const freshInk = Color(0xFF193335);
-  static const freshGraphite = Color(0xFF52686A);
-  static const deepTeal = Color(0xFF2B716C);
-  static const mintAccent = Color(0xFF70B9AE);
-  static const mintSoft = Color(0xFFE3F2EE);
-  static const skyAccent = Color(0xFF7AB7D2);
-  static const skySoft = Color(0xFFE5F2F7);
-  static const coralAccent = Color(0xFFA4473F);
-  static const coralSoft = Color(0xFFFBEEEA);
+  static const pageBackground = Color(0xFFF3F5FA);
+  static const raisedWhite = Color(0xFFFFFFFF);
+  static const mistLayer = Color(0xFFEBEFF6);
+  static const ink = Color(0xFF151B27);
+  static const mutedInk = Color(0xFF535E72);
+  static const accentBlue = Color(0xFF0960DD);
+  static const accentOutline = Color(0xFF86B4F4);
+  static const accentSurface = Color(0xFFE1EDFF);
+  static const skyAccent = Color(0xFF75B7FC);
+  static const skySoft = Color(0xFFE9EFFF);
+  static const coralAccent = Color(0xFFB63837);
+  static const coralSoft = Color(0xFFFFECEA);
   static const sunAccent = Color(0xFFF4C76C);
 
-  // ce04b3c public palette names.
-  static const coldBackground = morningMist;
+  // Semantic colors for existing screens.
+  static const coldBackground = pageBackground;
   static const mistBlue = mistLayer;
-  static const primaryMuted = mintAccent;
-  static const amountMuted = deepTeal;
-  static const actionPrimary = deepTeal;
-  static const actionSecondary = Color(0xFF3D7471);
-  static const actionTertiary = Color(0xFF4F91AD);
-  static const actionOutline = mintAccent;
-  static const actionContainer = mintSoft;
-  static const actionSoftFill = Color(0xFFF1F8F6);
-  static const textPrimary = freshInk;
-  static const textSecondary = freshGraphite;
-  static const outlineMuted = Color(0xFFD7E4DF);
+  static const primaryMuted = accentOutline;
+  static const amountMuted = accentBlue;
+  static const actionPrimary = accentBlue;
+  static const actionSecondary = Color(0xFF3F598A);
+  static const actionTertiary = Color(0xFF4364B6);
+  static const actionOutline = accentOutline;
+  static const actionContainer = accentSurface;
+  static const actionSoftFill = Color(0xFFF0F5FF);
+  static const textPrimary = ink;
+  static const textSecondary = mutedInk;
+  static const outlineMuted = Color(0xFFE4E9F2);
   static const cardFill = raisedWhite;
   static const elevatedFill = mistLayer;
   static const selectedFill = actionContainer;
-  static const successMuted = Color(0xFF27765F);
-  static const warningMuted = Color(0xFF896225);
+  static const successMuted = Color(0xFF167253);
+  static const warningMuted = Color(0xFF895D16);
   static const errorMuted = coralAccent;
   // Compatibility shadow/highlight names stay available, but flat surfaces do
   // not paint them.
   static const shadowMuted = Colors.transparent;
   static const shadowDeep = Colors.transparent;
   static const frostHighlight = Colors.transparent;
-  static const frostLine = Color(0x66BFD2CC);
-  static const darkSurface = Color(0xFF0F191A);
+  static const frostLine = Color(0x66C4CDDD);
+  static const darkSurface = Color(0xFF101216);
 
   // Compatibility aliases retained for widgets created during the previous
   // visual-system work. They intentionally point at the fresh palette.
@@ -115,11 +111,7 @@ class AppPalette {
           .withValues(alpha: alpha);
 }
 
-/// Typeface roles for the paper-ledger interface.
-///
-/// Tinos shapes Latin text and tabular numbers while Noto Serif SC supplies
-/// the Chinese glyphs. Keeping the same pairing for titles, body copy, labels
-/// and utility text gives the archive a single, deliberate typographic voice.
+/// MiSans for headings and amounts, Noto Sans SC for reading.
 class AppTypography {
   const AppTypography._();
 
@@ -130,14 +122,12 @@ class AppTypography {
   /// move together while accessibility scaling remains intact.
   static const uiFontSizeStep = 1.0;
 
-  static const primaryFamily = 'Tinos';
-  static const serifFallback = <String>['NotoSerifSC'];
-
-  static const displayFamily = primaryFamily;
-  static const bodyFamily = primaryFamily;
-  static const labelFamily = primaryFamily;
-  static const numberFamily = primaryFamily;
-  static const utilityFamily = primaryFamily;
+  static const displayFamily = 'MiSans';
+  static const bodyFamily = 'NotoSansSC';
+  static const labelFamily = bodyFamily;
+  static const numberFamily = displayFamily;
+  static const utilityFamily = bodyFamily;
+  static const fontFallback = <String>[bodyFamily];
 
   static const tabularFigures = <FontFeature>[FontFeature.tabularFigures()];
 
@@ -170,7 +160,7 @@ class AppTypography {
   }
 
   /// Removes the app's fixed size step for copy that must keep its original
-  /// size, currently the four primary page titles in the upper-left corner.
+  /// size, currently the main page titles in the upper-left corner.
   /// Existing Material upper bounds (such as AppBar's title scale cap) remain
   /// effective, so accessibility behavior is unchanged as well.
   static Widget preserveOriginalSize({required Widget child}) =>
@@ -193,16 +183,16 @@ class AppTypography {
 
   static TextTheme textTheme(Brightness brightness) {
     final primary = brightness == Brightness.dark
-        ? const Color(0xFFEFF7F4)
+        ? const Color(0xFFF1F4FC)
         : AppPalette.textPrimary;
     final secondary = brightness == Brightness.dark
-        ? const Color(0xFFB3C3BF)
+        ? const Color(0xFFB7C1D4)
         : AppPalette.textSecondary;
 
     return TextTheme(
       displayLarge: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 44,
         height: 1.12,
         fontWeight: FontWeight.w500,
@@ -211,7 +201,7 @@ class AppTypography {
       ),
       displayMedium: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 38,
         height: 1.15,
         fontWeight: FontWeight.w500,
@@ -220,7 +210,7 @@ class AppTypography {
       ),
       displaySmall: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 32,
         height: 1.18,
         fontWeight: FontWeight.w500,
@@ -229,8 +219,8 @@ class AppTypography {
       ),
       headlineLarge: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
-        fontSize: 30,
+        fontFamilyFallback: fontFallback,
+        fontSize: 34,
         height: 1.2,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.45,
@@ -238,8 +228,8 @@ class AppTypography {
       ),
       headlineMedium: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
-        fontSize: 26,
+        fontFamilyFallback: fontFallback,
+        fontSize: 32,
         height: 1.22,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.3,
@@ -247,7 +237,7 @@ class AppTypography {
       ),
       headlineSmall: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 22,
         height: 1.25,
         fontWeight: FontWeight.w500,
@@ -256,7 +246,7 @@ class AppTypography {
       ),
       titleLarge: TextStyle(
         fontFamily: displayFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 20,
         height: 1.3,
         fontWeight: FontWeight.w500,
@@ -264,16 +254,16 @@ class AppTypography {
         color: primary,
       ),
       titleMedium: TextStyle(
-        fontFamily: bodyFamily,
-        fontFamilyFallback: serifFallback,
-        fontSize: 16,
-        height: 1.4,
+        fontFamily: displayFamily,
+        fontFamilyFallback: fontFallback,
+        fontSize: 18,
+        height: 1.35,
         fontWeight: FontWeight.w600,
         color: primary,
       ),
       titleSmall: TextStyle(
         fontFamily: labelFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 14,
         height: 1.35,
         fontWeight: FontWeight.w500,
@@ -281,7 +271,7 @@ class AppTypography {
       ),
       bodyLarge: TextStyle(
         fontFamily: bodyFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 16,
         height: 1.55,
         fontWeight: FontWeight.w400,
@@ -289,7 +279,7 @@ class AppTypography {
       ),
       bodyMedium: TextStyle(
         fontFamily: bodyFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 14,
         height: 1.5,
         fontWeight: FontWeight.w400,
@@ -297,7 +287,7 @@ class AppTypography {
       ),
       bodySmall: TextStyle(
         fontFamily: bodyFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 12,
         height: 1.45,
         fontWeight: FontWeight.w400,
@@ -305,7 +295,7 @@ class AppTypography {
       ),
       labelLarge: TextStyle(
         fontFamily: labelFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 14,
         height: 1.25,
         fontWeight: FontWeight.w500,
@@ -314,7 +304,7 @@ class AppTypography {
       ),
       labelMedium: TextStyle(
         fontFamily: labelFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 12,
         height: 1.25,
         fontWeight: FontWeight.w500,
@@ -323,7 +313,7 @@ class AppTypography {
       ),
       labelSmall: TextStyle(
         fontFamily: labelFamily,
-        fontFamilyFallback: serifFallback,
+        fontFamilyFallback: fontFallback,
         fontSize: 10,
         height: 1.25,
         fontWeight: FontWeight.w500,
@@ -341,7 +331,7 @@ class AppTypography {
   }) {
     return TextStyle(
       fontFamily: numberFamily,
-      fontFamilyFallback: serifFallback,
+      fontFamilyFallback: fontFallback,
       fontSize: fontSize,
       height: 1.1,
       fontWeight: fontWeight,
@@ -356,7 +346,7 @@ class AppTypography {
     Color? color,
   }) => TextStyle(
     fontFamily: utilityFamily,
-    fontFamilyFallback: serifFallback,
+    fontFamilyFallback: fontFallback,
     fontSize: fontSize,
     height: 1.25,
     fontFeatures: tabularFigures,
@@ -488,9 +478,9 @@ class AppSpacing {
 class AppMotion {
   const AppMotion._();
 
-  static const fast = Duration(milliseconds: 160);
+  static const fast = Duration(milliseconds: 120);
   static const standard = Duration(milliseconds: 190);
-  static const emphasized = Duration(milliseconds: 220);
+  static const emphasized = Duration(milliseconds: 260);
   static const curve = Curves.easeOutCubic;
 
   static bool reduceMotion(BuildContext context) =>
@@ -505,12 +495,12 @@ class AppRadii {
 
   static const small = 10.0;
   static const control = 14.0;
-  static const card = 16.0;
-  static const large = 18.0;
+  static const card = 24.0;
+  static const large = 26.0;
 
-  // ce04b3c public names and compatibility aliases.
+  // Shared overlay shapes.
   static const chip = 999.0;
-  static const glassLarge = 18.0;
+  static const glassLarge = 24.0;
   static const nav = 26.0;
   static const sheet = 28.0;
 }
@@ -521,15 +511,15 @@ class AppEntityTokens {
 
   static const lightFill = AppPalette.raisedWhite;
   static const lightSubtleFill = AppPalette.mistLayer;
-  static const lightBorder = Color(0xFFD7E4DF);
-  static const lightStrongBorder = Color(0xFFBFD2CC);
+  static const lightBorder = Color(0xFFE4E9F2);
+  static const lightStrongBorder = Color(0xFFC4CDDD);
   static const lightRidge = Colors.transparent;
   static const lightHighlight = Colors.transparent;
 
-  static const darkFill = Color(0xFF172526);
-  static const darkSubtleFill = Color(0xFF203836);
-  static const darkBorder = Color(0xFF2B3F3E);
-  static const darkStrongBorder = Color(0xFF3D5552);
+  static const darkFill = Color(0xFF1D2027);
+  static const darkSubtleFill = Color(0xFF282D38);
+  static const darkBorder = Color(0xFF313846);
+  static const darkStrongBorder = Color(0xFF454F64);
   static const darkRidge = Colors.transparent;
   static const darkHighlight = Colors.transparent;
 
@@ -806,15 +796,15 @@ class AppGlassTokens {
 
   static const blurSigma = 12.0;
   // Floating controls stay legible: 92% in light mode, 94% in dark mode.
-  static const lightFill = Color(0xEBFCFEFD);
-  static const darkFill = Color(0xF0172526);
-  static const lightModalFill = Color(0xF0FCFEFD);
-  static const darkModalFill = Color(0xF0172526);
-  static const lightBorder = Color(0x332B716C);
-  static const darkBorder = Color(0x388FD3C9);
+  static const lightFill = Color(0xEBFFFFFF);
+  static const darkFill = Color(0xF01D2027);
+  static const lightModalFill = Color(0xF0FFFFFF);
+  static const darkModalFill = Color(0xF01D2027);
+  static const lightBorder = Color(0x330960DD);
+  static const darkBorder = Color(0x3891BAFF);
   static const sheetFill = lightModalFill;
   static const contentFill = AppEntityTokens.lightFill;
-  static const refractionTint = Color(0x1470B9AE);
+  static const refractionTint = Color(0x1486B4F4);
   static const innerHairline = Colors.transparent;
   static const navHeight = 72.0;
   static const navCenterSlotWidth = 68.0;

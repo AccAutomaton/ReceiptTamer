@@ -124,32 +124,42 @@ class _CheckContent extends StatelessWidget {
         AppCard(
           margin: EdgeInsets.zero,
           padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
-          child: Row(
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '日期范围',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '日期范围',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${DateFormatter.formatInput(state.startDate!)} — ${DateFormatter.formatInput(state.endDate!)}',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ),
+                  const SizedBox(height: 4),
+                  DefaultTextStyle(
+                    style: theme.textTheme.titleMedium!.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${state.rangeOrders.length} 笔订单 · ${state.invoiceIds.length} 张发票',
-                      style: theme.textTheme.bodySmall,
+                    child: Wrap(
+                      spacing: 4,
+                      children: [
+                        Text(
+                          '${DateFormatter.formatInput(state.startDate!)} —',
+                        ),
+                        Text(DateFormatter.formatInput(state.endDate!)),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${state.rangeOrders.length} 笔订单 · ${state.invoiceIds.length} 张发票',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ),
               Text(
                 DateFormatter.formatAmount(rangeAmount),

@@ -139,31 +139,8 @@ void main() {
               ),
               AppIconButton(icon: Icons.search, onPressed: () {}),
               GlassNavigationBar(
-                selectedIndex: 0,
-                items: const [
-                  GlassNavItem(
-                    icon: Icons.home_outlined,
-                    selectedIcon: Icons.home,
-                    label: 'home',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.receipt_long_outlined,
-                    selectedIcon: Icons.receipt_long,
-                    label: 'orders',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.description_outlined,
-                    selectedIcon: Icons.description,
-                    label: 'invoices',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.inventory_2_outlined,
-                    selectedIcon: Icons.inventory_2,
-                    label: 'reimbursement',
-                  ),
-                ],
+                selectedIndex: MainDestination.assistant.index,
                 onDestinationSelected: (_) {},
-                onIntakePressed: () {},
               ),
             ],
           ),
@@ -195,14 +172,18 @@ void main() {
       AppPalette.actionPrimary,
     );
 
-    final intakeFinder = find.byKey(const ValueKey('glass_nav_intake_action'));
-    final intakeMaterial = tester.widget<Material>(
-      find.descendant(of: intakeFinder, matching: find.byType(Material)).first,
+    final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
+    final material = tester.widget<Material>(
+      find.descendant(of: assistant, matching: find.byType(Material)).first,
     );
-    expect(intakeMaterial.color, AppPalette.actionPrimary);
-    expect(intakeMaterial.shape, isA<RoundedRectangleBorder>());
+    expect(material.elevation, 0);
+    final button = tester.widget<AnimatedContainer>(
+      find.descendant(of: assistant, matching: find.byType(AnimatedContainer)),
+    );
+    final fill = button.decoration! as BoxDecoration;
+    expect(fill.color, AppTheme.lightTheme.colorScheme.primary);
     expect(
-      find.descendant(of: intakeFinder, matching: find.byType(GlassSurface)),
+      find.descendant(of: assistant, matching: find.byType(GlassSurface)),
       findsNothing,
     );
   });

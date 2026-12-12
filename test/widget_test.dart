@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:receipt_tamer/app.dart';
@@ -21,6 +22,7 @@ import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
+import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -61,11 +63,16 @@ void main() {
 
     // Verify that the home screen loads with the expected title.
     expect(find.text('首页'), findsNWidgets(2));
-    expect(
-      find.byKey(const ValueKey('glass_nav_intake_action')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('home-add-action')), findsOneWidget);
     expect(find.text('报销'), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass_nav_assistant')), findsOneWidget);
+    final add = tester.getRect(find.byKey(const ValueKey('home-add-action')));
+    final settings = tester.getRect(
+      find.byKey(const ValueKey('home-settings-action')),
+    );
+    expect(add.size.shortestSide, greaterThanOrEqualTo(48));
+    expect(add.center.dy, settings.center.dy);
+    expect(add.right, lessThanOrEqualTo(settings.left));
 
     final systemUiFinder = find.byKey(const ValueKey('app_system_ui'));
     final systemUiRegion = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
@@ -158,7 +165,7 @@ void main() {
     await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
     await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('glass_nav_intake_action')));
+    await tester.tap(find.byKey(const ValueKey('home-add-action')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
@@ -185,6 +192,62 @@ void main() {
       findsOneWidget,
     );
 
+    await _unmountApp(tester);
+  });
+
+  testWidgets('首页新增可恢复稍后处理的文件，不会清空分享队列', (tester) async {
+    final service = ShareHandlerService();
+    addTearDown(service.clearPendingSharedMedia);
+    service.enqueueSharedMedia(const [
+      SharedMediaItem(path: 'invoice.pdf', type: SharedMediaType.file),
+    ]);
+    await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-add-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('图片 0 · PDF 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('resume_shared_media')));
+    await tester.pumpAndSettle();
+    expect(find.text('导入分享内容'), findsOneWidget);
+    await tester.tap(find.text('稍后处理'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-add-action')), findsOneWidget);
+    expect(service.pendingSharedMedia?.single.path, 'invoice.pdf');
+    await _unmountApp(tester);
+  });
+
+  testWidgets('助手草稿随分支保留，输入时优先收起键盘，重选助手不会清空', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
+    await tester.pumpAndSettle();
+    final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
+    final input = find.byKey(const ValueKey('assistant_input'));
+    await tester.tap(assistant);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-add-action')), findsNothing);
+    await tester.enterText(input, '草稿保留');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassNavigationBar), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('再次返回回到桌面'), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(assistant);
+    await tester.pumpAndSettle();
+    expect(find.text('草稿保留'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('glass_nav_home')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-add-action')), findsOneWidget);
+    await tester.tap(assistant);
+    await tester.pumpAndSettle();
+    expect(find.text('草稿保留'), findsOneWidget);
     await _unmountApp(tester);
   });
 
@@ -222,7 +285,7 @@ void main() {
     await _unmountApp(tester);
   });
 
-  testWidgets('App uses the morning-mist action palette', (
+  testWidgets('App uses the shared action and surface colors', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));

@@ -36,10 +36,10 @@ void main() {
 
   test('触控、圆角与动效 token 符合验收边界', () {
     expect(AppSpacing.minTouchTarget, 48);
-    expect({AppRadii.small, AppRadii.control, AppRadii.large}, {10, 14, 18});
-    expect(AppMotion.fast.inMilliseconds, inInclusiveRange(160, 220));
-    expect(AppMotion.standard.inMilliseconds, inInclusiveRange(160, 220));
-    expect(AppMotion.emphasized.inMilliseconds, inInclusiveRange(160, 220));
+    expect({AppRadii.small, AppRadii.control, AppRadii.large}, {10, 14, 26});
+    expect(AppMotion.fast.inMilliseconds, 120);
+    expect(AppMotion.standard.inMilliseconds, 190);
+    expect(AppMotion.emphasized.inMilliseconds, 260);
   });
 
   testWidgets('输入提示使用不透明高对比石墨色', (tester) async {
@@ -127,30 +127,7 @@ void main() {
             child: Scaffold(
               body: GlassNavigationBar(
                 selectedIndex: 0,
-                items: const [
-                  GlassNavItem(
-                    icon: Icons.home_outlined,
-                    selectedIcon: Icons.home,
-                    label: '首页',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.receipt_long_outlined,
-                    selectedIcon: Icons.receipt_long,
-                    label: '订单',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.description_outlined,
-                    selectedIcon: Icons.description,
-                    label: '发票',
-                  ),
-                  GlassNavItem(
-                    icon: Icons.inventory_2_outlined,
-                    selectedIcon: Icons.inventory_2,
-                    label: '报销',
-                  ),
-                ],
                 onDestinationSelected: (_) {},
-                onIntakePressed: () {},
               ),
             ),
           ),
@@ -180,7 +157,7 @@ void main() {
       );
       expect(
         tester.widget<AnimatedContainer>(animatedFinder).duration,
-        const Duration(milliseconds: 180),
+        AppMotion.fast,
       );
 
       await pumpNavigation(theme: theme, disableAnimations: true);

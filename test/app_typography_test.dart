@@ -35,35 +35,27 @@ void main() {
     );
   });
 
-  test('全部 Material 文字角色使用同一衬线字体链', () {
-    for (final brightness in Brightness.values) {
-      final theme = AppTypography.textTheme(brightness);
-      for (final style in _styles(theme)) {
-        expect(style.fontFamily, AppTypography.primaryFamily);
-        expect(style.fontFamilyFallback, AppTypography.serifFallback);
+  test('应用和 Material 浅暗主题统一标题、正文、金额与中文回退', () {
+    for (final theme in [
+      for (final brightness in Brightness.values)
+        AppTypography.textTheme(brightness),
+      AppTheme.lightTheme.textTheme,
+      AppTheme.darkTheme.textTheme,
+    ]) {
+      for (final style in _styles(theme).take(8)) {
+        expect(style.fontFamily, 'MiSans');
       }
-    }
-
-    expect(
-      AppTypography.textTheme(Brightness.light).displayLarge!.letterSpacing,
-      greaterThan(-1),
-    );
-    expect(
-      AppTypography.textTheme(Brightness.light).labelSmall!.letterSpacing,
-      greaterThan(0),
-    );
-  });
-
-  test('浅暗主题均把衬线字体链传给 Material 默认样式', () {
-    for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
-      for (final style in _styles(theme.textTheme)) {
-        expect(style.fontFamily, AppTypography.primaryFamily);
-        expect(style.fontFamilyFallback, AppTypography.serifFallback);
+      for (final style in _styles(theme).skip(8)) {
+        expect(style.fontFamily, 'NotoSansSC');
       }
+      expect(theme.headlineMedium!.fontSize, 32);
+      expect(theme.displayLarge!.letterSpacing, greaterThan(-1));
+      expect(theme.labelSmall!.letterSpacing, greaterThan(0));
+      expect(theme.headlineMedium!.fontFamilyFallback, contains('NotoSansSC'));
     }
   });
 
-  testWidgets('金额和工具文字也使用 Tinos 与中文衬线回退', (tester) async {
+  testWidgets('金额与工具文字保留等宽数字', (tester) async {
     late TextStyle amountStyle;
     late TextStyle utilityStyle;
 
@@ -80,9 +72,10 @@ void main() {
       ),
     );
 
+    expect(amountStyle.fontFamily, 'MiSans');
+    expect(utilityStyle.fontFamily, 'NotoSansSC');
     for (final style in [amountStyle, utilityStyle]) {
-      expect(style.fontFamily, AppTypography.primaryFamily);
-      expect(style.fontFamilyFallback, AppTypography.serifFallback);
+      expect(style.fontFamilyFallback, AppTypography.fontFallback);
       expect(style.fontFeatures, AppTypography.tabularFigures);
     }
   });

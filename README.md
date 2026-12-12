@@ -12,11 +12,11 @@
 
 ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料整理工具。它把订单截图、电子发票、订单—发票关联和报销材料生成整合为一条完整流程，一次可生成用餐证明 PDF、发票合集 PDF 与用餐明细 XLSX。
 
-应用无需注册账号。你可以完全手工录入，也可以选择设备本地模型，或主动配置 OpenAI-compatible 云端模型；所有识别结果都能在保存前人工核对和修改。
+无需注册 ReceiptTamer 账号。手工录入、查找、关联和导出可离线完成。需要识别时，可选本地模型或连接 DeepSeek，保存前可逐项核对。
 
 ## 应用截图
 
-下列截图均来自 ReceiptTamer 在 Android 模拟器中的实际运行界面。店铺、订单号、发票号、金额及附件均为本项目专门制作的虚构演示数据。
+下列截图展示已发布的 v1.0.0，使用虚构演示数据。当前开发版的界面与入口变化见下文。
 
 <table>
   <tr>
@@ -59,9 +59,17 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 |---|---|---|
 | 纯手工 | 不调用识别模型 | 不想配置模型，或只需录入少量资料 |
 | 本地模型 | RapidOCR 在设备上提取文字，Qwen3.5-0.8B 通过 MNN 在本机结构化 | 优先考虑隐私、离线使用，可接受首次下载/导入模型 |
-| 云端模型 | 调用用户配置的 OpenAI-compatible 接口 | 追求识别速度或使用多模态模型，接受服务商费用与数据处理条款 |
+| 云端模型 | 使用 DeepSeek V4.1 Flash | 接受云端处理与服务商费用，可单独授权直接识别图片 |
 
-云端模式提供 Xiaomi MiMo、DeepSeek 等预设，也支持自定义兼容端点。每个目标域名第一次接收内容前，应用会明确显示域名，并说明本次发送的是图片还是本地提取的文字；只有用户确认后才继续。
+### 助手与 DeepSeek
+
+底部导航依次为首页、订单、助手、发票、报销。通用新增移到首页齿轮左侧，仍可接着处理分享资料、添加订单或发票。
+
+- 从助手的连接入口或「设置 → 模型管理」打开 [DeepSeek 官方密钥页](https://platform.deepseek.com/api_keys)。用浏览器登录并创建专用 API Key，返回应用选择「粘贴并连接」或手动输入。验证只查询模型和账户余额，应用不会读取登录密码。
+- 助手支持文字对话。每次可只发本条，或加上最近最多 6 轮问答。附件可在本机预览并带入原表单。切换标签页保留草稿，退出进程后清除。当前助手没有账本读写权限，不会自动保存或关联单据。
+- 表单云端识别需单独开启。默认只发送本机提取的文字，图片直传需额外授权，PDF 只发提取的文字。可在模型管理中撤销表单上传授权。
+- 账户余额来自平台。本机用量按当前连接统计今日和本月的请求，按[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)估算已确认的费用。未确认的请求单列，完整账单以平台为准。
+- 旧云端配置默认停用，只有已选用 DeepSeek 官方端点的密钥可以经确认复用。可删除旧连接。断开会移除本机密钥，在官网才能撤销已签发的密钥。
 
 可识别字段包括：
 
@@ -92,9 +100,9 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 
 - 无需账号，订单、发票、关联关系和原始附件默认存放在应用沙箱。
 - 未主动启用云端模型时，资料不会为了识别而上传到模型服务商。
-- 云端 API key 保存在设备本地设置中，不会进入 ReceiptTamer 备份。
+- Android Keystore 保护用于加密 API Key 的密钥。凭据、会话、用量和授权均不进入应用备份。
 - 应用未集成广告、行为分析或推送 SDK。
-- 网络权限仅用于检查 GitHub Release 更新、下载可选本地模型，以及用户主动启用的云端识别。
+- 网络用于检查更新、下载可选本地模型、验证和刷新连接，以及用户确认的 DeepSeek 请求。
 
 生成材料、备份和手动导出的日志包位于公共下载目录，因此卸载应用后这些文件不会被系统自动删除：
 
@@ -155,7 +163,7 @@ Repository + 业务 Service
    ├─ SQLite / 本地附件
    ├─ PDF、XLSX、备份与归档
    ├─ MethodChannel → Kotlin/C++ → RapidOCR / MNN
-   └─ OpenAI-compatible HTTP（仅用户主动启用）
+   └─ DeepSeekAdapter → DeepSeek API（由用户主动连接并授权）
 ```
 
 主要技术：
@@ -227,6 +235,7 @@ flutter test
 ```powershell
 flutter devices
 flutter test -d "设备编号" integration_test/native_document_test.dart
+flutter test -d "设备编号" integration_test/deepseek_storage_test.dart
 ```
 
 本地 MNN 运行时只随 ARM64 APK 打包。使用 x86_64 调试包时会跳过 MNN 加载。可在[构建说明](PROCESSING.md#构建与运行)查看 16 KB 原生库的来源和重建方法。
@@ -240,7 +249,7 @@ flutter test -d "设备编号" integration_test/native_document_test.dart
 
 <details>
   <summary><strong>ReceiptTamer 会自动上传订单或发票吗？</strong></summary>
-  <p>不会。只有你主动配置并选择云端识别，且确认目标域名后，应用才会发送本次识别所需的图片或文字。</p>
+  <p>不会。表单识别需要开启云端模型并授权对应内容。助手的聊天只发送确认过的文字，添加附件本身不会触发上传。</p>
 </details>
 
 <details>

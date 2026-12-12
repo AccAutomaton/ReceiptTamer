@@ -52,11 +52,12 @@ void main() {
       expect(find.byType(LedgerEntryRow), findsNWidgets(3));
       expect(find.byKey(const ValueKey('glass_nav_island')), findsOneWidget);
 
-      final intakeSize = tester.getSize(
-        find.byKey(const ValueKey('glass_nav_intake_action')),
+      final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
+      expect(
+        tester.getCenter(assistant).dx,
+        closeTo(variant.size.width / 2, 0.5),
       );
-      final expectedIntakeSize = variant.size.width <= 360 ? 68.0 : 72.0;
-      expect(intakeSize, Size.square(expectedIntakeSize));
+      expect(tester.getSize(assistant).shortestSide, greaterThanOrEqualTo(48));
 
       await expectLater(
         find.byKey(ledgerGoldenBoundaryKey),
@@ -68,29 +69,6 @@ void main() {
 
 class _ReliefShellFixture extends StatelessWidget {
   const _ReliefShellFixture();
-
-  static const _navigationItems = <GlassNavItem>[
-    GlassNavItem(
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home,
-      label: '首页',
-    ),
-    GlassNavItem(
-      icon: Icons.receipt_long_outlined,
-      selectedIcon: Icons.receipt_long,
-      label: '订单',
-    ),
-    GlassNavItem(
-      icon: Icons.description_outlined,
-      selectedIcon: Icons.description,
-      label: '发票',
-    ),
-    GlassNavItem(
-      icon: Icons.inventory_2_outlined,
-      selectedIcon: Icons.inventory_2,
-      label: '报销',
-    ),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -180,9 +158,7 @@ class _ReliefShellFixture extends StatelessWidget {
             left: 0,
             child: GlassNavigationBar(
               selectedIndex: 1,
-              items: _navigationItems,
               onDestinationSelected: _noopIndex,
-              onIntakePressed: _noop,
             ),
           ),
         ],

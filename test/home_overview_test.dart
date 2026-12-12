@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -301,6 +302,32 @@ void main() {
     }
   });
 
+  testWidgets('首页新增在大字和横屏下可滚动到两个原有录入入口', (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_testApp(router: router, textScale: 2));
+    await tester.pumpAndSettle();
+    for (final (label, path) in [
+      ('添加订单', '/orders/new'),
+      ('添加发票', '/invoices/new'),
+    ]) {
+      await tester.tap(find.byKey(const ValueKey('home-add-action')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.text('destination:$path'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('glass_add_sheet')), findsNothing);
+    }
+  });
+
   testWidgets('empty home presents the lightweight first-use checklist', (
     tester,
   ) async {
@@ -332,7 +359,7 @@ void main() {
     expect(find.text('关联发票并导出'), findsOneWidget);
   });
 
-  testWidgets('home reflows at 360px with 2.0 text scaling', (tester) async {
+  testWidgets('首页在 360dp 随系统大字号重排，统计与操作名称保持单行', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -342,16 +369,44 @@ void main() {
 
     final router = _router();
     addTearDown(router.dispose);
-    await tester.pumpWidget(_testApp(router: router, textScale: 2));
-    await tester.pumpAndSettle();
-
-    expect(find.text('首页'), findsOneWidget);
-    expect(find.text('用餐证明导出'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('home-recent-orders-sheet')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
+    for (final scale in [1.3, 2.0]) {
+      await tester.pumpWidget(_testApp(router: router, textScale: scale));
+      await tester.pumpAndSettle();
+      for (final label in [
+        '首页',
+        '未关联订单',
+        '待关联订单',
+        '查看未关联订单',
+        '用餐证明导出',
+        '发票导出',
+      ]) {
+        final text = tester.renderObject<RenderParagraph>(find.text(label));
+        final boxes = text.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: label.length),
+        );
+        expect(
+          boxes.last.top,
+          closeTo(boxes.first.top, 0.5),
+          reason: '$label @ $scale',
+        );
+      }
+      final proof = tester.getRect(
+        find.byKey(const ValueKey('home-meal-proof-action')),
+      );
+      final invoice = tester.getRect(
+        find.byKey(const ValueKey('home-invoice-export-action')),
+      );
+      if (scale == 2) {
+        expect(invoice.top, greaterThanOrEqualTo(proof.bottom));
+      } else {
+        expect(invoice.left, greaterThanOrEqualTo(proof.right));
+      }
+      expect(
+        find.byKey(const ValueKey('home-recent-orders-sheet')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 }
 

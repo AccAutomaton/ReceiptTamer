@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('31 个 Android 截图场景与验收矩阵保持完整', () {
+  test('32 个 Android 截图场景与验收矩阵保持完整', () {
     final manifest =
         jsonDecode(
               File('test/goldens/scenarios/manifest.json').readAsStringSync(),
@@ -18,10 +18,10 @@ void main() {
       (manifest['contentBaseline'] as Map<String, dynamic>)['id'],
       'reimbursement_binding_approved',
     );
-    expect(scenarios, hasLength(31));
+    expect(scenarios, hasLength(32));
     expect(
       scenarios.map((item) => (item as Map<String, dynamic>)['id']).toSet(),
-      hasLength(31),
+      hasLength(32),
     );
     expect(
       scenarios.every(
@@ -46,6 +46,7 @@ void main() {
       containsAll(<String>{
         '/',
         '/orders',
+        '/assistant',
         '/invoices',
         '/settings',
         '/orders/new',
@@ -71,6 +72,7 @@ void main() {
     expect(routePatterns, {
       '/',
       '/orders',
+      '/assistant',
       '/invoices',
       '/settings',
       '/orders/new',

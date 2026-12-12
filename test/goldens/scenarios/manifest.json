@@ -6,8 +6,8 @@
     "policy": "preserve_confirmed_navigation_shortcuts_range_semantics_and_relationship_checks"
   },
   "visualStyle": {
-    "id": "reimbursement_binding_serif",
-    "name": "报销装订轨",
+    "id": "assistant_navigation",
+    "name": "五栏导航与助手",
     "scope": "approved_information_architecture_and_visual_system"
   },
   "fixedClock": "2026-07-10T10:24:00+08:00",
@@ -190,7 +190,7 @@
       "id": "19-invoice-assistant",
       "kind": "route",
       "location": "/invoice-assistant",
-      "title": "开票助手",
+      "title": "待关联发票订单",
       "fixture": "ledger_july_redacted_v1",
       "states": ["loading", "shops-collapsed", "shop-expanded", "multi-select", "date-filter", "empty", "error"]
     },
@@ -200,7 +200,7 @@
       "location": "/settings/model-management",
       "title": "模型管理",
       "fixture": "ledger_july_redacted_v1",
-      "states": ["checking-local", "missing", "install-choice", "download-progress", "installed", "cloud-config", "model-list-loading", "rate-limited", "install-failure"]
+      "states": ["checking-local", "missing", "install-choice", "download-progress", "installed", "deepseek-connect", "balance-refresh", "legacy-disabled", "rate-limited", "install-failure"]
     },
     {
       "id": "21-storage-management",
@@ -281,8 +281,16 @@
       "location": "sheet://receipt-intake",
       "title": "新增",
       "fixture": "ledger_july_redacted_v1",
-      "notes": "包含待处理分享资料恢复、添加订单和添加发票入口",
+      "notes": "从首页齿轮左侧打开，包含待处理分享资料恢复、添加订单和添加发票入口",
       "states": ["two-actions", "pending-share", "compact", "dark"]
+    },
+    {
+      "id": "31-assistant",
+      "kind": "route",
+      "location": "/assistant",
+      "title": "助手",
+      "fixture": "ledger_july_redacted_v1",
+      "states": ["disconnected", "draft", "local-attachments", "consent", "pending", "reply", "offline"]
     }
   ]
 }

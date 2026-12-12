@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../application/assistant/assistant_attachment.dart';
+import '../core/theme/app_design_tokens.dart';
+import '../presentation/screens/assistant/assistant_screen.dart';
 import '../presentation/screens/home/home_screen.dart';
 import '../presentation/screens/orders/orders_screen.dart';
 import '../presentation/screens/orders/order_detail_screen.dart';
@@ -28,6 +31,7 @@ import '../presentation/screens/settings/storage_management_screen.dart';
 import '../presentation/screens/cleanup/order_cleanup_screen.dart';
 import '../presentation/screens/cleanup/invoice_cleanup_screen.dart';
 import '../presentation/screens/share/share_target_screen.dart';
+import '../presentation/widgets/common/glass_navigation_bar.dart';
 import '../presentation/widgets/main_shell.dart';
 import '../data/services/share_handler_service.dart';
 import '../core/services/log_service.dart';
@@ -51,47 +55,26 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
         branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/',
-                name: 'home',
-                builder: (context, state) => const HomeScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/orders',
-                name: 'orders',
-                builder: (context, state) => const OrdersScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/invoices',
-                name: 'invoices',
-                builder: (context, state) {
-                  final orderId = state.uri.queryParameters['orderId'] != null
-                      ? int.tryParse(state.uri.queryParameters['orderId']!)
-                      : null;
-                  return InvoicesScreen(filterOrderId: orderId);
-                },
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/export',
-                name: 'export',
-                builder: (context, state) => const ReimbursementScreen(),
-              ),
-            ],
-          ),
+          for (final destination in MainDestination.values)
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: destination.path,
+                  name: destination.name,
+                  builder: (context, state) => switch (destination) {
+                    MainDestination.home => const HomeScreen(),
+                    MainDestination.orders => const OrdersScreen(),
+                    MainDestination.assistant => const AssistantScreen(),
+                    MainDestination.invoices => InvoicesScreen(
+                      filterOrderId: int.tryParse(
+                        state.uri.queryParameters['orderId'] ?? '',
+                      ),
+                    ),
+                    MainDestination.export => const ReimbursementScreen(),
+                  },
+                ),
+              ],
+            ),
         ],
       ),
       // Routes outside the shell (no bottom nav)
@@ -113,9 +96,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               decodedPath = sharedPath; // 解码失败则使用原始值
             }
           }
+          final attachment = state.extra;
+          final fromAssistant = attachment is AssistantAttachment;
           return OrderEditScreen(
-            initialImagePath: decodedPath,
-            remainingSharedCount: remainingCount ?? 0,
+            initialImagePath: fromAssistant ? attachment.path : decodedPath,
+            fromAssistant: fromAssistant,
+            remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );
         },
       ),
@@ -211,11 +197,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               decodedPath = sharedPath; // 解码失败则使用原始值
             }
           }
+          final attachment = state.extra;
+          final fromAssistant = attachment is AssistantAttachment;
           return InvoiceEditScreen(
             initialOrderId: orderId,
             initialOrderIds: orderIds,
-            initialFilePath: decodedPath,
-            remainingSharedCount: remainingCount ?? 0,
+            initialFilePath: fromAssistant ? attachment.path : decodedPath,
+            fromAssistant: fromAssistant,
+            remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );
         },
       ),
@@ -311,7 +300,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/model-management',
         name: 'model_management',
-        builder: (context, state) => const ModelManagementScreen(),
+        builder: (context, state) => ModelManagementScreen(
+          deepSeekFirst: state.uri.queryParameters['section'] == 'deepseek',
+        ),
       ),
       GoRoute(
         path: '/settings/storage',
@@ -420,8 +411,6 @@ class _AnimatedBranchContainer extends StatefulWidget {
     required this.children,
   });
 
-  static const _duration = Duration(milliseconds: 320);
-
   final int currentIndex;
   final List<Widget> children;
 
@@ -442,7 +431,7 @@ class _AnimatedBranchContainerState extends State<_AnimatedBranchContainer>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: _AnimatedBranchContainer._duration,
+      duration: AppMotion.emphasized,
       value: 1,
     );
     _updateAnimations();
@@ -455,6 +444,10 @@ class _AnimatedBranchContainerState extends State<_AnimatedBranchContainer>
       return;
     }
 
+    if (AppMotion.reduceMotion(context)) {
+      _controller.value = 1;
+      return;
+    }
     _slideDirection = widget.currentIndex > oldWidget.currentIndex ? 1 : -1;
     _updateAnimations();
     _controller
@@ -523,11 +516,14 @@ class _AnimatedBranch extends StatelessWidget {
 
     return Offstage(
       offstage: !active,
-      child: TickerMode(
-        enabled: active,
-        child: FadeTransition(
-          opacity: fadeAnimation,
-          child: SlideTransition(position: slideAnimation, child: child),
+      child: ExcludeFocus(
+        excluding: !active,
+        child: TickerMode(
+          enabled: active,
+          child: FadeTransition(
+            opacity: fadeAnimation,
+            child: SlideTransition(position: slideAnimation, child: child),
+          ),
         ),
       ),
     );

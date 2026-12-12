@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../data/services/share_handler_service.dart';
 import '../../providers/home_overview_provider.dart';
 import '../../widgets/common/app_button.dart';
+import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
@@ -15,6 +17,79 @@ class HomeScreen extends ConsumerWidget {
 
   static const _regularBottomClearance = 120.0;
   static const _compactBottomClearance = 112.0;
+
+  Future<void> _openAddSheet(BuildContext context) async {
+    final target = await showGlassBottomSheet<String>(
+      context: context,
+      builder: (context) => GlassBottomSheet(
+        key: const ValueKey('glass_add_sheet'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                  child: Text(
+                    '新增',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              ValueListenableBuilder(
+                valueListenable: ShareHandlerService().sharedMediaNotifier,
+                builder: (context, items, _) {
+                  if (items == null || items.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  final images = items.where((item) => item.isImage).length;
+                  final pdfs = items.where((item) => item.isPdf).length;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: GlassActionTile(
+                      key: const ValueKey('resume_shared_media'),
+                      icon: Icons.move_to_inbox_outlined,
+                      title: '待处理文件',
+                      subtitle: '图片 $images · PDF $pdfs',
+                      onTap: () => Navigator.pop(context, '/share'),
+                    ),
+                  );
+                },
+              ),
+              GlassActionTile(
+                icon: Icons.receipt_long,
+                title: '添加订单',
+                subtitle: '导入订单截图',
+                onTap: () => Navigator.pop(context, '/orders/new'),
+              ),
+              const SizedBox(height: 6),
+              GlassActionTile(
+                icon: Icons.description,
+                title: '添加发票',
+                subtitle: '导入图片或 PDF',
+                onTap: () => Navigator.pop(context, '/invoices/new'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (context.mounted && target != null) context.push(target);
+  }
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(homeOverviewProvider);
@@ -36,6 +111,12 @@ class HomeScreen extends ConsumerWidget {
         titleSpacing: 16,
         title: const _HomeTitle(),
         actions: [
+          AppIconButton(
+            key: const ValueKey('home-add-action'),
+            icon: Icons.add_rounded,
+            tooltip: '新增订单或发票',
+            onPressed: () => _openAddSheet(context),
+          ),
           AppIconButton(
             key: const ValueKey('home-settings-action'),
             icon: Icons.settings_outlined,
@@ -223,6 +304,7 @@ class _FirstUseStep extends StatelessWidget {
       button: true,
       label: '第 $index 步，$title，$description',
       excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
@@ -280,6 +362,8 @@ class _FirstUseStep extends StatelessWidget {
   }
 }
 
+enum _DirectoryLayout { regular, compact, stacked }
+
 class _FilingDirectory extends StatelessWidget {
   const _FilingDirectory({required this.overview});
 
@@ -287,132 +371,122 @@ class _FilingDirectory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = AppEntityTokens.strongBorderFor(context);
-    final divider = AppEntityTokens.borderFor(context);
-    final fill = AppEntityTokens.fillFor(context);
-
     return _PaperSurface(
       key: const ValueKey('home-directory-card'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            height: 28,
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(
-                Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
-                fill,
-              ),
-              border: Border(bottom: BorderSide(color: divider)),
-            ),
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  _BindingHole(),
-                  SizedBox(width: 38),
-                  _BindingHole(),
-                  SizedBox(width: 38),
-                  _BindingHole(),
-                ],
-              ),
-            ),
-          ),
-          IntrinsicHeight(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DirectoryStat(
-                      key: const ValueKey('home-order-stat-column'),
-                      value: overview.orderCount,
-                      label: '订单总数',
-                    ),
-                  ),
-                  VerticalDivider(width: 1, thickness: 1, color: divider),
-                  Expanded(
-                    child: _DirectoryStat(
-                      key: const ValueKey('home-invoice-stat-column'),
-                      value: overview.invoiceCount,
-                      label: '发票总数',
-                    ),
-                  ),
-                  VerticalDivider(width: 1, thickness: 1, color: divider),
-                  Expanded(
-                    child: _DirectoryStat(
-                      key: const ValueKey('home-uninvoiced-stat-column'),
-                      value: overview.uninvoicedOrderCount,
-                      label: '未关联订单',
-                      emphasized: true,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Divider(height: 1, thickness: 1, color: divider),
-          _DirectoryTask(
-            key: const ValueKey('home-invoice-assistant-action'),
-            shopCount: overview.uninvoicedShopCount,
-            orderCount: overview.uninvoicedOrderCount,
-            onTap: () => context.push('/invoice-assistant'),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(
-                Theme.of(context).colorScheme.primary.withValues(alpha: 0.06),
-                fill,
-              ),
-              border: Border(top: BorderSide(color: divider)),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DirectoryTool(
-                      key: const ValueKey('home-meal-proof-action'),
-                      icon: Icons.restaurant_menu,
-                      title: '用餐证明导出',
-                      description: '选择订单生成 PDF',
-                      onTap: () => context.push('/export/meal-proof'),
-                    ),
-                  ),
-                  VerticalDivider(width: 1, thickness: 1, color: border),
-                  Expanded(
-                    child: _DirectoryTool(
-                      key: const ValueKey('home-invoice-export-action'),
-                      icon: Icons.description_outlined,
-                      title: '发票导出',
-                      description: '选择发票生成 PDF',
-                      onTap: () => context.push('/export/invoice'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // At normal size the three columns align. Give the two text columns
+          // more room first, then let actions span the full row at large sizes.
+          final width =
+              constraints.maxWidth /
+              AppTypography.accessibilityScaleOf(context);
+          final layout = switch (width) {
+            < 250 => _DirectoryLayout.stacked,
+            < 330 => _DirectoryLayout.compact,
+            _ => _DirectoryLayout.regular,
+          };
+          return _content(context, layout);
+        },
       ),
     );
   }
-}
 
-class _BindingHole extends StatelessWidget {
-  const _BindingHole();
+  Widget _content(BuildContext context, _DirectoryLayout layout) {
+    final divider = AppEntityTokens.borderFor(context);
+    final fill = AppEntityTokens.fillFor(context);
+    final stacked = layout == _DirectoryLayout.stacked;
+    final mealProof = _DirectoryTool(
+      key: const ValueKey('home-meal-proof-action'),
+      icon: Icons.restaurant_menu,
+      title: '用餐证明导出',
+      description: '选择订单生成 PDF',
+      compact: layout == _DirectoryLayout.compact,
+      onTap: () => context.push('/export/meal-proof'),
+    );
+    final invoice = _DirectoryTool(
+      key: const ValueKey('home-invoice-export-action'),
+      icon: Icons.description_outlined,
+      title: '发票导出',
+      description: '选择发票生成 PDF',
+      compact: layout == _DirectoryLayout.compact,
+      onTap: () => context.push('/export/invoice'),
+    );
 
-  @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-
-    return Container(
-      width: 9,
-      height: 9,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: AppEntityTokens.fillFor(context),
-        border: Border.all(color: accent, width: 1.4),
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IntrinsicHeight(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: _DirectoryStat(
+                    key: const ValueKey('home-order-stat-column'),
+                    value: overview.orderCount,
+                    label: '订单总数',
+                  ),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: divider),
+                Expanded(
+                  flex: 4,
+                  child: _DirectoryStat(
+                    key: const ValueKey('home-invoice-stat-column'),
+                    value: overview.invoiceCount,
+                    label: '发票总数',
+                  ),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: divider),
+                Expanded(
+                  flex: stacked ? 5 : 4,
+                  child: _DirectoryStat(
+                    key: const ValueKey('home-uninvoiced-stat-column'),
+                    value: overview.uninvoicedOrderCount,
+                    label: '未关联订单',
+                    emphasized: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Divider(height: 1, thickness: 1, color: divider),
+        _DirectoryTask(
+          key: const ValueKey('home-invoice-assistant-action'),
+          layout: layout,
+          shopCount: overview.uninvoicedShopCount,
+          orderCount: overview.uninvoicedOrderCount,
+          onTap: () => context.push('/invoice-assistant'),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.06),
+              fill,
+            ),
+            border: Border(top: BorderSide(color: divider)),
+          ),
+          child: stacked
+              ? Column(
+                  children: [
+                    mealProof,
+                    Divider(height: 1, color: divider),
+                    invoice,
+                  ],
+                )
+              : IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: mealProof),
+                      VerticalDivider(width: 1, thickness: 1, color: divider),
+                      Expanded(child: invoice),
+                    ],
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }
@@ -437,7 +511,7 @@ class _DirectoryStat extends StatelessWidget {
         : AppPalette.textPrimaryFor(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 1),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -467,11 +541,13 @@ class _DirectoryStat extends StatelessWidget {
 class _DirectoryTask extends StatelessWidget {
   const _DirectoryTask({
     super.key,
+    required this.layout,
     required this.shopCount,
     required this.orderCount,
     required this.onTap,
   });
 
+  final _DirectoryLayout layout;
   final int shopCount;
   final int orderCount;
   final VoidCallback onTap;
@@ -480,119 +556,122 @@ class _DirectoryTask extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
-    final divider = AppEntityTokens.borderFor(context);
     final fill = AppEntityTokens.fillFor(context);
+    final stacked = layout == _DirectoryLayout.stacked;
+    final seal = Container(
+      key: const ValueKey('home-assistant-icon-seal'),
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(accent.withValues(alpha: 0.11), fill),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Icon(Icons.receipt_long_outlined, size: 25, color: accent),
+    );
+    final copy = Column(
+      key: const ValueKey('home-assistant-copy-column'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: stacked
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Text(
+          '待关联订单',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: AppPalette.textPrimaryFor(context),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Wrap(
+          direction: stacked ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: stacked ? 12 : 2,
+          children: [
+            _AssistantMetric(value: shopCount, label: '家店铺'),
+            _AssistantMetric(value: orderCount, label: '笔订单'),
+          ],
+        ),
+      ],
+    );
+    final action = Wrap(
+      direction: stacked ? Axis.horizontal : Axis.vertical,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        Text(
+          '查看未关联订单',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: accent,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        Container(
+          key: const ValueKey('home-assistant-action-mark'),
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(accent.withValues(alpha: 0.10), fill),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.arrow_forward_rounded, size: 16, color: accent),
+        ),
+      ],
+    );
+    final textFlex = layout == _DirectoryLayout.compact ? 2 : 1;
 
     return Semantics(
       button: true,
       label: '待关联订单，$shopCount 家店铺，$orderCount 笔订单',
-      child: InkWell(
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(accent.withValues(alpha: 0.025), fill),
-          ),
-          child: ConstrainedBox(
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: Color.alphaBlend(accent.withValues(alpha: 0.025), fill),
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
             constraints: const BoxConstraints(minHeight: 104),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Center(
-                      key: const ValueKey('home-assistant-icon-column'),
-                      child: Container(
-                        key: const ValueKey('home-assistant-icon-seal'),
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: Color.alphaBlend(
-                            accent.withValues(alpha: 0.11),
-                            fill,
-                          ),
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                        ),
-                        child: Icon(
-                          Icons.receipt_long_outlined,
-                          size: 25,
-                          color: accent,
-                        ),
-                      ),
-                    ),
-                  ),
-                  _AssistantPerforation(color: divider),
-                  Expanded(
-                    child: Padding(
-                      key: const ValueKey('home-assistant-copy-column'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 2,
-                        vertical: 13,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+            padding: EdgeInsets.symmetric(
+              horizontal: stacked ? 14 : 0,
+              vertical: 14,
+            ),
+            child: stacked
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Row(
                         children: [
-                          Text(
-                            '待关联订单',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: AppPalette.textPrimaryFor(context),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          _AssistantMetric(value: shopCount, label: '家店铺'),
-                          const SizedBox(height: 1),
-                          _AssistantMetric(value: orderCount, label: '笔订单'),
+                          seal,
+                          const SizedBox(width: 12),
+                          Expanded(child: copy),
                         ],
                       ),
-                    ),
-                  ),
-                  _AssistantPerforation(color: divider),
-                  Expanded(
-                    child: Center(
-                      key: const ValueKey('home-assistant-action-column'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 11,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '查看未关联订单',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Container(
-                              key: const ValueKey('home-assistant-action-mark'),
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: Color.alphaBlend(
-                                  accent.withValues(alpha: 0.10),
-                                  fill,
-                                ),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 16,
-                                color: accent,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 12),
+                      action,
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          key: const ValueKey('home-assistant-icon-column'),
+                          child: seal,
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 1),
+                      Expanded(flex: textFlex, child: copy),
+                      const SizedBox(width: 1),
+                      Expanded(
+                        flex: textFlex,
+                        child: Center(
+                          key: const ValueKey('home-assistant-action-column'),
+                          child: action,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -632,100 +711,85 @@ class _AssistantMetric extends StatelessWidget {
   }
 }
 
-class _AssistantPerforation extends StatelessWidget {
-  const _AssistantPerforation({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 1,
-      child: Center(
-        child: SizedBox(
-          height: 30,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(
-              4,
-              (index) => Container(width: 1, height: 4, color: color),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _DirectoryTool extends StatelessWidget {
   const _DirectoryTool({
     super.key,
     required this.icon,
     required this.title,
     required this.description,
+    required this.compact,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String description;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final textScale = AppTypography.accessibilityScaleOf(context);
-    final compact = MediaQuery.sizeOf(context).width < 380;
-    final horizontalPadding = compact ? 12.0 : 16.0;
+    final horizontalPadding = MediaQuery.sizeOf(context).width < 380
+        ? 12.0
+        : 16.0;
+    final leading = Icon(icon, size: 20, color: theme.colorScheme.primary);
+    final arrow = Icon(
+      Icons.arrow_forward,
+      size: 15,
+      color: theme.colorScheme.primary,
+    );
+    final copy = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: AppPalette.textPrimaryFor(context),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          description,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
 
     return Semantics(
       button: true,
       label: '$title，$description',
+      onTap: onTap,
+      excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
-        child: ConstrainedBox(
+        child: Container(
           constraints: const BoxConstraints(minHeight: 76),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: horizontalPadding,
-              vertical: 10,
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: AppPalette.textPrimaryFor(context),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (textScale < 1.7) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          description,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_forward,
-                  size: 15,
-                  color: theme.colorScheme.primary,
-                ),
-              ],
-            ),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: 12,
           ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [leading, const Spacer(), arrow]),
+                    const SizedBox(height: 6),
+                    copy,
+                  ],
+                )
+              : Row(
+                  children: [
+                    leading,
+                    const SizedBox(width: 8),
+                    Expanded(child: copy),
+                    arrow,
+                  ],
+                ),
         ),
       ),
     );

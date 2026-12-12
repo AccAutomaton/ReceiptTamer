@@ -4,11 +4,7 @@ import 'package:flutter/services.dart';
 import 'app_design_tokens.dart';
 import 'app_system_ui.dart';
 
-/// Material 3 configuration for the flat "morning-mist ledger" direction.
-///
-/// The public constants and theme getters match the ce04b3c contract. Feature
-/// screens therefore keep their original structure, copy and behavior while
-/// inheriting the new palette and typography.
+/// Shared Material 3 color, typography and control themes.
 class AppTheme {
   const AppTheme._();
 
@@ -16,13 +12,13 @@ class AppTheme {
   static const Color primaryColor = AppPalette.actionPrimary;
   static const Color onPrimaryColor = Color(0xFFFFFFFF);
   static const Color primaryContainerColor = AppPalette.actionContainer;
-  static const Color onPrimaryContainerColor = Color(0xFF183E3B);
+  static const Color onPrimaryContainerColor = Color(0xFF0F3878);
 
   // Secondary colors.
   static const Color secondaryColor = AppPalette.actionSecondary;
   static const Color onSecondaryColor = Color(0xFFFFFFFF);
   static const Color secondaryContainerColor = AppPalette.skySoft;
-  static const Color onSecondaryContainerColor = Color(0xFF244A59);
+  static const Color onSecondaryContainerColor = Color(0xFF243C68);
 
   // Tertiary colors.
   static const Color tertiaryColor = AppPalette.warningMuted;
@@ -41,12 +37,12 @@ class AppTheme {
   static const Color onSurfaceVariantColor = AppPalette.textSecondary;
 
   // Outline colors.
-  static const Color outlineColor = Color(0xFF728985);
+  static const Color outlineColor = Color(0xFF707D94);
   static const Color outlineVariantColor = AppPalette.outlineMuted;
 
   // Inverse colors.
   static const Color inverseSurfaceColor = AppPalette.darkSurface;
-  static const Color inversePrimaryColor = Color(0xFF8FD3C9);
+  static const Color inversePrimaryColor = Color(0xFF91BAFF);
 
   static const _lightScheme = ColorScheme.light(
     primary: primaryColor,
@@ -69,28 +65,28 @@ class AppTheme {
     onSurface: onSurfaceColor,
     surfaceContainerLowest: Color(0xFFFFFFFF),
     surfaceContainerLow: AppEntityTokens.lightFill,
-    surfaceContainer: Color(0xFFF1F8F6),
+    surfaceContainer: Color(0xFFF0F5FF),
     surfaceContainerHigh: AppEntityTokens.lightSubtleFill,
     surfaceContainerHighest: surfaceContainerHighestColor,
     onSurfaceVariant: onSurfaceVariantColor,
     outline: outlineColor,
     outlineVariant: outlineVariantColor,
     inverseSurface: inverseSurfaceColor,
-    onInverseSurface: Color(0xFFEFF7F4),
+    onInverseSurface: Color(0xFFF1F4FC),
     inversePrimary: inversePrimaryColor,
     shadow: Colors.transparent,
-    scrim: Color(0xFF132324),
+    scrim: Color(0xFF121827),
   );
 
   static const _darkScheme = ColorScheme.dark(
-    primary: Color(0xFF8FD3C9),
-    onPrimary: Color(0xFF0D3534),
-    primaryContainer: Color(0xFF203B38),
-    onPrimaryContainer: Color(0xFFC7F1EA),
-    secondary: Color(0xFF91CBE2),
-    onSecondary: Color(0xFF12333F),
-    secondaryContainer: Color(0xFF203740),
-    onSecondaryContainer: Color(0xFFC7E9F4),
+    primary: Color(0xFF91BAFF),
+    onPrimary: Color(0xFF07285C),
+    primaryContainer: Color(0xFF193762),
+    onPrimaryContainer: Color(0xFFDBEAFF),
+    secondary: Color(0xFFAEC9FF),
+    onSecondary: Color(0xFF14305D),
+    secondaryContainer: Color(0xFF293650),
+    onSecondaryContainer: Color(0xFFDCE6FF),
     tertiary: Color(0xFFE3BD72),
     onTertiary: Color(0xFF3E2E08),
     tertiaryContainer: Color(0xFF443817),
@@ -99,19 +95,19 @@ class AppTheme {
     onError: Color(0xFF5B1510),
     errorContainer: Color(0xFF482D2B),
     onErrorContainer: Color(0xFFFFDAD3),
-    surface: Color(0xFF0F191A),
-    onSurface: Color(0xFFEFF7F4),
-    surfaceContainerLowest: Color(0xFF0B1213),
+    surface: Color(0xFF101216),
+    onSurface: Color(0xFFF1F4FC),
+    surfaceContainerLowest: Color(0xFF0D0F12),
     surfaceContainerLow: AppEntityTokens.darkFill,
-    surfaceContainer: Color(0xFF1B2D2D),
+    surfaceContainer: Color(0xFF22262F),
     surfaceContainerHigh: AppEntityTokens.darkSubtleFill,
-    surfaceContainerHighest: Color(0xFF263D3B),
-    onSurfaceVariant: Color(0xFFB3C3BF),
-    outline: Color(0xFF7D9691),
+    surfaceContainerHighest: Color(0xFF333946),
+    onSurfaceVariant: Color(0xFFB7C1D4),
+    outline: Color(0xFF8895AB),
     outlineVariant: AppEntityTokens.darkBorder,
-    inverseSurface: Color(0xFFEFF7F4),
-    onInverseSurface: Color(0xFF233238),
-    inversePrimary: Color(0xFF245F61),
+    inverseSurface: Color(0xFFF1F4FC),
+    onInverseSurface: Color(0xFF182234),
+    inversePrimary: Color(0xFF1654AE),
     shadow: Colors.transparent,
     scrim: Color(0xFF000000),
   );
@@ -173,7 +169,7 @@ class AppTheme {
       brightness: scheme.brightness,
       colorScheme: scheme,
       fontFamily: AppTypography.bodyFamily,
-      fontFamilyFallback: AppTypography.serifFallback,
+      fontFamilyFallback: AppTypography.fontFallback,
       textTheme: textTheme,
       primaryTextTheme: textTheme.apply(
         bodyColor: scheme.onPrimary,
@@ -249,7 +245,7 @@ class AppTheme {
               side: BorderSide(
                 color: isDark
                     ? scheme.primary.withValues(alpha: 0.52)
-                    : const Color(0xFF1E5955),
+                    : const Color(0xFF0649B7),
               ),
               textStyle: textTheme.labelLarge,
               animationDuration: AppMotion.standard,
@@ -479,7 +475,7 @@ class AppTheme {
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: isDark ? scheme.onPrimaryContainer : scheme.onPrimary,
         ),
-        actionTextColor: isDark ? scheme.primary : AppPalette.mintSoft,
+        actionTextColor: isDark ? scheme.primary : AppPalette.actionContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
         ),

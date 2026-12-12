@@ -47,7 +47,7 @@ void main() {
         .setMockMethodCallHandler(storageChannel, null);
   });
 
-  test('生产路由保持四个主分支，并把设置与报销子步骤放在壳外', () {
+  test('生产路由将助手放在五个主分支中央，并把设置与报销子步骤放在壳外', () {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     final router = fixture.container.read(routerProvider);
@@ -55,10 +55,10 @@ void main() {
 
     final rootRoutes = router.configuration.routes;
     final shell = rootRoutes.whereType<StatefulShellRoute>().single;
-    expect(shell.branches, hasLength(4));
+    expect(shell.branches, hasLength(5));
     expect(
       shell.branches.map((branch) => (branch.routes.single as GoRoute).path),
-      <String>['/', '/orders', '/invoices', '/export'],
+      <String>['/', '/orders', '/assistant', '/invoices', '/export'],
     );
 
     final reimbursementRoute = shell.branches.last.routes.single as GoRoute;
@@ -80,6 +80,7 @@ void main() {
       '/export',
       '/export/check',
       '/export/options',
+      '/invoice-assistant',
     ]) {
       expect(
         router.configuration.findMatch(Uri.parse(path)).isError,
