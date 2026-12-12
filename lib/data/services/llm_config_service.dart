@@ -37,8 +37,8 @@ class LlmConfigService {
         connectionId: account.connectionId,
         cloud: account.connected
             ? OpenAiCompatibleConfig(
-                endpoint: 'https://${DeepSeekAdapter.host}',
-                modelName: DeepSeekAdapter.modelId,
+                endpoint: account.provider.endpoint,
+                modelName: account.provider.model,
                 isMultimodal:
                     matches && account.supportsImages && data['image'] == true,
               )

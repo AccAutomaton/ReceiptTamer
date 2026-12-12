@@ -76,14 +76,19 @@ class _UsageLog {
     }
   }
 
-  Future<void> begin(String ticket, _Task task, DateTime now) async {
+  Future<void> begin(
+    String ticket,
+    _Task task,
+    DateTime now, {
+    required bool priced,
+  }) async {
     final previous = DateTime(now.year, now.month - 1).millisecondsSinceEpoch;
     _entries.removeWhere((_, item) => item['at'] < previous);
     _entries[ticket] = {
       'task': task.name,
       'at': now.millisecondsSinceEpoch,
-      'rate': _FlashRates.version,
-      'peak': _FlashRates.peak(now),
+      if (priced) 'rate': _FlashRates.version,
+      if (priced) 'peak': _FlashRates.peak(now),
     };
     await _persist();
   }
@@ -95,37 +100,62 @@ class _UsageLog {
 
   Future<void> finish(String ticket, Object? usage) async {
     final row = _entries[ticket];
-    if (row == null || row['cost'] != null || usage is! Map) return;
+    if (row == null || row['out'] != null || usage is! Map) return;
     final input = usage['prompt_tokens'];
     final output = usage['completion_tokens'];
-    final hit = usage['prompt_cache_hit_tokens'];
-    final miss = usage['prompt_cache_miss_tokens'];
     if (input is! int ||
         output is! int ||
-        hit is! int ||
-        miss is! int ||
-        hit < 0 ||
-        miss < 0 ||
-        input != hit + miss ||
-        output < 0) {
+        input < 0 ||
+        output < 0 ||
+        input > 1000000000 ||
+        output > 1000000000) {
       return;
     }
-    final rate = row['peak'] == true ? 2 : 1;
-    row.addAll(<String, dynamic>{
-      'hit': hit,
-      'miss': miss,
-      'out': output,
-      'cost': (hit * 2 + miss * 100 + output * 400) * rate,
-    });
+    final hit = usage['prompt_cache_hit_tokens'];
+    final miss = usage['prompt_cache_miss_tokens'];
+    final details = usage['prompt_tokens_details'];
+    if (row['rate'] == _FlashRates.version) {
+      // This tariff depends on the cache split. A partial official response
+      // remains unconfirmed rather than assuming an expensive cache miss.
+      if (hit is! int ||
+          miss is! int ||
+          hit < 0 ||
+          miss < 0 ||
+          hit > input ||
+          miss > input ||
+          input != hit + miss) {
+        return;
+      }
+      final rate = row['peak'] == true ? 2 : 1;
+      row.addAll(<String, dynamic>{
+        'hit': hit,
+        'miss': miss,
+        'cost': (hit * 2 + miss * 100 + output * 400) * rate,
+      });
+    } else {
+      // A compatible API can confirm token totals without disclosing cache
+      // usage. Never infer a price from a model name at a different endpoint.
+      final cached = hit ?? (details is Map ? details['cached_tokens'] : null);
+      if (cached is int && cached >= 0 && cached <= input) {
+        row['hit'] = cached;
+        row['miss'] = input - cached;
+      }
+    }
+    row['in'] = input;
+    row['out'] = output;
     await _persist();
   }
 
-  DeepSeekUsage summary(DateTime now, {required bool today}) {
+  DeepSeekUsage summary(
+    DateTime now, {
+    required bool today,
+    required bool priced,
+  }) {
     final start = DateTime(now.year, now.month, today ? now.day : 1);
     final end = today
         ? DateTime(now.year, now.month, now.day + 1)
         : DateTime(now.year, now.month + 1);
-    int hit = 0, miss = 0, out = 0, total = 0, pending = 0, cost = 0;
+    int input = 0, hit = 0, miss = 0, out = 0, total = 0, pending = 0, cost = 0;
     final counts = <String, int>{};
     for (final entry in _entries.values) {
       final time = entry['at'] as int;
@@ -134,27 +164,32 @@ class _UsageLog {
         continue;
       }
       total++;
-      if (entry['cost'] == null) {
+      if (entry['out'] == null) {
         pending++;
         continue;
       }
       counts.update(entry['task'] as String, (n) => n + 1, ifAbsent: () => 1);
-      hit += entry['hit'] as int;
-      miss += entry['miss'] as int;
+      final hits = entry['hit'] as int? ?? 0;
+      final misses = entry['miss'] as int? ?? 0;
+      input += entry['in'] as int? ?? hits + misses;
+      hit += hits;
+      miss += misses;
       out += entry['out'] as int;
-      cost += entry['cost'] as int;
+      cost += entry['cost'] as int? ?? 0;
     }
     return DeepSeekUsage(
       requests: total,
       unconfirmed: pending,
-      input: hit + miss,
+      input: input,
       output: out,
       cacheHit: hit,
       cacheMiss: miss,
       chatRequests: counts[_Task.chat.name] ?? 0,
       recognitionRequests: counts[_Task.recognition.name] ?? 0,
       summaryRequests: counts[_Task.summary.name] ?? 0,
-      estimatedCny: pending > 0 && pending == total ? null : cost / 100000000,
+      estimatedCny: !priced || (pending > 0 && pending == total)
+          ? null
+          : cost / 100000000,
     );
   }
 }

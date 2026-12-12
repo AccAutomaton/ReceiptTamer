@@ -1,5 +1,80 @@
 part of 'deepseek_adapter.dart';
 
+/// An HTTPS API root and the selected model. Secrets are never part of this
+/// value, the caller's form preferences, or a label shown in a disclosure.
+class ModelProviderConfig {
+  const ModelProviderConfig({
+    this.isDeepSeek = true,
+    this.endpoint = 'https://api.deepseek.com',
+    this.model = DeepSeekAdapter.modelId,
+    this.images = false,
+  });
+
+  final bool isDeepSeek, images;
+  final String endpoint, model;
+
+  String get label =>
+      isDeepSeek ? 'DeepSeek' : Uri.tryParse(endpoint)?.host ?? '';
+  String get modelLabel => _priced ? 'DeepSeek V4.1 Flash' : model;
+  bool get _priced => isDeepSeek && model == DeepSeekAdapter.modelId;
+  bool _sameEndpoint(ModelProviderConfig other) =>
+      other.isDeepSeek == isDeepSeek && other.endpoint == endpoint;
+
+  static final _base = RegExp(
+    r'^https://(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]{1,5})?(?:/[a-z0-9_~.-]+)*/?$',
+    caseSensitive: false,
+  );
+  static final _modelId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,255}$');
+
+  ModelProviderConfig validated() {
+    const invalidAddress = DeepSeekException('请填写 HTTPS 接口根地址，不含账号、查询参数或请求方法');
+    final raw = endpoint.trim();
+    // Reject ambiguous forms before Uri has a chance to normalize them
+    // (empty user info, dot segments, escaped separators, backslashes).
+    if (raw.length > 2048 ||
+        !_base.hasMatch(raw) ||
+        raw.split('/').any((s) => s == '.' || s == '..')) {
+      throw invalidAddress;
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.host.split('.').contains('') ||
+        uri.port < 1 ||
+        uri.port > 65535 ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.userInfo.isNotEmpty) {
+      throw invalidAddress;
+    }
+    final normalized = uri.toString().replaceFirst(RegExp(r'/$'), '');
+    if (isDeepSeek && normalized != 'https://${DeepSeekAdapter.host}') {
+      throw const DeepSeekException('DeepSeek 官方连接只能使用官方接口地址');
+    }
+    if (normalized.endsWith('/models') ||
+        normalized.endsWith('/chat/completions')) {
+      throw invalidAddress;
+    }
+    final selected = model.trim();
+    if (!_modelId.hasMatch(selected)) {
+      throw const DeepSeekException('请填写有效的模型 ID');
+    }
+    return ModelProviderConfig(
+      isDeepSeek: isDeepSeek,
+      endpoint: normalized,
+      model: selected,
+      images: !isDeepSeek && images,
+    );
+  }
+
+  Map<String, Object> _encode() => {
+    'isDeepSeek': isDeepSeek,
+    'endpoint': endpoint,
+    'model': model,
+    'images': images,
+  };
+}
+
 class DeepSeekBalance {
   final String currency;
   final String total;
@@ -49,6 +124,8 @@ class DeepSeekBalance {
 class DeepSeekAccount {
   const DeepSeekAccount({
     this.connectionId,
+    this.provider = const ModelProviderConfig(),
+    this.modelIds = const [],
     this.balances = const [],
     this.available = true,
     this.supportsImages = true,
@@ -59,6 +136,8 @@ class DeepSeekAccount {
     this.month = const DeepSeekUsage(),
   });
   final String? connectionId;
+  final ModelProviderConfig provider;
+  final List<String> modelIds;
   final List<DeepSeekBalance> balances;
   final bool available;
   final bool supportsImages;
@@ -109,6 +188,18 @@ class _AccountStore {
 
   String? get id => _data['id'] as String?;
   String? get key => _data['key'] as String?;
+  ModelProviderConfig get provider {
+    // Credentials created before provider selection were official Flash only.
+    if (!_data.containsKey('provider')) return const ModelProviderConfig();
+    final value = _data['provider'] as Map;
+    return ModelProviderConfig(
+      isDeepSeek: value['isDeepSeek'] as bool,
+      endpoint: value['endpoint'] as String,
+      model: value['model'] as String,
+      images: value['images'] as bool,
+    ).validated();
+  }
+
   bool get available => _data['available'] != false;
   bool get supportsImages => _data['supportsImages'] == true;
   Map<String, dynamic>? get _legacy => _data['legacy'] as Map<String, dynamic>?;
@@ -187,14 +278,25 @@ class _AccountStore {
 
   Future<void> activate(
     String nextKey,
+    ModelProviderConfig nextProvider,
+    List<String> modelIds,
     List<DeepSeekBalance> balances,
     bool available,
     bool supportsImages,
     DateTime now,
   ) async {
-    if (nextKey != key) _data['id'] = const Uuid().v4();
+    final previous = provider;
+    if (id == null ||
+        nextKey != key ||
+        !previous._sameEndpoint(nextProvider) ||
+        previous.model != nextProvider.model ||
+        previous.images != nextProvider.images) {
+      _data['id'] = const Uuid().v4();
+    }
     _data.addAll({
       'key': nextKey,
+      'provider': nextProvider._encode(),
+      'modelIds': modelIds,
       'balances': [for (final b in balances) b._encode()],
       'available': available,
       'supportsImages': supportsImages,
@@ -203,8 +305,9 @@ class _AccountStore {
     // The active secret has a single owner after reuse. Keep unrelated stale
     // configurations encrypted and inactive until their explicit deletion.
     final legacy = _legacy;
-    if (legacy != null) {
+    if (legacy != null && nextProvider.isDeepSeek) {
       bool matches(Map config) =>
+          config['provider'] == 'deepSeek' &&
           config['apiKey'] is String &&
           (config['apiKey'] as String).trim() == nextKey;
       if (legacy['cloud'] case Map cloud when matches(cloud)) {
@@ -246,11 +349,16 @@ class _AccountStore {
 
   DeepSeekAccount view(DateTime now) {
     final usage = id == null ? null : _UsageLog(prefs, id!);
+    final selected = provider;
     return DeepSeekAccount(
       connectionId: id,
+      provider: selected,
+      modelIds: List<String>.unmodifiable(
+        _data['modelIds'] as List? ?? const [],
+      ),
       available: available,
       supportsImages: supportsImages,
-      balances: id == null
+      balances: id == null || !selected.isDeepSeek
           ? const []
           : DeepSeekBalance._parse(_data['balances']),
       refreshedAt: id == null
@@ -258,8 +366,12 @@ class _AccountStore {
           : DateTime.fromMillisecondsSinceEpoch(_data['refreshedAt'] as int),
       hasLegacy: _hasOldConnection(_legacy),
       canReuseLegacy: reusableKey != null,
-      today: usage?.summary(now, today: true) ?? const DeepSeekUsage(),
-      month: usage?.summary(now, today: false) ?? const DeepSeekUsage(),
+      today:
+          usage?.summary(now, today: true, priced: selected._priced) ??
+          const DeepSeekUsage(),
+      month:
+          usage?.summary(now, today: false, priced: selected._priced) ??
+          const DeepSeekUsage(),
     );
   }
 }

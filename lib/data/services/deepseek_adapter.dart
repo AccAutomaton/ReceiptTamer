@@ -28,8 +28,9 @@ class DeepSeekAdapter extends ChangeNotifier {
   static const modelId = 'deepseek-flash';
   static const keyUrl = 'https://platform.deepseek.com/api_keys';
   static const _changed = DeepSeekException('连接已变更，请重新确认');
-  static const _offline = DeepSeekException('暂时无法连接 DeepSeek，请检查网络后再试');
-  static const _invalid = DeepSeekException('DeepSeek 返回的数据不完整，请稍后重试');
+  static const _offline = DeepSeekException('暂时无法连接模型服务，请检查网络后再试');
+  static const _invalid = DeepSeekException('模型服务返回的数据不完整，请稍后重试');
+  static const _models = DeepSeekException('无法验证模型，请确认接口根地址支持 GET /models');
   static const _storage = DeepSeekException('无法读写设备安全存储，请稍后重试');
   static const _funds = DeepSeekException('DeepSeek 余额不足，请前往开放平台充值');
   static const _cancelled = DeepSeekException('已停止请求，已发出的内容可能产生费用');
@@ -72,23 +73,48 @@ class DeepSeekAdapter extends ChangeNotifier {
       _local((store) async => store.view(_clock()));
 
   Future<DeepSeekAccount> connect(String key) =>
-      _connect(key.trim(), ++_intent);
+      configure(const ModelProviderConfig(), key: key);
+
+  /// Omitting a key only permits switching models on the exact stored API
+  /// root. Neither a lookalike hostname nor another path on that hostname
+  /// can inherit the active credential.
+  Future<DeepSeekAccount> configure(
+    ModelProviderConfig provider, {
+    String? key,
+  }) async {
+    final intent = ++_intent;
+    final selected = provider.validated();
+    final secret =
+        key?.trim() ??
+        await _local<String>((store) async {
+          if (store.id == null ||
+              store.key == null ||
+              !store.provider._sameEndpoint(selected)) {
+            throw const DeepSeekException('请为此接口重新填写 API Key');
+          }
+          return store.key!;
+        });
+    return _connect(selected, secret, intent);
+  }
 
   Future<DeepSeekAccount> connectLegacy() async {
     final intent = ++_intent;
     final key = await _local((store) async => store.reusableKey);
     if (key == null) throw const DeepSeekException('没有可复用的 DeepSeek 密钥');
-    return _connect(key, intent);
+    return _connect(const ModelProviderConfig(), key, intent);
   }
 
   Future<DeepSeekAccount> refresh() async {
     final intent = ++_intent;
-    final key = await _local((store) async => store.key);
-    if (key == null) throw _changed;
-    return _connect(key, intent, refresh: true);
+    final (provider, key) = await _local((store) async {
+      if (store.id == null || store.key == null) throw _changed;
+      return (store.provider, store.key!);
+    });
+    return _connect(provider, key, intent, refresh: true);
   }
 
   Future<DeepSeekAccount> _connect(
+    ModelProviderConfig provider,
     String key,
     int intent, {
     bool refresh = false,
@@ -96,28 +122,51 @@ class DeepSeekAdapter extends ChangeNotifier {
     if (!RegExp(r'^[\x21-\x7e]{1,512}$').hasMatch(key)) {
       throw const DeepSeekException('请填写有效的 API Key');
     }
+    if (provider.model.contains(key) || provider.endpoint.contains(key)) {
+      throw const DeepSeekException('请从模型 ID 和接口地址中移除 API Key');
+    }
     if (intent != _intent) throw _changed;
-    final balance = await _request(key, '/user/balance');
-    if (balance['is_available'] is! bool) throw _invalid;
-    final available = balance['is_available'] as bool;
-    if (!available && !refresh) throw _funds;
-    final balances = DeepSeekBalance._parse(balance['balance_infos']);
-    if (intent != _intent) throw _changed;
-    final models = (await _request(key, '/models'))['data'];
-    if (models is! List) throw _invalid;
-    final model = models
-        .whereType<Map>()
-        .where((m) => m['id'] == modelId)
-        .firstOrNull;
-    if (model == null) throw const DeepSeekException('当前密钥无法使用 deepseek-flash');
-    final inputs = model['input_modalities'];
+    var available = true;
+    List<DeepSeekBalance> balances = const [];
+    if (provider.isDeepSeek) {
+      final balance = await _request(provider, key, '/user/balance');
+      if (balance['is_available'] is! bool) throw _invalid;
+      available = balance['is_available'] as bool;
+      if (!available && !refresh) throw _funds;
+      balances = DeepSeekBalance._parse(balance['balance_infos']);
+      if (intent != _intent) throw _changed;
+    }
+    final models = (await _request(provider, key, '/models'))['data'];
+    if (models is! List) throw _models;
+    final ids = {provider.model};
+    Map? selected;
+    for (final item in models.whereType<Map>()) {
+      final id = item['id'];
+      if (id is! String ||
+          !ModelProviderConfig._modelId.hasMatch(id) ||
+          id.contains(key)) {
+        continue;
+      }
+      if (id == provider.model) selected ??= item;
+      if (ids.length < 100) ids.add(id);
+    }
+    if (selected == null) throw const DeepSeekException('当前密钥的模型列表中没有这个模型 ID');
+    final inputs = selected['input_modalities'];
+    final supportsImages = provider.isDeepSeek
+        ? (inputs is List
+              ? inputs.contains('image')
+              : provider.model == modelId)
+        : provider.images &&
+              (inputs == null || inputs is List && inputs.contains('image'));
     final result = await _local((store) async {
       if (intent != _intent) throw _changed;
       await store.activate(
         key,
+        provider,
+        ids.toList(growable: false),
         balances,
         available,
-        inputs is! List || inputs.contains('image'),
+        supportsImages,
         _clock(),
       );
       return store.view(_clock());
@@ -274,7 +323,7 @@ class DeepSeekAdapter extends ChangeNotifier {
         cancelled = true;
       }),
     );
-    final key = await _local((store) async {
+    final (key, provider) = await _local((store) async {
       if (store.id != id || store.key == null) throw _changed;
       if (!store.available) throw _funds;
       // A key pasted into the composer or present in OCR output may only be
@@ -296,8 +345,12 @@ class DeepSeekAdapter extends ChangeNotifier {
         }
       }
       if (cancelled) throw _cancelled;
-      await _UsageLog(store.prefs, id).begin(ticket, task, _clock());
-      return store.key!;
+      final selected = store.provider;
+      await _UsageLog(
+        store.prefs,
+        id,
+      ).begin(ticket, task, _clock(), priced: selected._priced);
+      return (store.key!, selected);
     });
     try {
       if (cancelled) {
@@ -305,17 +358,18 @@ class DeepSeekAdapter extends ChangeNotifier {
         throw _cancelled;
       }
       final response = await _request(
+        provider,
         key,
         '/chat/completions',
         body: {
-          'model': modelId,
+          'model': provider.model,
           'messages': messages,
           if (functions != null && functions.isNotEmpty)
             'tools': [
               for (final function in functions)
                 {'type': 'function', 'function': function},
             ],
-          'thinking': {'type': 'disabled'},
+          if (provider.isDeepSeek) 'thinking': {'type': 'disabled'},
           'stream': false,
           'max_tokens': task == _Task.recognition ? 512 : 2048,
         },
@@ -364,6 +418,7 @@ class DeepSeekAdapter extends ChangeNotifier {
   };
 
   Future<Map<String, dynamic>> _request(
+    ModelProviderConfig provider,
     String key,
     String path, {
     Map<String, dynamic>? body,
@@ -374,7 +429,7 @@ class DeepSeekAdapter extends ChangeNotifier {
       final request =
           http.AbortableRequest(
               body == null ? 'GET' : 'POST',
-              Uri.https(host, path),
+              Uri.parse('${provider.endpoint}$path'),
               abortTrigger: cancelSignal,
             )
             ..followRedirects = false
@@ -395,13 +450,18 @@ class DeepSeekAdapter extends ChangeNotifier {
         case 401 || 403:
           throw const DeepSeekException('API Key 无效或无权访问');
         case 402:
-          throw _funds;
+          if (provider.isDeepSeek) throw _funds;
+          throw const DeepSeekException('模型服务额度不足，请检查服务商账户');
+        case 404 || 405 || 501 when path == '/models':
+          throw _models;
+        case 400 || 422 when body?.containsKey('tools') == true:
+          throw const DeepSeekException('当前模型可能不支持工具调用，请换用支持该功能的模型');
         case 429:
           throw const DeepSeekException('请求过于频繁，请稍后重试');
         case >= 300 && < 400:
-          throw const DeepSeekException('已拒绝 DeepSeek 接口重定向');
+          throw const DeepSeekException('已拒绝模型服务重定向，请核对接口根地址');
         default:
-          throw const DeepSeekException('DeepSeek 请求失败，请稍后重试');
+          throw const DeepSeekException('模型服务请求失败，请稍后重试');
       }
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (data is! Map<String, dynamic>) throw _invalid;

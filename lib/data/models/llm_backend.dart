@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Keep the stored enum value for compatibility with the existing form routes.
-/// Only verified DeepSeek connections can activate the cloud option.
+/// Only verified provider connections can activate the cloud option.
 enum LlmBackendType { unset, localMnn, openAiCompatible }
 
 extension LlmBackendTypeCodec on LlmBackendType {
