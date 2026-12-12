@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/intake.dart';
+import 'package:receipt_tamer/application/assistant/intake_reader.dart';
+import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/intake_preview.dart';
+
+const file = AssistantAttachment('/cache/receipt.png');
+final order = IntakeDraft(
+  path: file.path,
+  hash: 'source',
+  amountCents: 1800,
+  date: DateTime(2026, 12, 12, 12, 30),
+  mealType: MealTime.lunch,
+  isInvoice: false,
+  name: '竹里餐厅',
+);
+
+class _Reader extends IntakeReader {
+  Future<IntakeDraft> Function() respond = () async => order;
+  var checks = 0;
+
+  @override
+  Future<IntakeDraft> read(AssistantAttachment file) => respond();
+
+  @override
+  Future<List<IntakeDraft>> check(
+    List<IntakeDraft> drafts, {
+    bool Function()? stopped,
+  }) async {
+    checks++;
+    return [for (final draft in drafts) draft.copyWith(checked: true)];
+  }
+}
+
+void main() {
+  late _Reader reader;
+  late List<IntakeDraft> changes;
+  late List<AssistantAttachment> manual;
+  setUp(() {
+    reader = _Reader();
+    changes = [];
+    manual = [];
+  });
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              IntakePreview(
+                files: const [file],
+                onChanged: (drafts) => changes = drafts,
+                onManual: manual.add,
+                reader: reader,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('核对金额只更新草稿并重新查重，手工入口传递原件', (tester) async {
+    await open(tester);
+    expect(changes.single.canSave, isTrue);
+    expect(reader.checks, 1);
+    await tester.tap(find.text('核对字段'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), '26.30');
+    final update = find.text('更新草稿并查重');
+    await tester.ensureVisible(update);
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(reader.checks, 2);
+    expect(changes.single.amountCents, 2630);
+    expect(changes.single.date, order.date);
+    expect(changes.single.canSave, isTrue);
+    expect(manual, isEmpty);
+    await tester.tap(find.text('原件与手工录入'));
+    expect(manual, [file]);
+  });
+
+  testWidgets('停止后重新识别的草稿不会被旧请求的迟到结果覆盖', (tester) async {
+    final pending = Completer<IntakeDraft>();
+    reader.respond = () => pending.future;
+    await open(tester);
+    await tester.tap(find.text('停止'));
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    reader.respond = () async => order;
+    await tester.tap(find.text('继续本机核对'));
+    await tester.pumpAndSettle();
+    expect(changes.single.canSave, isTrue);
+    pending.complete(order.copyWith(amountCents: 5555));
+    await tester.pumpAndSettle();
+    expect(changes.single.amountCents, 1800);
+    expect(reader.checks, 1);
+  });
+}

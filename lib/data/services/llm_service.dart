@@ -197,6 +197,14 @@ class LlmService {
     return extractStructuredDataFromText(ocrResult.fullText, type);
   }
 
+  /// A one-shot on-device request stays local even if the selected backend
+  /// changes while the user is reviewing an attachment.
+  Future<OcrResult> extractLocalOnly(String text, OcrType type) async {
+    final prompt = LlmPromptBuilder.buildTextPrompt(type, text);
+    final completion = await _completeLocal(prompt);
+    return LlmResultParser.parse(completion.text, type);
+  }
+
   Future<OcrResult> extractStructuredDataFromText(
     String text,
     OcrType type,
