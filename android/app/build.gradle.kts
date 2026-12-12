@@ -144,6 +144,9 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.17.0")
+    testImplementation("junit:junit:4.13.2")
+
     // RapidOCR 1.3.0 with 16 KB builds of the two 64-bit native runtimes.
     implementation(files("libs/OcrLibrary-1.3.0-release.aar"))
 

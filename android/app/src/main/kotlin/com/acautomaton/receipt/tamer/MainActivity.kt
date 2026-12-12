@@ -147,6 +147,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        AssistantProgress.consumeOpen(this, intent)
         // 在后台线程预加载 MNN 库，不阻塞 UI 渲染
         // 库会在 Flutter 引擎启动期间加载完成
         preloadMnnLibraryAsync(applicationInfo.nativeLibraryDir)
@@ -166,6 +167,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        AssistantProgress.visible = true
         LogHelper.d("APP", "onStart: Activity启动")
     }
 
@@ -187,11 +189,13 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStop() {
+        AssistantProgress.visible = false
         super.onStop()
         LogHelper.d("APP", "onStop: Activity停止")
     }
 
     override fun onDestroy() {
+        AssistantProgress.detach()
         LogHelper.d("APP", "onDestroy: Activity销毁")
         // 关闭C++层日志桥接
         if (mnnLibLoaded) {
@@ -205,7 +209,15 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        if (AssistantProgress.permissionResult(requestCode)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
+        AssistantProgress.consumeOpen(this, intent)
         // 保存分享Intent，以便Flutter准备好后处理
         if (intent.action in listOf(android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntent = intent
@@ -219,6 +231,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DeepSeekVault.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        AssistantProgress.attach(this, flutterEngine.dartExecutor.binaryMessenger)
 
         // 初始化日志MethodChannel
         val logChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOG_CHANNEL)
