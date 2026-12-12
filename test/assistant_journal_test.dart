@@ -1,0 +1,182 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:receipt_tamer/application/assistant/intake.dart';
+import 'package:receipt_tamer/application/assistant/intake_duplicates.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/pairing.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
+import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
+
+void main() {
+  late Directory root;
+  late Database db;
+  late AssistantJournal journal;
+  late List<IntakeDraft> drafts;
+  late JournalPlan plan;
+  final date = DateTime(2026, 12, 11);
+  Future<IntakeDraft> file(int index, int cents, {bool bill = false}) async {
+    final f = File(p.join(root.path, 'job_$index.png'));
+    await f.writeAsString('fixture-$index');
+    return IntakeDraft(
+      path: f.path,
+      hash: await intakeDigest(f.path),
+      name: bill ? '开票公司' : '门店',
+      number: '000$index',
+      amountCents: cents,
+      isInvoice: bill,
+      date: date,
+      mealType: bill ? null : MealTime.lunch,
+      checked: true,
+    );
+  }
+
+  Future<JournalPlan> prepare(
+    List<IntakeDraft> items, {
+    int turn = 1,
+    bool withLinks = true,
+  }) async => JournalPlan(
+    snapshot: await journal.snapshot(),
+    branch: 'branch',
+    turn: turn,
+    drafts: items,
+    selected: withLinks
+        ? {
+            -items.length: PairChoice(
+              [
+                PairItem(items.length == 1 ? 1 : -1, '门店', 2680, date),
+                PairItem(items.length == 1 ? 2 : -2, '门店', 3320, date),
+              ],
+              500,
+              true,
+              3,
+              true,
+              0,
+            ),
+          }
+        : {},
+  );
+  Future<int> count(String table) async => (await db.query(table)).length;
+  final conflict = throwsA(isA<JournalConflict>());
+  setUp(() async {
+    sqfliteFfiInit();
+    root = await Directory.systemTemp.createTemp('rt_ledger_');
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await db.execute('PRAGMA foreign_keys=ON');
+    await DatabaseHelper.createBusinessSchema(db);
+    await AssistantSchema.install(db);
+    journal = AssistantJournal(database: db, directory: root);
+    drafts = [
+      await file(1, 2680),
+      await file(2, 3320),
+      await file(3, 5500, bill: true),
+    ];
+    plan = await prepare(drafts);
+  });
+  tearDown(() async {
+    await db.close();
+    await root.delete(recursive: true);
+  });
+  test('并发确认只写一次，独立解除、批次回退和离线重做同步文件', () async {
+    expect(
+      (await Future.wait([journal.commit(plan), journal.commit(plan)])).toSet(),
+      {plan.batch},
+    );
+    final entries = await journal.history();
+    expect(entries, hasLength(5));
+    expect(await count('invoice_order_relations'), 2);
+    await expectLater(journal.change([entries.last], redo: false), conflict);
+    await journal.change([entries.first], redo: false);
+    expect(await count('invoice_order_relations'), 1);
+    final rest = (await journal.history()).where((e) => e.active).toList();
+    await journal.change(rest, redo: false);
+    expect(await count('orders'), 0);
+    expect(await count('invoices'), 0);
+    expect(await File(entries.last.path!).exists(), isFalse);
+    expect(await File(drafts.first.path).exists(), isTrue);
+    final undone = await journal.history();
+    expect(await File(undone.last.path!).exists(), isTrue);
+    await journal.change(undone, redo: true);
+    expect(await count('orders'), 2);
+    expect(await count('invoice_order_relations'), 2);
+    expect(await intakeDigest(entries.last.path!), drafts.first.hash);
+    expect(await File(undone.last.path!).exists(), isFalse);
+  });
+  test('后续批次只撤销发票与两条关联，保留第一轮订单和无关人工录入', () async {
+    final orders = await prepare(drafts.take(2).toList(), withLinks: false);
+    await journal.commit(orders);
+    final bill = await prepare([drafts.last], turn: 2);
+    await journal.commit(bill);
+    await db.execute(
+      "INSERT INTO orders(image_path,created_at,updated_at) VALUES ('other','a','a')",
+    );
+    final entries = await journal.history();
+    final prior = entries.where((e) => e.turn == 1).toList();
+    await expectLater(journal.change(prior, redo: false), conflict);
+    await journal.change(
+      entries.where((e) => e.turn == 2).toList(),
+      redo: false,
+    );
+    expect(await count('orders'), 3);
+    expect(await count('invoices'), 0);
+    await journal.change(prior, redo: false);
+    expect((await db.query('orders')).single['image_path'], 'other');
+  });
+  test('人工修改还原原值也使旧回执失效，整批无部分撤销', () async {
+    await journal.commit(plan);
+    final entries = await journal.history();
+    for (final n in ['临时名', '门店']) {
+      await db.update('orders', {'shop_name': n}, where: 'id=1');
+    }
+    await expectLater(journal.change(entries, redo: false), conflict);
+    expect(await count('orders'), 2);
+    expect(await count('invoice_order_relations'), 2);
+    expect((await journal.history()).every((e) => e.active), isTrue);
+    expect(await File(entries.last.path!).exists(), isTrue);
+  });
+  test('准备后附件改动、停止、事务中断均不留下活动文件或回执', () async {
+    await expectLater(journal.commit(plan, cancelled: () => true), conflict);
+    await db.execute(
+      "CREATE TRIGGER fail_late BEFORE INSERT ON invoice_order_relations BEGIN SELECT RAISE(ABORT,'test'); END",
+    );
+    await expectLater(journal.commit(plan), throwsA(isA<DatabaseException>()));
+    expect(await count('orders'), 0);
+    expect(await journal.history(), isEmpty);
+    expect(
+      await Directory(p.join(root.path, 'receipt_images')).list().length,
+      0,
+    );
+    await File(drafts.first.path).writeAsString('changed');
+    await expectLater(journal.commit(plan), conflict);
+    expect(await count('invoices'), 0);
+  });
+  test('还原更换账本后，相同主键不能重放旧授权或回退', () async {
+    await journal.commit(plan);
+    final old = await journal.history();
+    final next = await prepare([await file(5, 1990)], withLinks: false);
+    await db.transaction(AssistantSchema.reset);
+    await expectLater(journal.commit(next), conflict);
+    await expectLater(journal.change(old, redo: false), conflict);
+    expect(await count('orders'), 2);
+    expect(await journal.history(), isEmpty);
+  });
+  test('同一原件不能重复入库，原件丢失不得重做，过期仅回收失效历史', () async {
+    await journal.commit(plan);
+    final again = await prepare(drafts);
+    await expectLater(journal.commit(again), conflict);
+    await journal.change(await journal.history(), redo: false);
+    final undone = await journal.history();
+    await File(undone.last.path!).delete();
+    await expectLater(journal.change(undone, redo: true), conflict);
+    expect(await count('orders'), 0);
+    final later = AssistantJournal(
+      database: db,
+      directory: root,
+      clock: () => DateTime.now().add(const Duration(days: 31)),
+    );
+    expect(await later.history(), isEmpty);
+    expect(await File(undone[2].path!).exists(), isFalse);
+  });
+}
