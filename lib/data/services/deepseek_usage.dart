@@ -88,6 +88,11 @@ class _UsageLog {
     await _persist();
   }
 
+  Future<void> discard(String ticket) async {
+    _entries.remove(ticket);
+    await _persist();
+  }
+
   Future<void> finish(String ticket, Object? usage) async {
     final row = _entries[ticket];
     if (row == null || row['cost'] != null || usage is! Map) return;

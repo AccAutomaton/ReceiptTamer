@@ -1,0 +1,359 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
+import 'package:receipt_tamer/application/assistant/read_agent.dart';
+import 'package:receipt_tamer/data/models/llm_backend.dart';
+import 'package:receipt_tamer/data/services/ai_use_disclosure_service.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/deepseek_fakes.dart';
+
+Map<String, dynamic> _call(
+  String id,
+  String args, {
+  String name = 'orders_search',
+}) => {
+  'type': 'function',
+  'id': id,
+  'function': {'name': name, 'arguments': args},
+};
+
+http.Response _answer({
+  List<Map<String, dynamic>>? calls,
+  String? finish,
+  String? text,
+}) => jsonResponse({
+  'choices': [
+    {
+      'finish_reason': finish ?? (calls == null ? 'stop' : 'tool_calls'),
+      'message': {
+        'role': 'assistant',
+        'content': text,
+        'reasoning_content': '绝不回传内部推理',
+        'tool_calls': ?calls,
+      },
+    },
+  ],
+  'usage': {
+    'prompt_tokens': 10,
+    'prompt_cache_hit_tokens': 2,
+    'prompt_cache_miss_tokens': 8,
+    'completion_tokens': 4,
+  },
+});
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const key = 'sk-fake-not-a-credential';
+  const messages = [
+    {'role': 'system', 'content': '只读'},
+    {'role': 'user', 'content': '本月有哪些？'},
+    {'role': 'assistant', 'content': '有两笔。'},
+    {'role': 'user', 'content': '再按今日查询'},
+  ];
+  late DeepSeekFixture fx;
+  late String id;
+  late Completer<void> stop;
+  late List<Map<String, dynamic>> executed;
+  late ReadTool tool;
+  final rejected = throwsA(isA<DeepSeekException>());
+
+  Future<String> run({List<ReadTool>? tools}) => ReadAgent(fx.adapter).run(
+    connectionId: id,
+    messages: messages,
+    cancelSignal: stop.future,
+    tools: tools ?? [tool],
+  );
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    fx = DeepSeekFixture();
+    id = (await fx.adapter.connect(key)).connectionId!;
+    fx.requests.clear();
+    stop = Completer<void>();
+    executed = [];
+    tool = ReadTool(
+      name: 'orders_search',
+      description: '查询已授权订单',
+      parameters: const {
+        'type': 'object',
+        'additionalProperties': false,
+        'properties': {
+          'page': {'type': 'integer', 'minimum': 1, 'maximum': 8},
+          'period': {
+            'type': 'string',
+            'enum': ['today', 'month'],
+          },
+        },
+        'required': ['page'],
+      },
+      call: (args) async {
+        executed.add(args);
+        return {'count': args['page'], 'shop': '示例店铺'};
+      },
+    );
+  });
+
+  test(
+    'an entire tool chain runs in memory, roundtrips IDs, and meters each HTTP call',
+    () async {
+      final records = <LogRecord>[];
+      final subscription = Logger.root.onRecord.listen(records.add);
+      addTearDown(subscription.cancel);
+      final calls = [
+        _call('c1', '{"page":1,"period":"today"}'),
+        _call('c2', '{"page":2}'),
+      ];
+      fx.intercept = (request) async => fx.requests.length == 1
+          ? _answer(calls: calls)
+          : _answer(text: '两组查询已完成');
+      expect(await run(), '两组查询已完成');
+      expect(executed, [
+        {'page': 1, 'period': 'today'},
+        {'page': 2},
+      ]);
+      expect(fx.requests, hasLength(2));
+      for (final req in fx.requests) {
+        expect(req.url.toString(), 'https://api.deepseek.com/chat/completions');
+        expect(req.headers['authorization'], 'Bearer $key');
+        expect(req.body, isNot(contains(key)));
+        expect(req.body, isNot(contains('绝不回传内部推理')));
+        final data = jsonDecode(req.body);
+        expect(data['thinking'], {'type': 'disabled'});
+        expect(data['stream'], false);
+        expect(data['tools'], [
+          {
+            'type': 'function',
+            'function': {
+              'name': tool.name,
+              'description': tool.description,
+              'parameters': tool.parameters,
+            },
+          },
+        ]);
+      }
+      final sent = jsonDecode(fx.requests.last.body)['messages'] as List;
+      expect(sent[0]['role'], 'system');
+      expect(sent.sublist(1, 4), messages.skip(1).toList());
+      expect(sent[4]['tool_calls'], calls);
+      for (final (i, call) in calls.indexed) {
+        expect(sent[5 + i]['role'], 'tool');
+        expect(sent[5 + i]['tool_call_id'], call['id']);
+        expect(jsonDecode(sent[5 + i]['content']), {
+          'count': i + 1,
+          'shop': '示例店铺',
+        });
+      }
+      final usage = (await fx.adapter.account()).today;
+      expect(usage.chatRequests, 2);
+      expect(usage.input, 20);
+      expect(usage.output, 8);
+      expect(records.where((r) => r.loggerName == 'StatefulAgent'), isEmpty);
+      expect(records.map((r) => r.message).join(), isNot(contains('示例店铺')));
+      // A subsequent authorization starts without the previous query results.
+      expect(await run(tools: []), '两组查询已完成');
+      expect(fx.requests.last.body, isNot(contains('示例店铺')));
+      expect(jsonDecode(fx.requests.last.body).containsKey('tools'), false);
+    },
+  );
+
+  test(
+    'rejects the entire batch before execution for unapproved names, malformed or invalid parameters',
+    () async {
+      final first = _call('a', '{"page":1}');
+      for (final bad in [
+        _call('b', '{}', name: 'orders_create'),
+        _call('b', '{"page":1}', name: 'invoices_search'),
+        _call('b', '{"page":2,"sql":"unsafe"}'),
+        _call('b', '{'),
+        _call('b', '{}'),
+        _call('b', '{"page":9}'),
+        _call('b', '{"page":"2"}'),
+        _call('b', '{"page":2,"period":"other"}'),
+        _call('a', '{"page":2}'),
+      ]) {
+        fx.intercept = (_) async => _answer(calls: [first, bad]);
+        await expectLater(run(), rejected);
+      }
+      expect(executed, isEmpty);
+      expect(fx.requests, hasLength(9));
+    },
+  );
+
+  test(
+    'partial responses and empty results never trigger SDK retries',
+    () async {
+      fx.intercept = (_) async =>
+          _answer(calls: [_call('a', '{"page":1}')], finish: 'length');
+      await expectLater(run(), rejected);
+      fx.intercept = (_) async => _answer(text: '');
+      await expectLater(run(), rejected);
+      expect(executed, isEmpty);
+      expect(fx.requests, hasLength(2));
+    },
+  );
+
+  test(
+    'identical calls with reordered fields stop before repeating work',
+    () async {
+      fx.intercept = (_) async => fx.requests.length == 1
+          ? _answer(calls: [_call('first', '{"page":1,"period":"today"}')])
+          : _answer(calls: [_call('second', '{"period":"today","page":1}')]);
+      await expectLater(run(), rejected);
+      expect(executed, hasLength(1));
+      expect(fx.requests, hasLength(2));
+    },
+  );
+
+  test('model attempts never exceed the turn budget', () async {
+    fx.intercept = (_) async {
+      final n = fx.requests.length;
+      return _answer(calls: [_call('call$n', '{"page":$n}')]);
+    };
+    await expectLater(run(), rejected);
+    expect(executed, hasLength(3));
+    expect(fx.requests, hasLength(4));
+    expect((await fx.adapter.account()).today.chatRequests, 4);
+  });
+
+  test(
+    'a pre-cancelled turn does not dispatch or record any request',
+    () async {
+      stop.complete();
+      await expectLater(run(), rejected);
+      await pumpEventQueue();
+      expect(fx.requests, isEmpty);
+      expect((await fx.adapter.account()).today.requests, 0);
+    },
+  );
+
+  test(
+    'oversized call batches are rejected before the first tool runs',
+    () async {
+      fx.intercept = (_) async => _answer(
+        calls: [for (var i = 1; i <= 7; i++) _call('c$i', '{"page":$i}')],
+      );
+      await expectLater(run(), rejected);
+      expect(executed, isEmpty);
+      expect(fx.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'a stopped lookup does not forward its late output or start a queued tool',
+    () async {
+      final entered = Completer<void>();
+      final late = Completer<Map<String, dynamic>>();
+      final slow = ReadTool(
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+        call: (args) {
+          executed.add(args);
+          entered.complete();
+          return late.future;
+        },
+      );
+      fx.intercept = (_) async => _answer(
+        calls: [_call('c1', '{"page":1}'), _call('c2', '{"page":2}')],
+      );
+      final result = run(tools: [slow]);
+      await entered.future;
+      stop.complete();
+      await expectLater(result, rejected);
+      late.complete({'private': 'discard'});
+      await pumpEventQueue();
+      expect(executed, hasLength(1));
+      expect(fx.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'private tool errors and the bound credential never enter a follow-up request',
+    () async {
+      fx.intercept = (_) async => _answer(calls: [_call('a', '{"page":1}')]);
+      for (final fail in [true, false]) {
+        final sensitive = ReadTool(
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+          call: (_) async {
+            if (fail) throw StateError('private file path');
+            return {'private': key};
+          },
+        );
+        await expectLater(
+          run(tools: [sensitive]),
+          throwsA(
+            isA<DeepSeekException>().having(
+              (e) => e.message,
+              'safe',
+              isNot(contains('private')),
+            ),
+          ),
+        );
+      }
+      expect(fx.requests, hasLength(2));
+    },
+  );
+
+  test(
+    'one-time recognition checks consent, image capability, account and form isolation',
+    () async {
+      final image = LlmRequest(
+        '识别本次发票',
+        imageBytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'image/png',
+      );
+      Future<String> once(bool allowed) => fx.adapter.recognizeOnce(
+        connectionId: id,
+        request: image,
+        consented: allowed,
+        cancelSignal: stop.future,
+      );
+      await expectLater(once(false), rejected);
+      expect(fx.requests, isEmpty);
+      expect(await once(true), contains('商店'));
+      expect(fx.requests.single.body, contains('data:image/png;base64,AQID'));
+      expect((await fx.adapter.account()).today.recognitionRequests, 1);
+      expect(
+        await AiUseDisclosureService().hasRecognitionConsent(id, image: true),
+        false,
+      );
+      await expectLater(
+        fx.adapter.recognize(connectionId: id, request: image),
+        rejected,
+      );
+      fx.intercept = (r) async => r.url.path == '/models'
+          ? jsonResponse({
+              'data': [
+                {
+                  'id': 'deepseek-flash',
+                  'input_modalities': ['text'],
+                },
+              ],
+            })
+          : jsonResponse({
+              'is_available': true,
+              'balance_infos': [
+                {
+                  'total_balance': '12.00',
+                  'currency': 'CNY',
+                  'granted_balance': '0',
+                  'topped_up_balance': '12',
+                },
+              ],
+            });
+      await fx.adapter.refresh();
+      await expectLater(once(true), rejected);
+      await fx.adapter.disconnect();
+      await expectLater(once(true), rejected);
+      expect(fx.requests.where((r) => r.method == 'POST'), hasLength(1));
+    },
+  );
+}

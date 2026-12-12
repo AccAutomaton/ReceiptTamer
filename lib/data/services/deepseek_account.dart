@@ -110,6 +110,7 @@ class _AccountStore {
   String? get id => _data['id'] as String?;
   String? get key => _data['key'] as String?;
   bool get available => _data['available'] != false;
+  bool get supportsImages => _data['supportsImages'] == true;
   Map<String, dynamic>? get _legacy => _data['legacy'] as Map<String, dynamic>?;
 
   // Explicitly selected provider and known origin are both required. Never
@@ -248,7 +249,7 @@ class _AccountStore {
     return DeepSeekAccount(
       connectionId: id,
       available: available,
-      supportsImages: _data['supportsImages'] == true,
+      supportsImages: supportsImages,
       balances: id == null
           ? const []
           : DeepSeekBalance._parse(_data['balances']),

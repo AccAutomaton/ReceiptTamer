@@ -167,6 +167,30 @@ class DeepSeekAdapter extends ChangeNotifier {
   Future<String> recognize({
     required String connectionId,
     required LlmRequest request,
+  }) => _recognize(connectionId, request, once: false);
+
+  /// One attachment from a confirmed assistant batch. This does not enable
+  /// cloud recognition for forms or persist a grant for future attachments.
+  Future<String> recognizeOnce({
+    required String connectionId,
+    required LlmRequest request,
+    required bool consented,
+    Future<void>? cancelSignal,
+  }) async {
+    if (!consented) throw const DeepSeekException('尚未确认发送这批单据');
+    return _recognize(
+      connectionId,
+      request,
+      once: true,
+      cancelSignal: cancelSignal,
+    );
+  }
+
+  Future<String> _recognize(
+    String connectionId,
+    LlmRequest request, {
+    required bool once,
+    Future<void>? cancelSignal,
   }) async {
     final image = request.imageBytes;
     final mime = request.mimeType;
@@ -191,6 +215,8 @@ class DeepSeekAdapter extends ChangeNotifier {
       ],
       _Task.recognition,
       image: image != null,
+      once: once,
+      cancelSignal: cancelSignal,
     );
   }
 
@@ -199,6 +225,46 @@ class DeepSeekAdapter extends ChangeNotifier {
     List<Map<String, Object?>> messages,
     _Task task, {
     bool image = false,
+    bool once = false,
+    Future<void>? cancelSignal,
+  }) async {
+    final message = await _turn(
+      id,
+      messages,
+      task,
+      image: image,
+      once: once,
+      cancelSignal: cancelSignal,
+    );
+    return message['content'] as String;
+  }
+
+  /// Non-streaming agent transport. Only the application supplies function
+  /// schemas; neither the model nor a tool can supply HTTP options or a key.
+  Future<Map<String, dynamic>> readTurn({
+    required String connectionId,
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, dynamic>> functions,
+    required bool consented,
+    required Future<void> cancelSignal,
+  }) async {
+    if (!consented) throw const DeepSeekException('尚未授权本轮查询');
+    return _turn(
+      connectionId,
+      messages,
+      _Task.chat,
+      functions: functions,
+      cancelSignal: cancelSignal,
+    );
+  }
+
+  Future<Map<String, dynamic>> _turn(
+    String id,
+    List<Map<String, Object?>> messages,
+    _Task task, {
+    bool image = false,
+    bool once = false,
+    List<Map<String, dynamic>>? functions,
     Future<void>? cancelSignal,
   }) async {
     final ticket = const Uuid().v4();
@@ -213,13 +279,14 @@ class DeepSeekAdapter extends ChangeNotifier {
       if (!store.available) throw _funds;
       // A key pasted into the composer or present in OCR output may only be
       // used as the Authorization header, never as a model input.
-      if (messages.any((m) {
-        final content = m['content'];
-        return content is String && content.contains(store.key!);
-      })) {
+      if (_containsKey(messages, store.key!) ||
+          _containsKey(functions, store.key!)) {
         throw const DeepSeekException('请从内容中移除 API Key 后再发送');
       }
-      if (task == _Task.recognition) {
+      if (image && !store.supportsImages) {
+        throw const DeepSeekException('当前连接不支持图片，请先在本机提取文字');
+      }
+      if (task == _Task.recognition && !once) {
         final consent = await AiUseDisclosureService().hasRecognitionConsent(
           id,
           image: image,
@@ -233,13 +300,21 @@ class DeepSeekAdapter extends ChangeNotifier {
       return store.key!;
     });
     try {
-      if (cancelled) throw _cancelled;
+      if (cancelled) {
+        await _local((store) => _UsageLog(store.prefs, id).discard(ticket));
+        throw _cancelled;
+      }
       final response = await _request(
         key,
         '/chat/completions',
         body: {
           'model': modelId,
           'messages': messages,
+          if (functions != null && functions.isNotEmpty)
+            'tools': [
+              for (final function in functions)
+                {'type': 'function', 'function': function},
+            ],
           'thinking': {'type': 'disabled'},
           'stream': false,
           'max_tokens': task == _Task.recognition ? 512 : 2048,
@@ -256,20 +331,37 @@ class DeepSeekAdapter extends ChangeNotifier {
         throw _invalid;
       }
       final choice = choices.first as Map;
-      if (choice['finish_reason'] != null &&
-          choice['finish_reason'] != 'stop') {
-        throw _invalid;
-      }
+      final reason = choice['finish_reason'];
       final message = choice['message'];
-      final text = message is Map ? message['content'] : null;
-      if (text is! String || text.trim().isEmpty || text.contains(key)) {
+      if (message is! Map || _containsKey(message, key)) throw _invalid;
+      final calls = message['tool_calls'];
+      if (reason == 'tool_calls' &&
+          functions != null &&
+          functions.isNotEmpty &&
+          calls is List &&
+          calls.isNotEmpty) {
+        return {'content': message['content'], 'tool_calls': calls};
+      }
+      if ((reason != 'stop' && (functions != null || reason != null)) ||
+          (calls != null && (calls is! List || calls.isNotEmpty))) {
         throw _invalid;
       }
-      return text;
+      final text = message['content'];
+      if (text is! String || text.trim().isEmpty) {
+        throw _invalid;
+      }
+      return {'content': text};
     } finally {
       notifyListeners();
     }
   }
+
+  static bool _containsKey(Object? value, String key) => switch (value) {
+    String text => text.contains(key),
+    Map map => map.values.any((v) => _containsKey(v, key)),
+    Iterable list => list.any((v) => _containsKey(v, key)),
+    _ => false,
+  };
 
   Future<Map<String, dynamic>> _request(
     String key,

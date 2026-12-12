@@ -41,6 +41,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.0"
+  aws_common:
+    dependency: transitive
+    description:
+      name: aws_common
+      sha256: "89fcf501bbae7ee7ee1fcf114aeda27c22e33783bffd103d68031c14cc5d7752"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.16"
+  aws_signature_v4:
+    dependency: transitive
+    description:
+      name: aws_signature_v4
+      sha256: "83d3fd9402f2a4145ec96b972da779d8658f9505cdd52888d6cbcc2551f5ad88"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.13"
   boolean_selector:
     dependency: transitive
     description:
@@ -209,6 +225,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.8"
+  dart_agent_core:
+    dependency: "direct main"
+    description:
+      name: dart_agent_core
+      sha256: ded9724348840be171d0928afca40aeadd4ac98c1853a9bb37cf10532a6904c3
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.0.0"
   dart_style:
     dependency: transitive
     description:
@@ -241,6 +265,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.3"
+  dio:
+    dependency: "direct main"
+    description:
+      name: dio
+      sha256: "852ec3b48cc431ac04fff978413c541502b67ffc3e26921e74e3d994694192c1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.11.1"
+  dio_web_adapter:
+    dependency: transitive
+    description:
+      name: dio_web_adapter
+      sha256: "3a1b2cd7be71086f38504956e3ebcd2837288d231ff454bafa78021244102bfc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.2"
   easy_refresh:
     dependency: "direct main"
     description:
@@ -455,6 +495,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.6.0"
+  http2:
+    dependency: transitive
+    description:
+      name: http2
+      sha256: "382d3aefc5bd6dc68c6b892d7664f29b5beb3251611ae946a98d35158a82bbfa"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.3.1"
   http_multi_server:
     dependency: transitive
     description:
@@ -637,7 +685,7 @@ packages:
     source: hosted
     version: "2.7.0"
   logging:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: logging
       sha256: c8245ada5f1717ed44271ed1c26b8ce85ca3228fd2ffdb75468ab01979309d61
@@ -676,6 +724,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.13.0"
+  mcp_dart:
+    dependency: transitive
+    description:
+      name: mcp_dart
+      sha256: f47de75b61061cb44c74f16ea20577b84f34981903a837091031744a69edc776
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.5"
   meta:
     dependency: transitive
     description:
@@ -780,6 +836,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.0.3"
+  os_detect:
+    dependency: transitive
+    description:
+      name: os_detect
+      sha256: c34f67a4cc4d8df9d4a07277ebb1a28bb63ef428c0be19c565accddf1fdb66f9
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.4"
   package_config:
     dependency: transitive
     description:
