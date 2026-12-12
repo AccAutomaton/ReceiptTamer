@@ -35,12 +35,14 @@ import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dar
 class OrderEditScreen extends ConsumerStatefulWidget {
   final int? orderId; // If null, creating new order
   final String? initialImagePath; // Optional initial image path
+  final bool fromAssistant;
   final int remainingSharedCount; // Remaining shared files to process
 
   const OrderEditScreen({
     super.key,
     this.orderId,
     this.initialImagePath,
+    this.fromAssistant = false,
     this.remainingSharedCount = 0,
   });
 
@@ -297,7 +299,11 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       return null;
     }
 
-    await context.push('/settings/model-management');
+    await context.push(
+      choice == AiAnalysisChoice.cloud
+          ? '/settings/model-management?section=deepseek'
+          : '/settings/model-management',
+    );
     if (!mounted) return null;
     final updatedConfig = await LlmConfigService().load();
     return updatedConfig.backendType == LlmBackendType.unset
@@ -548,8 +554,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
           AppNotice.success(context, AppConstants.successSaved);
 
-          // 判断是否从分享进入
-          final isFromShare = widget.initialImagePath != null;
+          // 助手草稿和系统分享队列相互独立。
+          final isFromShare =
+              !widget.fromAssistant && widget.initialImagePath != null;
 
           if (isFromShare) {
             final shareService = ShareHandlerService();
@@ -568,8 +575,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
               context.go('/');
             }
           } else {
-            // 不是从分享进入，正常返回上一级
-            context.pop(true);
+            // 用户在表单中换图时，助手保留原附件。
+            context.pop(
+              !widget.fromAssistant || _imagePath == widget.initialImagePath,
+            );
           }
         } else {
           AppNotice.error(context, AppConstants.errorSavingData);

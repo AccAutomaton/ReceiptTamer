@@ -1,0 +1,192 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+
+class _Chat extends DeepSeekAdapter {
+  String? connection = 'first';
+  final requests = <List<Map<String, String>>>[];
+  Future<String> Function() answer = () async => '请先核对配送费。';
+  Future<void>? stopped;
+
+  @override
+  Future<DeepSeekAccount> account() async =>
+      DeepSeekAccount(connectionId: connection);
+
+  @override
+  Future<String> chat({
+    required String connectionId,
+    required List<Map<String, String>> messages,
+    required bool consented,
+    Future<void>? cancelSignal,
+  }) {
+    expect(consented, isTrue);
+    expect(connectionId, connection);
+    requests.add(messages);
+    stopped = cancelSignal;
+    return answer();
+  }
+}
+
+void main() {
+  late _Chat chat;
+  setUp(() => chat = _Chat());
+  tearDown(() => chat.dispose());
+  final input = find.byKey(const ValueKey('assistant_input'));
+
+  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: AssistantScreen(
+              adapter: chat,
+              pickFiles: () async => const [
+                AssistantAttachment('/cache/private.pdf'),
+                AssistantAttachment('/cache/order.PNG'),
+                AssistantAttachment('/cache/private.pdf'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> send(WidgetTester tester, String message) async {
+    await tester.enterText(input, message);
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('发给 DeepSeek？'), findsOneWidget);
+  }
+
+  testWidgets('拒绝和失败均保留草稿，逐次授权范围区分本条和最近对话', (tester) async {
+    await open(tester);
+    await send(tester, '实付和开票金额不同');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(chat.requests, isEmpty);
+    expect(find.text('实付和开票金额不同'), findsOneWidget);
+    chat.answer = () => Future.error(const DeepSeekException('请检查网络'));
+    await send(tester, '请检查差额');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(find.text('请检查网络'), findsOneWidget);
+    expect(find.text('请检查差额'), findsOneWidget);
+    chat.answer = () async => '核对配送费';
+    await send(tester, '怎么核对？');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(find.text('核对配送费'), findsOneWidget);
+    expect(chat.requests.last, hasLength(2));
+    await send(tester, '还有呢？');
+    await tester.tap(find.text('同时发送最近 1 轮对话'));
+    await tester.pumpAndSettle();
+    expect(chat.requests.last.skip(1).map((m) => m['content']), [
+      '怎么核对？',
+      '核对配送费',
+      '还有呢？',
+    ]);
+    await send(tester, '单独发送');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(chat.requests.last, hasLength(2));
+    expect(chat.requests.last.last['content'], '单独发送');
+  });
+
+  testWidgets('附件停留本机，不能把 PDF 当订单，发送后仍可逐份移除', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机附件 · 2 份'), findsOneWidget);
+    await tester.tap(find.text('private.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加订单'), findsNothing);
+    expect(find.text('添加发票'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(chat.requests, isEmpty);
+    await send(tester, '如何整理单据？');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(chat.requests.single.toString(), isNot(contains('/cache/')));
+    expect(chat.requests.single.toString(), isNot(contains('private.pdf')));
+    expect(find.text('private.pdf'), findsOneWidget);
+    await tester.tap(find.byTooltip('移除private.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('private.pdf'), findsNothing);
+    expect(find.text('order.PNG'), findsOneWidget);
+    await tester.tap(find.text('order.PNG'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加订单'), findsOneWidget);
+    expect(find.text('添加发票'), findsOneWidget);
+  });
+
+  testWidgets('连接切换使确认窗口失效，不能向新账户发送旧授权文字', (tester) async {
+    await open(tester);
+    await send(tester, '草稿不丢失');
+    chat.connection = 'other';
+    chat.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(chat.requests, isEmpty);
+    expect(find.text('草稿不丢失'), findsOneWidget);
+    expect(find.text('连接已更改，请重新确认发送。'), findsOneWidget);
+  });
+
+  test('停止后迟到的回复不覆盖下一轮，切换连接时清空已发送的上下文', () async {
+    final session = AssistantSession(chat);
+    addTearDown(session.dispose);
+    await session.refresh();
+    Future<bool> sendText(String text) => session.send(
+      approvedConnection: session.connectionId!,
+      text: text,
+      includeContext: true,
+    );
+    final pending = Completer<String>();
+    chat.answer = () => pending.future;
+    final abandoned = sendText('旧问题');
+    expect(await sendText('重复提交'), isFalse);
+    expect(chat.requests, hasLength(1));
+    session.stop();
+    await chat.stopped;
+    chat.answer = () async => '新回复';
+    expect(await sendText('新问题'), isTrue);
+    pending.complete('旧回复');
+    expect(await abandoned, isFalse);
+    expect(session.turns.single.answer, '新回复');
+    chat.connection = null;
+    await session.refresh();
+    expect(session.turns, isEmpty);
+    expect(session.connectionId, isNull);
+  });
+
+  testWidgets('紧凑屏大字和键盘弹出时保留输入及发送入口', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await open(tester, scale: 2);
+    expect(tester.takeException(), isNull);
+    await tester.enterText(input, '草稿');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 332);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('草稿'), findsOneWidget);
+    expect(tester.getBottomRight(input).dy, lessThan(308));
+    expect(find.byTooltip('发送文字').hitTestable(), findsOneWidget);
+  });
+}

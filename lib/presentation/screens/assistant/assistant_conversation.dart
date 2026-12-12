@@ -1,0 +1,225 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+
+class AssistantWelcome extends StatelessWidget {
+  const AssistantWelcome({
+    super.key,
+    required this.onPick,
+    required this.onPrompt,
+  });
+
+  final VoidCallback onPick;
+  final ValueChanged<String> onPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final actions = [
+      (icon: Icons.note_add_outlined, title: '添加订单或发票', onTap: onPick),
+      (
+        icon: Icons.edit_note_rounded,
+        title: '写一段催票消息',
+        onTap: () => onPrompt('帮我给外卖商家写一段简短、礼貌的催票消息。'),
+      ),
+      (
+        icon: Icons.price_change_outlined,
+        title: '实付和票面金额不同？',
+        onTap: () => onPrompt('外卖实付比发票金额高，可能有哪些原因？我需要核对什么？'),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(height: 16),
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 100,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            colors: [
+                              colors.primary.withValues(alpha: 0.18),
+                              colors.primary.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                      Transform.rotate(
+                        angle: -0.13,
+                        child: Icon(
+                          Icons.receipt_long_rounded,
+                          size: 60,
+                          color: colors.primary,
+                        ),
+                      ),
+                      Positioned(
+                        right: 9,
+                        top: 8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: theme.scaffoldBackgroundColor,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.auto_awesome_rounded,
+                              color: colors.primary,
+                              size: 25,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Text(
+                '今天想做什么？',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '单据留在本机，文字确认后发送。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+              Material(
+                color: AppEntityTokens.fillFor(context),
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final action in actions) ...[
+                      if (action != actions.first)
+                        Divider(
+                          height: 1,
+                          indent: 60,
+                          color: AppEntityTokens.borderFor(context),
+                        ),
+                      InkWell(
+                        onTap: action.onTap,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 18,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(action.icon, color: colors.primary),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  action.title,
+                                  style: theme.textTheme.bodyLarge,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                action == actions.first
+                                    ? Icons.chevron_right_rounded
+                                    : Icons.north_west_rounded,
+                                color: colors.onSurfaceVariant,
+                                size: 19,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AssistantExchange extends StatelessWidget {
+  const AssistantExchange({super.key, required this.turn});
+
+  final AssistantTurn turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 36),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppPalette.actionContainerFor(context),
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(22),
+                    topRight: Radius.circular(22),
+                    bottomLeft: Radius.circular(22),
+                    bottomRight: Radius.circular(6),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: SelectableText(
+                    turn.question,
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 17,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'DeepSeek',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Render model output inertly. Remote images, links and HTML must
+          // never trigger another request or navigate on the user's behalf.
+          SelectableText(turn.answer, style: theme.textTheme.bodyLarge),
+        ],
+      ),
+    );
+  }
+}

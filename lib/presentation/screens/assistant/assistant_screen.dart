@@ -1,0 +1,425 @@
+import 'dart:async';
+
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
+
+import 'assistant_attachments.dart';
+import 'assistant_conversation.dart';
+
+/// The shell retains this branch. Drafts and chat do not enter preferences,
+/// the business database, the file archive or backups.
+class AssistantScreen extends StatefulWidget {
+  const AssistantScreen({
+    super.key,
+    this.adapter,
+    this.pickFiles = pickAssistantAttachments,
+  });
+
+  final DeepSeekAdapter? adapter;
+  final Future<List<AssistantAttachment>> Function() pickFiles;
+
+  @override
+  State<AssistantScreen> createState() => _AssistantScreenState();
+}
+
+class _AssistantScreenState extends State<AssistantScreen> {
+  late final _session = AssistantSession(
+    widget.adapter ?? DeepSeekAdapter.instance,
+  );
+  final _draft = TextEditingController();
+  final _inputFocus = FocusNode();
+  final _scroll = ScrollController();
+  final _files = <AssistantAttachment>[];
+  bool _picking = false;
+  bool _asking = false;
+
+  @override
+  void dispose() {
+    _session.dispose();
+    _scroll.dispose();
+    _draft.dispose();
+    _inputFocus.dispose();
+    super.dispose();
+  }
+
+  void _toLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
+  Future<void> _settings() async {
+    _inputFocus.unfocus();
+    await context.push('/settings/model-management?section=deepseek');
+    if (mounted) await _session.refresh();
+  }
+
+  Future<void> _pick() async {
+    if (_picking) return;
+    _inputFocus.unfocus();
+    _picking = true;
+    try {
+      final selected = await widget.pickFiles();
+      if (!mounted || selected.isEmpty) return;
+      final paths = _files.map((file) => file.path).toSet();
+      setState(() {
+        _files.addAll(
+          selected.where((file) => file.supported && paths.add(file.path)),
+        );
+      });
+      if (selected.any((file) => !file.supported)) {
+        AppNotice.warning(context, '部分文件不可用，请选择 JPG、PNG、WebP 或 PDF。');
+      }
+      _toLatest();
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '无法选择文件，请稍后重试。');
+    } finally {
+      _picking = false;
+    }
+  }
+
+  Future<void> _open(AssistantAttachment file) async {
+    _inputFocus.unfocus();
+    final consumed = await openAssistantAttachment(context, file);
+    if (consumed && mounted) setState(() => _files.remove(file));
+  }
+
+  Future<void> _reset() async {
+    if (_draft.text.isEmpty && _files.isEmpty && _session.turns.isEmpty) {
+      _session.clear();
+      _inputFocus.requestFocus();
+      return;
+    }
+    _inputFocus.unfocus();
+    final confirmed = await showGlassContentBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (sheet) => _DecisionSheet(
+        title: '开启新对话？',
+        description: '将清空当前对话、未发送的文字和附件列表。原始文件和已保存的记录会保留。',
+        primary: '清空并新建',
+        onPrimary: () => Navigator.pop(sheet, true),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      _draft.clear();
+      _files.clear();
+      _session.clear();
+    }
+  }
+
+  Future<void> _send() async {
+    if (_asking || _session.pending != null) return;
+    _inputFocus.unfocus();
+    final text = _draft.text.trim();
+    if (text.isEmpty) {
+      if (_files.isNotEmpty) await _open(_files.first);
+      return;
+    }
+    final connection = _session.connectionId;
+    if (connection == null) {
+      await _settings();
+      return;
+    }
+    _asking = true;
+    final count = _session.contextCount;
+    final choice = await showGlassContentBottomSheet<_TextScope>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (sheet) => _DecisionSheet(
+        title: '发给 DeepSeek？',
+        description: '将向 ${DeepSeekAdapter.host} 发送聊天文字，可能产生费用。附件和账本不会发送。',
+        primary: '仅发送本条',
+        onPrimary: () => Navigator.pop(sheet, _TextScope.current),
+        extra: count == 0
+            ? null
+            : TextButton(
+                onPressed: () => Navigator.pop(sheet, _TextScope.recent),
+                child: Text('同时发送最近 $count 轮对话'),
+              ),
+      ),
+    );
+    _asking = false;
+    if (choice == null || !mounted || text != _draft.text.trim()) return;
+    _toLatest();
+    final received = await _session.send(
+      approvedConnection: connection,
+      text: text,
+      includeContext: choice == _TextScope.recent,
+    );
+    if (!mounted) return;
+    if (received && text == _draft.text.trim()) _draft.clear();
+    _toLatest();
+  }
+
+  Widget _conversation() {
+    final turns = _session.turns;
+    final pending = _session.pending != null;
+    final problem = _session.problem;
+    if (turns.isEmpty && !pending && problem == null && _files.isEmpty) {
+      return AssistantWelcome(
+        onPick: _pick,
+        onPrompt: (prompt) {
+          final previous = _draft.text.trimRight();
+          final text = previous.endsWith(prompt)
+              ? previous
+              : [if (previous.isNotEmpty) previous, prompt].join('\n');
+          _draft.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+          _inputFocus.requestFocus();
+        },
+      );
+    }
+    return ListView.builder(
+      controller: _scroll,
+      reverse: true,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      itemCount: turns.length + 1,
+      itemBuilder: (context, index) {
+        if (index > 0) {
+          return AssistantExchange(turn: turns[turns.length - index]);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_files.isNotEmpty)
+              AssistantAttachments(
+                items: _files,
+                onOpen: _open,
+                onRemove: (file) => setState(() => _files.remove(file)),
+              ),
+            if (pending || problem != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 12,
+                  horizontal: 8,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    problem ?? '正在等待 DeepSeek 回复…',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: problem == null
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _header() {
+    final connected = _session.connectionId != null;
+    final theme = Theme.of(context);
+    final caption = connected ? 'DeepSeek 已连接' : '连接 DeepSeek';
+    final scale = MediaQuery.textScalerOf(context).scale(14);
+    final compact = MediaQuery.sizeOf(context).width < 340 || scale > 18;
+    return Row(
+      children: [
+        Expanded(
+          child: AppTypography.preserveOriginalSize(
+            child: Text(
+              '助手',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        if (scale > 24)
+          IconButton(
+            tooltip: caption,
+            icon: Icon(
+              connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+            ),
+            onPressed: _settings,
+          )
+        else
+          Tooltip(
+            message: caption,
+            child: TextButton.icon(
+              onPressed: _settings,
+              icon: Icon(
+                connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
+                size: 19,
+              ),
+              label: Text(compact ? (connected ? '已连接' : '连接') : caption),
+            ),
+          ),
+        IconButton(
+          tooltip: '新对话',
+          onPressed: _session.pending == null ? _reset : null,
+          icon: const Icon(Icons.edit_square),
+        ),
+      ],
+    );
+  }
+
+  Widget _composer(bool compact) {
+    final busy = _session.pending != null;
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: AppEntityTokens.fillFor(context),
+      borderRadius: BorderRadius.circular(28),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: '添加图片或 PDF',
+              onPressed: _pick,
+              icon: const Icon(Icons.attach_file_rounded),
+            ),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('assistant_input'),
+                controller: _draft,
+                focusNode: _inputFocus,
+                minLines: 1,
+                maxLines: compact ? 1 : 4,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                readOnly: busy,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  hintText: _files.isEmpty ? '输入你的问题' : '仅发送文字',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                ),
+              ),
+            ),
+            ValueListenableBuilder(
+              valueListenable: _draft,
+              builder: (_, value, _) {
+                final hasText = value.text.trim().isNotEmpty;
+                final enabled = hasText || _files.isNotEmpty;
+                final (label, icon) = switch ((busy, hasText, enabled)) {
+                  (true, _, _) => ('停止等待', Icons.stop_rounded),
+                  (_, false, true) => ('处理第一份附件', Icons.open_in_new_rounded),
+                  _ => (
+                    hasText && _session.connectionId == null ? '连接后发送' : '发送文字',
+                    Icons.arrow_upward_rounded,
+                  ),
+                };
+                return IconButton.filled(
+                  tooltip: label,
+                  onPressed: busy ? _session.stop : (enabled ? _send : null),
+                  style: IconButton.styleFrom(
+                    shape: const CircleBorder(),
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.onPrimary,
+                    disabledBackgroundColor: AppEntityTokens.subtleFillFor(
+                      context,
+                    ),
+                  ),
+                  icon: Icon(icon),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final inset = ime ? 8.0 : GlassNavigationBar.contentFadeInset(context);
+    final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, inset),
+              child: LayoutBuilder(
+                builder: (context, constraints) => ListenableBuilder(
+                  listenable: _session,
+                  builder: (_, _) => Column(
+                    children: [
+                      if (constraints.maxHeight > 178) _header(),
+                      Expanded(child: _conversation()),
+                      _composer(constraints.maxHeight < 280),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _TextScope { current, recent }
+
+class _DecisionSheet extends StatelessWidget {
+  const _DecisionSheet({
+    required this.title,
+    required this.description,
+    required this.primary,
+    required this.onPrimary,
+    this.extra,
+  });
+
+  final String title;
+  final String description;
+  final String primary;
+  final VoidCallback onPrimary;
+  final Widget? extra;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, style: text.titleLarge),
+            const SizedBox(height: 12),
+            Text(description, style: text.bodyLarge),
+            const SizedBox(height: 24),
+            FilledButton(onPressed: onPrimary, child: Text(primary)),
+            ?extra,
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

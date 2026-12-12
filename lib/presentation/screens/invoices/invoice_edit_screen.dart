@@ -39,6 +39,7 @@ class InvoiceEditScreen extends ConsumerStatefulWidget {
   final int? initialOrderId; // Optional initial order ID
   final List<int> initialOrderIds; // Optional initial order IDs
   final String? initialFilePath; // Optional initial file path (image or PDF)
+  final bool fromAssistant;
   final int remainingSharedCount; // Remaining shared files to process
 
   const InvoiceEditScreen({
@@ -47,6 +48,7 @@ class InvoiceEditScreen extends ConsumerStatefulWidget {
     this.initialOrderId,
     this.initialOrderIds = const [],
     this.initialFilePath,
+    this.fromAssistant = false,
     this.remainingSharedCount = 0,
   });
 
@@ -351,7 +353,11 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       return null;
     }
 
-    await context.push('/settings/model-management');
+    await context.push(
+      choice == AiAnalysisChoice.cloud
+          ? '/settings/model-management?section=deepseek'
+          : '/settings/model-management',
+    );
     if (!mounted) return null;
     final updatedConfig = await LlmConfigService().load();
     return updatedConfig.backendType == LlmBackendType.unset
@@ -568,8 +574,9 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
 
           AppNotice.success(context, AppConstants.successSaved);
 
-          // 判断是否从分享进入
-          final isFromShare = widget.initialFilePath != null;
+          // 助手草稿和系统分享队列相互独立。
+          final isFromShare =
+              !widget.fromAssistant && widget.initialFilePath != null;
 
           if (isFromShare) {
             final shareService = ShareHandlerService();
@@ -582,8 +589,10 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
               context.go('/');
             }
           } else {
-            // 不是从分享进入，正常返回上一级
-            context.pop(true);
+            // 用户在表单中换文件时，助手保留原附件。
+            context.pop(
+              !widget.fromAssistant || _filePath == widget.initialFilePath,
+            );
           }
         } else {
           AppNotice.error(context, AppConstants.errorSavingData);
