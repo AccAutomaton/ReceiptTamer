@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../data/models/backup_metadata.dart';
 import '../../../data/services/backup_service.dart';
 import '../../../data/services/file_service.dart';
+import '../../../data/services/ledger_coordinator.dart';
 import '../../providers/invoice_provider.dart';
 import '../../providers/ledger_data_revision_provider.dart';
 import '../../providers/order_provider.dart';
@@ -132,7 +134,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
   }
 
   Future<void> _restoreBackup() async {
-    final fileService = FileService();
+    String? pickedCache;
 
     try {
       // Let user choose backup file
@@ -143,16 +145,24 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       );
 
       if (result == null || result.files.isEmpty) {
-        // User cancelled - still clean cache
-        await fileService.cleanTempFiles();
         return;
       }
 
       final zipPath = result.files.first.path;
       if (zipPath == null) {
-        await fileService.cleanTempFiles();
         return;
       }
+
+      // The picker returns a cache copy on Android, but may return the user's
+      // original elsewhere. Do not purge other imports, exports, or drafts.
+      if (Platform.isAndroid) {
+        final pickerDir = path.join(
+          (await getTemporaryDirectory()).path,
+          'file_picker',
+        );
+        if (path.isWithin(pickerDir, zipPath)) pickedCache = zipPath;
+      }
+      if (!mounted) return;
 
       // Validate backup
       setState(() {
@@ -163,21 +173,18 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       final validation = await _backupService.validateBackup(zipPath);
 
       if (!mounted) {
-        await fileService.cleanTempFiles();
         return;
       }
 
       if (!validation.isValid) {
         setState(() => _isLoading = false);
         _showErrorDialog('备份文件无效', validation.errorMessage ?? '未知错误');
-        await fileService.cleanTempFiles();
         return;
       }
 
       if (!validation.canRestore) {
         setState(() => _isLoading = false);
         _showErrorDialog('无法还原', '备份文件的数据库版本高于当前应用版本，无法还原。\n请更新应用后再试。');
-        await fileService.cleanTempFiles();
         return;
       }
 
@@ -188,7 +195,6 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         );
         if (!shouldContinue) {
           setState(() => _isLoading = false);
-          await fileService.cleanTempFiles();
           return;
         }
       }
@@ -197,7 +203,6 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       final restoreMode = await _showRestoreModeDialog();
       if (restoreMode == null) {
         setState(() => _isLoading = false);
-        await fileService.cleanTempFiles();
         return;
       }
 
@@ -205,7 +210,6 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       final confirmed = await _showRestoreConfirmationDialog(restoreMode);
       if (!confirmed) {
         setState(() => _isLoading = false);
-        await fileService.cleanTempFiles();
         return;
       }
 
@@ -215,6 +219,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         _statusMessage = '正在还原数据...';
       });
 
+      final generation = LedgerCoordinator.generation;
       final restoreResult = await _backupService.restoreBackup(
         zipPath,
         restoreMode,
@@ -232,11 +237,13 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
           _isLoading = false;
         });
 
-        if (restoreResult.success) {
+        // An atomic replacement may commit even if verification fails later.
+        if (restoreResult.success ||
+            LedgerCoordinator.generation != generation) {
           ref.read(ledgerDataRevisionProvider.notifier).markChanged();
-          // Refresh all providers to reflect restored data
           _refreshProviders();
-
+        }
+        if (restoreResult.success) {
           final warningMessage = restoreResult.warningMessage;
           if (warningMessage != null && warningMessage.isNotEmpty) {
             _showWarningNotice(warningMessage);
@@ -248,9 +255,6 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
           _showErrorDialog('还原失败', restoreResult.errorMessage ?? '未知错误');
         }
       }
-
-      // Clean cache after restore (success or fail)
-      await fileService.cleanTempFiles();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -258,8 +262,8 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         });
         _showErrorDialog('还原失败', e.toString());
       }
-      // Clean cache on error
-      await fileService.cleanTempFiles();
+    } finally {
+      if (pickedCache != null) await FileService().deleteTempFile(pickedCache);
     }
   }
 
@@ -342,9 +346,10 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
   }
 
   Future<bool> _showRestoreConfirmationDialog(RestoreMode mode) async {
-    final message = mode == RestoreMode.overwrite
-        ? '覆盖还原将清除所有现有数据！\n确定要继续吗？'
-        : '增量还原将合并备份数据与现有数据。\n确定要继续吗？';
+    final change = mode == RestoreMode.overwrite
+        ? '覆盖还原将替换当前账本和附件。'
+        : '增量还原将把备份中的记录合并到当前账本。';
+    final message = '$change\n还原后，原有的助手撤销记录和详情链接将失效。确定要继续吗？';
 
     return await showDialog<bool>(
           context: context,
@@ -458,7 +463,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    '备份包含：订单数据、发票数据、图片、PDF文件',
+                    '备份包含订单、发票、关联关系及引用的图片和 PDF。助手对话和撤销记录仅留在本机。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

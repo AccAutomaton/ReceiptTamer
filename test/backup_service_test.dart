@@ -10,7 +10,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
+import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/core/constants/app_constants.dart';
+import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
+import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/models/backup_metadata.dart';
 import 'package:receipt_tamer/data/services/backup_service.dart';
 import 'package:receipt_tamer/presentation/widgets/settings/backup_dialog.dart';
@@ -57,6 +61,7 @@ void main() {
       liveDatabase = _LiveDatabaseHarness(databasePath);
       final database = await liveDatabase.open();
       await _createProductionSchema(database);
+      await AssistantSchema.install(database);
       await _seedBaseline(
         database,
         imagesDirectory: imagesDirectory,
@@ -254,6 +259,20 @@ void main() {
       },
     );
 
+    test(
+      'backup validation failure preserves the existing verified ZIP',
+      () async {
+        final previous = await File(backupPath).readAsBytes();
+        await File(
+          p.join(imagesDirectory.path, 'receipt.png'),
+        ).writeAsBytes([]);
+        final result = await service.createBackup(backupPath);
+        expect(result.success, isFalse);
+        expect(await File(backupPath).readAsBytes(), previous);
+        expect((await service.validateBackup(backupPath)).isValid, isTrue);
+      },
+    );
+
     test('create backup rejects live database and media paths', () async {
       final originalImage = File(p.join(imagesDirectory.path, 'receipt.png'));
 
@@ -275,35 +294,250 @@ void main() {
     });
 
     test(
-      'create backup is not successful when the live database cannot reopen',
+      'v3 snapshot excludes local history, deleted content, orphan files and device paths',
       () async {
-        var failNextOpen = false;
-        final reopenFailureService = BackupService(
-          appDocumentsDirectoryProvider: () async => appDirectory,
-          temporaryDirectoryProvider: () async => tempDirectory,
-          databasePathProvider: () async => databasePath,
-          openCurrentDatabase: () async {
-            if (failNextOpen) {
-              failNextOpen = false;
-              throw StateError('simulated reopen failure');
-            }
-            return liveDatabase.open();
-          },
-          closeCurrentDatabase: () async {
-            await liveDatabase.close();
-            failNextOpen = true;
-          },
-          appVersionProvider: () async => '0.5.2',
+        final db = await liveDatabase.open();
+        await db.execute('ALTER TABLE orders ADD COLUMN private_ocr TEXT');
+        await db.update('orders', {'private_ocr': 'SECRET_OCR'});
+        await _addPrivateReceipt(db);
+        await File(
+          p.join(imagesDirectory.path, 'obsolete.png'),
+        ).writeAsString('SECRET_IMAGE');
+        await File(
+          p.join(pdfsDirectory.path, 'removed.pdf'),
+        ).writeAsString('SECRET_PDF');
+        final output = p.join(rootDirectory.path, 'clean.zip');
+        final result = await service.createBackup(output);
+        expect(result.success, isTrue, reason: result.errorMessage);
+        expect(result.metadata!.version, '2.0');
+        expect(result.metadata!.imageCount, 1);
+        expect(result.metadata!.pdfCount, 1);
+        expect(
+          db.isOpen,
+          isTrue,
+          reason: 'The live DB must remain open during a snapshot',
         );
-        final outputPath = p.join(rootDirectory.path, 'reopen_failure.zip');
+        expect(await _count(db, 'assistant_journal'), 1);
+        final zip = ZipDecoder().decodeBytes(
+          await File(output).readAsBytes(),
+          verify: true,
+        );
+        const entry = 'database/${AppConstants.databaseName}';
+        expect(
+          zip.map((item) => item.name),
+          unorderedEquals([
+            'manifest.json',
+            entry,
+            'images/receipt.png',
+            'pdfs/invoice.pdf',
+          ]),
+        );
+        final bytes = zip.findFile(entry)!.content;
+        expect(latin1.decode(bytes), isNot(contains('SECRET_')));
+        final snapshot = await File(
+          p.join(rootDirectory.path, 'inspection.db'),
+        ).writeAsBytes(bytes);
+        final copy = await openDatabase(
+          snapshot.path,
+          readOnly: true,
+          singleInstance: false,
+        );
+        try {
+          final schema = await copy.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type IN ('table','trigger') AND name NOT LIKE 'sqlite_%'",
+          );
+          expect(
+            schema.map((r) => r['name']),
+            unorderedEquals(['orders', 'invoices', 'invoice_order_relations']),
+          );
+          final order = (await copy.query('orders')).single;
+          expect(order, isNot(contains('private_ocr')));
+          expect(order['image_path'], 'receipt.png');
+          expect(await copy.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+        } finally {
+          await copy.close();
+        }
+      },
+    );
 
-        final result = await reopenFailureService.createBackup(outputPath);
+    test(
+      'fresh and migrated live ledgers install local schema exactly once per identity',
+      () async {
+        for (final version in [0, 1, 2, 3]) {
+          final file = p.join(rootDirectory.path, 'ledger_$version.db');
+          if (version > 0) {
+            final old = await openDatabase(file);
+            await _createProductionSchema(
+              old,
+              databaseVersion: version,
+              createUniqueOrderIndex: version >= 2,
+            );
+            await _seedBaseline(
+              old,
+              imagesDirectory: imagesDirectory,
+              pdfsDirectory: pdfsDirectory,
+            );
+            await old.close();
+          }
+          final db = await DatabaseHelper().openLedger(file);
+          final identity = await AssistantSchema.identity(db);
+          expect(identity, isNotEmpty);
+          expect(await db.getVersion(), AppConstants.databaseVersion);
+          expect(
+            await _count(db, 'invoice_order_relations'),
+            version == 0 ? 0 : 1,
+          );
+          expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+          await db.close();
+          final reopened = await DatabaseHelper().openLedger(file);
+          expect(await AssistantSchema.identity(reopened), identity);
+          await reopened.close();
+        }
+      },
+    );
 
-        expect(result.success, isFalse);
-        expect(result.errorMessage, contains('simulated reopen failure'));
-        expect(await File(outputPath).exists(), isTrue);
-        final database = await liveDatabase.open();
-        expect(await _count(database, AppConstants.ordersTable), 1);
+    test(
+      'legacy v2 restoration imports only business fields and never executes imported triggers',
+      () async {
+        final file = p.join(rootDirectory.path, 'v2.db');
+        final db = await openDatabase(file);
+        await _createProductionSchema(db, databaseVersion: 2);
+        await _seedBaseline(
+          db,
+          imagesDirectory: imagesDirectory,
+          pdfsDirectory: pdfsDirectory,
+        );
+        await db.update('orders', {'image_path': 'old/receipt.png'});
+        await db.execute('CREATE TABLE private_data(value TEXT)');
+        await db.execute('ALTER TABLE orders ADD COLUMN private_ocr TEXT');
+        await db.execute(
+          '''CREATE TRIGGER untrusted BEFORE UPDATE ON orders
+        BEGIN SELECT RAISE(ABORT,'unexpected write to untrusted table'); END''',
+        );
+        await db.close();
+        final zip = p.join(rootDirectory.path, 'legacy_v2.zip');
+        await _writeStandaloneBackup(
+          zip,
+          databaseBytes: await File(file).readAsBytes(),
+          metadata: BackupMetadata(
+            appVersion: '0.4.2',
+            databaseVersion: 2,
+            backupTime: DateTime.utc(2026).toIso8601String(),
+            orderCount: 1,
+            invoiceCount: 1,
+            imageCount: 2,
+            pdfCount: 1,
+          ),
+          images: {
+            'receipt.png': [1, 2, 3, 4],
+            'unreferenced.png': [9],
+          },
+          pdfs: {
+            'invoice.pdf': [5, 6, 7],
+          },
+        );
+        expect((await service.validateBackup(zip)).needsVersionWarning, isTrue);
+        final previous = await AssistantSchema.identity(
+          await liveDatabase.open(),
+        );
+        final generation = LedgerCoordinator.generation;
+        final result = await service.restoreBackup(zip, RestoreMode.overwrite);
+        expect(result.success, isTrue, reason: result.errorMessage);
+        final restored = await liveDatabase.open();
+        expect(await restored.getVersion(), AppConstants.databaseVersion);
+        expect(await AssistantSchema.identity(restored), isNot(previous));
+        expect(LedgerCoordinator.generation, generation + 1);
+        expect(
+          await restored.rawQuery(
+            "SELECT name FROM sqlite_master WHERE name IN ('private_data','untrusted')",
+          ),
+          isEmpty,
+        );
+        expect(
+          (await restored.query('orders')).single,
+          isNot(contains('private_ocr')),
+        );
+        expect(await _count(restored, 'invoice_order_relations'), 1);
+        expect(
+          await File(p.join(imagesDirectory.path, 'unreferenced.png')).exists(),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'rejects higher-version databases without changing live history or identity',
+      () async {
+        final future = AppConstants.databaseVersion + 1;
+        final file = p.join(rootDirectory.path, 'future.db');
+        final db = await openDatabase(file);
+        await _createProductionSchema(db, databaseVersion: future);
+        await db.close();
+        final zip = p.join(rootDirectory.path, 'future.zip');
+        await _writeStandaloneBackup(
+          zip,
+          databaseBytes: await File(file).readAsBytes(),
+          metadata: BackupMetadata(
+            appVersion: '99.0',
+            databaseVersion: future,
+            backupTime: DateTime.utc(2026).toIso8601String(),
+          ),
+        );
+        final validation = await service.validateBackup(zip);
+        expect(validation.isDatabaseVersionHigher, isTrue);
+        expect(validation.canRestore, isFalse);
+        final live = await liveDatabase.open();
+        await _addPrivateReceipt(live);
+        final previous = await AssistantSchema.identity(live);
+        final generation = LedgerCoordinator.generation;
+        for (final mode in RestoreMode.values) {
+          expect((await service.restoreBackup(zip, mode)).success, isFalse);
+        }
+        expect(await AssistantSchema.identity(live), previous);
+        expect(await _count(live, 'assistant_journal'), 1);
+        expect(LedgerCoordinator.generation, generation);
+      },
+    );
+
+    test(
+      'incremental restore revokes links and receipts only after successful commit',
+      () async {
+        final db = await liveDatabase.open();
+        final reader = LedgerReader(database: db);
+        final link = (await reader.ask('全部订单'))!.links.single;
+        final generation = LedgerCoordinator.generation;
+        final previous = await AssistantSchema.identity(db);
+        await _addPrivateReceipt(db);
+        await db.execute(
+          '''CREATE TRIGGER block_reset BEFORE UPDATE OF ledger ON assistant_state
+        BEGIN SELECT RAISE(ABORT,'cannot reset'); END''',
+        );
+        final failed = await service.restoreBackup(
+          backupPath,
+          RestoreMode.incremental,
+        );
+        expect(failed.success, isFalse);
+        expect(await AssistantSchema.identity(db), previous);
+        expect(await _count(db, 'assistant_journal'), 1);
+        expect(LedgerCoordinator.generation, generation);
+        expect(await link.route(), '/orders/1');
+        await db.execute('DROP TRIGGER block_reset');
+        final result = await service.restoreBackup(
+          backupPath,
+          RestoreMode.incremental,
+        );
+        expect(result.success, isTrue, reason: result.errorMessage);
+        expect(await AssistantSchema.identity(db), isNot(previous));
+        expect(await _count(db, 'assistant_journal'), 0);
+        expect(await _count(db, 'assistant_versions'), 0);
+        expect(LedgerCoordinator.generation, generation + 1);
+        expect(await link.route(), isNull);
+        expect(reader.links, isEmpty);
+        expect((await reader.ask('打开第一笔'))!.links, isEmpty);
+        expect(
+          await (await reader.ask('全部订单'))!.links.single.route(),
+          '/orders/1',
+        );
       },
     );
 
@@ -418,10 +652,12 @@ void main() {
           },
         );
 
+        final generation = LedgerCoordinator.generation;
         final result = await failingReplacementService.restoreBackup(
           backupPath,
           RestoreMode.overwrite,
         );
+        expect(LedgerCoordinator.generation, generation);
 
         expect(result.success, isFalse);
         expect(result.errorMessage, contains('无法安全原子替换数据库'));
@@ -462,10 +698,12 @@ void main() {
           },
         );
 
+        final generation = LedgerCoordinator.generation;
         final result = await postRenameFailureService.restoreBackup(
           backupPath,
           RestoreMode.overwrite,
         );
+        expect(LedgerCoordinator.generation, generation + 1);
 
         expect(result.success, isTrue, reason: result.errorMessage);
         expect(
@@ -521,10 +759,12 @@ void main() {
           appVersionProvider: () async => '0.5.2',
         );
 
+        final generation = LedgerCoordinator.generation;
         final result = await verificationFailureService.restoreBackup(
           backupPath,
           RestoreMode.overwrite,
         );
+        expect(LedgerCoordinator.generation, generation + 1);
 
         expect(result.success, isFalse);
         expect(result.errorMessage, contains('覆盖还原已提交'));
@@ -1064,4 +1304,17 @@ Future<void> _writeStandaloneBackup(
     );
   }
   await File(destinationPath).writeAsBytes(ZipEncoder().encode(archive));
+}
+
+Future<void> _addPrivateReceipt(Database db) async {
+  await db.insert('assistant_journal', {
+    'op': 'private',
+    'batch': 'b',
+    'branch': 'x',
+    'turn': 1,
+    'kind': 'test',
+    'payload': 'SECRET_PREVIOUS_VALUE',
+    'stamp': 'before',
+    'at_ms': 1,
+  });
 }

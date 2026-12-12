@@ -12,6 +12,7 @@ import '../../data/datasources/database/invoice_table.dart';
 import '../../data/datasources/database/order_table.dart';
 import '../../data/models/invoice.dart';
 import '../../data/models/order.dart';
+import '../../data/services/ledger_coordinator.dart';
 import 'pairing.dart' show normalizeParty;
 import 'read_agent.dart';
 
@@ -47,16 +48,26 @@ class LedgerReader {
 
   int _generation = 0;
   _Page? _last;
-  late _Turn _turn = _Turn(_clock());
+  int _ledgerGeneration = LedgerCoordinator.generation;
+  _Turn? _active;
+  _Turn get _turn {
+    if (_ledgerGeneration != LedgerCoordinator.generation) clear();
+    return _active ??= _Turn(_clock());
+  }
+
   List<LedgerLink> get links => List.unmodifiable(_turn.links.values);
   List<ReadTool> get tools => _tools(_turn);
 
-  void beginTurn() => _turn = _Turn(_clock());
+  void beginTurn() {
+    if (_ledgerGeneration != LedgerCoordinator.generation) clear();
+    _active = _Turn(_clock());
+  }
 
   void clear() {
     _generation++;
     _last = null;
-    beginTurn();
+    _ledgerGeneration = LedgerCoordinator.generation;
+    _active = null;
   }
 
   LedgerLink _link(_Entry row) {
@@ -64,7 +75,10 @@ class LedgerReader {
     return LedgerLink(row.label, () async {
       try {
         if (generation != _generation ||
-            !await (await _store).current(row) ||
+            !await LedgerCoordinator.run(
+              () async => (await _store).current(row),
+              generation: _ledgerGeneration,
+            ) ||
             generation != _generation) {
           return null;
         }
@@ -176,6 +190,17 @@ class LedgerReader {
   /// Only accept complete, deterministic read commands. A failed local lookup
   /// must not be reinterpreted as consent to a model request.
   Future<LedgerAnswer?> ask(String text) async {
+    try {
+      return await LedgerCoordinator.run(
+        () => _ask(text),
+        generation: LedgerCoordinator.generation,
+      );
+    } on LedgerChanged {
+      return _stale;
+    }
+  }
+
+  Future<LedgerAnswer?> _ask(String text) async {
     beginTurn();
     final input = text
         .trim()

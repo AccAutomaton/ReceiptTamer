@@ -15,7 +15,8 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 import '../datasources/database/database_helper.dart';
-import '../datasources/database/invoice_order_relation_table.dart';
+import '../datasources/database/assistant_schema.dart';
+import 'ledger_coordinator.dart';
 import '../models/backup_metadata.dart';
 
 /// Helper class for passing archive data to isolate
@@ -80,10 +81,14 @@ class _PreparedBackup {
   final bool needsVersionWarning;
   final bool canRestore;
 
-  Future<void> dispose() async {
-    if (await stagingDirectory.exists()) {
-      await stagingDirectory.delete(recursive: true);
-    }
+  Future<void> dispose() => _deleteStaging(stagingDirectory);
+}
+
+Future<void> _deleteStaging(Directory directory) async {
+  try {
+    if (await directory.exists()) await directory.delete(recursive: true);
+  } on FileSystemException {
+    logService.w(LogConfig.moduleBackup, '清理备份临时目录失败');
   }
 }
 
@@ -101,6 +106,17 @@ class _DatabaseInspection {
   final int invoiceCount;
   final List<String> orderMediaPaths;
   final List<String> invoiceMediaPaths;
+  Set<String> get images => {
+    for (final name in orderMediaPaths)
+      if (name.isNotEmpty) name,
+    for (final name in invoiceMediaPaths)
+      if (name.isNotEmpty && !_isPdf(name)) name,
+  };
+  Set<String> get pdfs => {
+    for (final name in invoiceMediaPaths)
+      if (name.isNotEmpty && _isPdf(name)) name,
+  };
+  bool _isPdf(String name) => path.extension(name).toLowerCase() == '.pdf';
 }
 
 class _MergeSummary {
@@ -303,28 +319,131 @@ class BackupService {
     await _dbHelper.close();
   }
 
-  /// Collect files from a directory, returning file data and count
-  Future<(List<_FileData>, int)> _collectFiles(
+  // Import and export use the same projection. A raw SQLite file may retain
+  // deleted pages, local history, untrusted triggers or unrelated tables.
+  static const _businessColumns = <String, List<String>>{
+    AppConstants.ordersTable: [
+      AppConstants.colId,
+      AppConstants.colImagePath,
+      AppConstants.colShopName,
+      AppConstants.colAmount,
+      AppConstants.colOrderDate,
+      AppConstants.colMealTime,
+      AppConstants.colOrderNumber,
+      AppConstants.colCreatedAt,
+      AppConstants.colUpdatedAt,
+    ],
+    AppConstants.invoicesTable: [
+      AppConstants.colId,
+      AppConstants.colImagePath,
+      AppConstants.colInvoiceNumber,
+      AppConstants.colInvoiceDate,
+      AppConstants.colTotalAmount,
+      AppConstants.colSellerName,
+      AppConstants.colCreatedAt,
+      AppConstants.colUpdatedAt,
+    ],
+    AppConstants.invoiceOrderRelationsTable: [
+      AppConstants.colInvoiceId,
+      AppConstants.colOrderId,
+    ],
+  };
+
+  static const _validRelations =
+      '''
+      SELECT r.${AppConstants.colInvoiceId}, r.${AppConstants.colOrderId}
+      FROM ${AppConstants.invoiceOrderRelationsTable} r
+      INNER JOIN ${AppConstants.invoicesTable} i
+        ON i.${AppConstants.colId} = r.${AppConstants.colInvoiceId}
+      INNER JOIN ${AppConstants.ordersTable} o
+        ON o.${AppConstants.colId} = r.${AppConstants.colOrderId}
+      ORDER BY
+        r.${AppConstants.colOrderId} ASC,
+        COALESCE(i.${AppConstants.colUpdatedAt}, '') DESC,
+        COALESCE(i.${AppConstants.colCreatedAt}, '') DESC,
+        r.${AppConstants.colInvoiceId} DESC
+    ''';
+
+  Future<void> _writeBusinessCopy(
+    Database source,
+    File output, {
+    required bool legacy,
+    required bool live,
+  }) async {
+    Future<Map<String, List<Map<String, Object?>>>> read(
+      DatabaseExecutor db,
+    ) async {
+      final rows = <String, List<Map<String, Object?>>>{};
+      for (final table in _businessColumns.entries) {
+        if (legacy && table.key == AppConstants.invoiceOrderRelationsTable) {
+          // v1 allowed orphan rows and several invoices for a single order.
+          // Keep the newest valid invoice, as in the live v1 -> v2 migration.
+          final seen = <int>{};
+          rows[table.key] = [
+            for (final row in await db.rawQuery(_validRelations))
+              if (seen.add(row[AppConstants.colOrderId] as int)) row,
+          ];
+        } else {
+          rows[table.key] = await db.query(table.key, columns: table.value);
+        }
+      }
+      return rows;
+    }
+
+    // Imported databases are immutable isolated files opened read-only.
+    final data = live ? await source.transaction(read) : await read(source);
+    Database? clean;
+    try {
+      clean = await openDatabase(
+        output.path,
+        singleInstance: false,
+        version: AppConstants.databaseVersion,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: (db, _) => DatabaseHelper.createBusinessSchema(db),
+      );
+      await clean.transaction((txn) async {
+        final batch = txn.batch();
+        for (final table in data.entries) {
+          for (final row in table.value) {
+            final media = row[AppConstants.colImagePath];
+            final record = Map<String, Object?>.of(row);
+            if (media is String && media.isNotEmpty) {
+              final name = _portableBasename(media);
+              if (name.isEmpty) {
+                throw const _BackupValidationException('附件路径无效');
+              }
+              record[AppConstants.colImagePath] = name;
+            }
+            batch.insert(table.key, record);
+          }
+        }
+        await batch.commit(noResult: true);
+      });
+    } finally {
+      await clean?.close();
+    }
+  }
+
+  Future<List<_FileData>> _collectFiles(
     Directory dir,
-    String prefix, {
+    String prefix,
+    Set<String> names, {
     void Function(double progress)? onProgress,
   }) async {
     final files = <_FileData>[];
-    if (!await dir.exists()) return (files, 0);
-
-    final entities = await dir.list().toList();
-    final fileEntities = entities.whereType<File>().toList();
-    final totalFiles = fileEntities.length;
-
-    for (var i = 0; i < totalFiles; i++) {
-      final entity = fileEntities[i];
-      final bytes = await entity.readAsBytes();
-      final relativePath = '$prefix/${path.basename(entity.path)}';
+    for (final name in names) {
+      final relativePath = '$prefix/$name';
+      _validatedArchiveFileName(relativePath, '$prefix/');
+      final file = File(path.join(dir.path, name));
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw _BackupValidationException('备份未通过完整性校验，引用的附件缺失或无效：$relativePath');
+      }
+      final bytes = await file.readAsBytes();
       files.add(_FileData(relativePath: relativePath, bytes: bytes));
-      onProgress?.call((i + 1) / totalFiles);
+      onProgress?.call(files.length / names.length);
     }
-
-    return (files, totalFiles);
+    return files;
   }
 
   /// Create a backup of all data
@@ -333,8 +452,26 @@ class BackupService {
   Future<BackupResult> createBackup(
     String outputPath, {
     void Function(double progress)? onProgress,
-  }) async {
-    var databaseWasClosed = false;
+  }) => _runOnCurrentLedger(() => _createBackup(outputPath, onProgress));
+
+  Future<BackupResult> _runOnCurrentLedger(
+    Future<BackupResult> Function() action,
+  ) async {
+    try {
+      return await LedgerCoordinator.run(
+        action,
+        generation: LedgerCoordinator.generation,
+      );
+    } on LedgerChanged catch (error) {
+      return BackupResult(success: false, errorMessage: error.toString());
+    }
+  }
+
+  Future<BackupResult> _createBackup(
+    String outputPath,
+    void Function(double)? onProgress,
+  ) async {
+    Directory? staging;
     try {
       logService.i(LogConfig.moduleBackup, '========== 开始备份 ==========');
       logService.diag(LogConfig.moduleBackup, 'Output path', outputPath);
@@ -372,45 +509,38 @@ class BackupService {
         return BackupResult(success: false, errorMessage: '数据库文件不存在');
       }
 
-      // Get data counts from database
-      final db = await _openCurrentDatabase();
-      final orderResult = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM ${AppConstants.ordersTable}',
+      final temp = await _getTemporaryDirectory();
+      await temp.create(recursive: true);
+      staging = await temp.createTemp('receipt_tamer_backup_');
+      final snapshot = File(path.join(staging.path, AppConstants.databaseName));
+      await _writeBusinessCopy(
+        await _openCurrentDatabase(),
+        snapshot,
+        legacy: false,
+        live: true,
       );
-      final orderCount = orderResult.isNotEmpty
-          ? (orderResult.first['count'] as int?) ?? 0
-          : 0;
-      final invoiceResult = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM ${AppConstants.invoicesTable}',
-      );
-      final invoiceCount = invoiceResult.isNotEmpty
-          ? (invoiceResult.first['count'] as int?) ?? 0
-          : 0;
-
-      // Close database before copying
-      await _closeCurrentDatabase();
-      databaseWasClosed = true;
-
-      final dbBytes = await dbFile.readAsBytes();
-
+      final inspection = await _inspectDatabase(snapshot);
+      final orderCount = inspection.orderCount;
+      final invoiceCount = inspection.invoiceCount;
+      final dbBytes = await snapshot.readAsBytes();
       onProgress?.call(0.1);
-
-      final (images, imageCount) = await _collectFiles(
+      final images = await _collectFiles(
         imagesDir,
         'images',
-        onProgress: (fileProgress) =>
-            onProgress?.call(0.1 + fileProgress * 0.4),
+        inspection.images,
+        onProgress: (fraction) => onProgress?.call(0.1 + fraction * 0.4),
       );
-
-      final (pdfs, pdfCount) = await _collectFiles(
+      final pdfs = await _collectFiles(
         pdfsDir,
         'pdfs',
-        onProgress: (fileProgress) =>
-            onProgress?.call(0.5 + fileProgress * 0.4),
+        inspection.pdfs,
+        onProgress: (fraction) => onProgress?.call(0.5 + fraction * 0.4),
       );
+      final imageCount = images.length, pdfCount = pdfs.length;
 
       // Create metadata
       final metadata = BackupMetadata(
+        version: '2.0',
         appVersion: _currentAppVersion,
         databaseVersion: AppConstants.databaseVersion,
         backupTime: DateTime.now().toIso8601String(),
@@ -445,31 +575,28 @@ class BackupService {
 
       final outputFile = File(outputPath);
       await outputFile.parent.create(recursive: true);
-      await outputFile.writeAsBytes(zipBytes, flush: true);
-
-      _PreparedBackup? verifiedBackup;
+      // Publish on the same volume only after validation. A failed write or
+      // invalid ZIP must not destroy an existing backup with the same name.
+      final pending = await outputFile.parent.createTemp('.receipt_tamer_');
       try {
-        verifiedBackup = await _prepareBackup(outputPath);
-        if (!verifiedBackup.canRestore) {
-          throw const _BackupValidationException('生成的备份无法由当前版本还原');
+        final zip = await File(
+          path.join(pending.path, 'pending.zip'),
+        ).writeAsBytes(zipBytes, flush: true);
+        _PreparedBackup? verified;
+        try {
+          verified = await _prepareBackup(zip.path);
+          if (!verified.canRestore) {
+            throw const _BackupValidationException('生成的备份无法由当前版本还原');
+          }
+        } catch (error) {
+          throw _BackupValidationException('生成的备份未通过完整性校验: $error');
+        } finally {
+          await verified?.dispose();
         }
-      } catch (e, stackTrace) {
-        logService.e(
-          LogConfig.moduleBackup,
-          '生成的备份未通过完整性校验，删除输出文件',
-          e,
-          stackTrace,
-        );
-        if (await outputFile.exists()) {
-          await outputFile.delete();
-        }
-        throw _BackupValidationException('生成的备份未通过完整性校验: $e');
+        await zip.rename(outputPath);
       } finally {
-        await verifiedBackup?.dispose();
+        await _deleteStaging(pending);
       }
-
-      await _openCurrentDatabase();
-      databaseWasClosed = false;
 
       _runNonCriticalRestoreStep('更新备份完成进度', () => onProgress?.call(1.0));
 
@@ -489,13 +616,7 @@ class BackupService {
       logService.e(LogConfig.moduleBackup, '备份失败', e, stackTrace);
       return BackupResult(success: false, errorMessage: '备份失败: $e');
     } finally {
-      if (databaseWasClosed) {
-        try {
-          await _openCurrentDatabase();
-        } catch (e, stackTrace) {
-          logService.e(LogConfig.moduleBackup, '备份后重新打开数据库失败', e, stackTrace);
-        }
-      }
+      if (staging != null) await _deleteStaging(staging);
     }
   }
 
@@ -506,7 +627,13 @@ class BackupService {
     required Directory pdfsDirectory,
   }) {
     final normalizedOutput = _normalizedAbsolutePath(outputPath);
-    if (normalizedOutput == _normalizedAbsolutePath(databasePath)) {
+    final database = _normalizedAbsolutePath(databasePath);
+    if ([
+      '',
+      '-wal',
+      '-shm',
+      '-journal',
+    ].any((suffix) => normalizedOutput == '$database$suffix')) {
       return '备份输出路径不能覆盖当前数据库';
     }
     if (_isSameOrWithinDirectory(normalizedOutput, imagesDirectory.path)) {
@@ -645,7 +772,7 @@ class BackupService {
       throw _BackupValidationException('manifest.json 格式无效: $e');
     }
 
-    if (metadata.version != '1.0') {
+    if (metadata.version != '1.0' && metadata.version != '2.0') {
       throw _BackupValidationException('不支持的备份格式版本: ${metadata.version}');
     }
     if (metadata.databaseVersion < 1 ||
@@ -679,14 +806,13 @@ class BackupService {
       await tempRoot.create(recursive: true);
       stagingDirectory = await tempRoot.createTemp('receipt_tamer_restore_');
       final stagedDatabase = File(
-        path.join(stagingDirectory.path, AppConstants.databaseName),
+        path.join(stagingDirectory.path, 'source.db'),
       );
       await stagedDatabase.writeAsBytes(databaseBytes, flush: true);
 
       final inspection = await _inspectDatabase(
         stagedDatabase,
-        checkForeignKeys:
-            metadata.databaseVersion >= AppConstants.databaseVersion,
+        checkForeignKeys: metadata.databaseVersion >= 2,
       );
       _validateArchiveMediaReferences(inspection, images: images, pdfs: pdfs);
       if (inspection.databaseVersion != metadata.databaseVersion) {
@@ -710,9 +836,32 @@ class BackupService {
 
       final canRestore =
           metadata.databaseVersion <= AppConstants.databaseVersion;
+      final clean = File(
+        path.join(stagingDirectory.path, AppConstants.databaseName),
+      );
       if (canRestore) {
-        await _prepareDatabaseForRestore(stagedDatabase);
-        final preparedInspection = await _inspectDatabase(stagedDatabase);
+        final source = await openDatabase(
+          stagedDatabase.path,
+          readOnly: true,
+          singleInstance: false,
+        );
+        try {
+          await _writeBusinessCopy(
+            source,
+            clean,
+            legacy: metadata.databaseVersion == 1,
+            live: false,
+          );
+        } finally {
+          await source.close();
+        }
+        final preparedInspection = await _inspectDatabase(clean);
+        // Older ZIPs included every file in the directories, even unrelated
+        // attachments. Only restore names referenced by the imported records.
+        final imageNames = preparedInspection.images,
+            pdfNames = preparedInspection.pdfs;
+        images.removeWhere((name, _) => !imageNames.contains(name));
+        pdfs.removeWhere((name, _) => !pdfNames.contains(name));
         if (preparedInspection.databaseVersion !=
                 AppConstants.databaseVersion ||
             preparedInspection.orderCount != metadata.orderCount ||
@@ -722,7 +871,9 @@ class BackupService {
       }
 
       final needsVersionWarning =
-          metadata.appVersion != _currentAppVersion && canRestore;
+          canRestore &&
+          (metadata.appVersion != _currentAppVersion ||
+              metadata.databaseVersion != AppConstants.databaseVersion);
 
       logService.i(
         LogConfig.moduleBackup,
@@ -734,16 +885,14 @@ class BackupService {
       return _PreparedBackup(
         metadata: metadata,
         stagingDirectory: stagingDirectory,
-        databaseFile: stagedDatabase,
+        databaseFile: clean,
         images: images,
         pdfs: pdfs,
         needsVersionWarning: needsVersionWarning,
         canRestore: canRestore,
       );
     } catch (_) {
-      if (stagingDirectory != null && await stagingDirectory.exists()) {
-        await stagingDirectory.delete(recursive: true);
-      }
+      if (stagingDirectory != null) await _deleteStaging(stagingDirectory);
       rethrow;
     }
   }
@@ -753,6 +902,8 @@ class BackupService {
     if (fileName.isEmpty ||
         fileName == '.' ||
         fileName == '..' ||
+        fileName.contains(':') ||
+        fileName.contains('\x00') ||
         fileName.contains('/') ||
         fileName.contains('\\')) {
       throw _BackupValidationException('备份中包含不安全的文件路径: $archivePath');
@@ -839,34 +990,6 @@ class BackupService {
         throw _BackupValidationException('备份数据库完整性检查失败: $integrity');
       }
 
-      const requiredColumns = <String, Set<String>>{
-        AppConstants.ordersTable: {
-          AppConstants.colId,
-          AppConstants.colImagePath,
-          AppConstants.colShopName,
-          AppConstants.colAmount,
-          AppConstants.colOrderDate,
-          AppConstants.colMealTime,
-          AppConstants.colOrderNumber,
-          AppConstants.colCreatedAt,
-          AppConstants.colUpdatedAt,
-        },
-        AppConstants.invoicesTable: {
-          AppConstants.colId,
-          AppConstants.colImagePath,
-          AppConstants.colInvoiceNumber,
-          AppConstants.colInvoiceDate,
-          AppConstants.colTotalAmount,
-          AppConstants.colSellerName,
-          AppConstants.colCreatedAt,
-          AppConstants.colUpdatedAt,
-        },
-        AppConstants.invoiceOrderRelationsTable: {
-          AppConstants.colInvoiceId,
-          AppConstants.colOrderId,
-        },
-      };
-
       final tableRows = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -875,7 +998,7 @@ class BackupService {
           .whereType<String>()
           .toSet();
 
-      for (final entry in requiredColumns.entries) {
+      for (final entry in _businessColumns.entries) {
         if (!tableNames.contains(entry.key)) {
           throw _BackupValidationException('备份数据库缺少必需表: ${entry.key}');
         }
@@ -886,7 +1009,7 @@ class BackupService {
             .map((row) => row['name'])
             .whereType<String>()
             .toSet();
-        final missingColumns = entry.value.difference(columnNames);
+        final missingColumns = entry.value.toSet().difference(columnNames);
         if (missingColumns.isNotEmpty) {
           throw _BackupValidationException(
             '备份数据库表 ${entry.key} 缺少字段: '
@@ -943,32 +1066,6 @@ class BackupService {
     }
   }
 
-  Future<void> _prepareDatabaseForRestore(File databaseFile) async {
-    Database? database;
-    try {
-      database = await openDatabase(
-        databaseFile.path,
-        version: AppConstants.databaseVersion,
-        singleInstance: false,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) {
-            final relationTable = InvoiceOrderRelationTable(database: db);
-            await relationTable.deleteOrphanedRelations();
-            await relationTable.enforceSingleInvoicePerOrder();
-          }
-        },
-        onOpen: (db) async {
-          final relationTable = InvoiceOrderRelationTable(database: db);
-          await relationTable.deleteOrphanedRelations();
-          await relationTable.enforceSingleInvoicePerOrder();
-        },
-      );
-    } finally {
-      await database?.close();
-    }
-  }
-
   /// Restore data from a backup file
   /// [zipPath] - Path to the backup zip file
   /// [mode] - Restore mode (overwrite or incremental)
@@ -977,7 +1074,13 @@ class BackupService {
     String zipPath,
     RestoreMode mode, {
     void Function(double progress)? onProgress,
-  }) async {
+  }) => _runOnCurrentLedger(() => _restoreBackup(zipPath, mode, onProgress));
+
+  Future<BackupResult> _restoreBackup(
+    String zipPath,
+    RestoreMode mode,
+    void Function(double)? onProgress,
+  ) async {
     _PreparedBackup? prepared;
     try {
       logService.i(LogConfig.moduleBackup, '========== 开始还原 ==========');
@@ -1091,6 +1194,7 @@ class BackupService {
         dbFile,
       );
       databaseCommitState = _DatabaseReplacementCommitState.committed;
+      LedgerCoordinator.didRestore();
       postCommitWarning = replacement.postCommitWarning;
       if (postCommitWarning != null) {
         logService.w(
@@ -1140,6 +1244,10 @@ class BackupService {
     } catch (e, stackTrace) {
       if (e is _DatabaseReplacementException) {
         databaseCommitState = e.commitState;
+        if (databaseCommitState !=
+            _DatabaseReplacementCommitState.notCommitted) {
+          LedgerCoordinator.didRestore();
+        }
       }
 
       if (databaseCommitState == _DatabaseReplacementCommitState.committed) {
@@ -1370,6 +1478,7 @@ class BackupService {
             );
           }
         }
+        await AssistantSchema.reset(transaction);
       });
     } finally {
       await database?.close();
@@ -1457,6 +1566,7 @@ class BackupService {
         pdfPaths: pdfPaths,
       );
       mergeCommitted = true;
+      LedgerCoordinator.didRestore();
       final warningMessage = summary.relationConflicts > 0
           ? '数据已还原，但 ${summary.relationConflicts} 条订单关系与现有数据冲突，已保留现状'
           : null;
@@ -1662,19 +1772,7 @@ class BackupService {
       AppConstants.invoicesTable,
       orderBy: AppConstants.colId,
     );
-    final sourceRelations = await sourceDb.rawQuery('''
-      SELECT r.${AppConstants.colInvoiceId}, r.${AppConstants.colOrderId}
-      FROM ${AppConstants.invoiceOrderRelationsTable} r
-      INNER JOIN ${AppConstants.invoicesTable} i
-        ON i.${AppConstants.colId} = r.${AppConstants.colInvoiceId}
-      INNER JOIN ${AppConstants.ordersTable} o
-        ON o.${AppConstants.colId} = r.${AppConstants.colOrderId}
-      ORDER BY
-        r.${AppConstants.colOrderId} ASC,
-        COALESCE(i.${AppConstants.colUpdatedAt}, '') DESC,
-        COALESCE(i.${AppConstants.colCreatedAt}, '') DESC,
-        r.${AppConstants.colInvoiceId} DESC
-    ''');
+    final sourceRelations = await sourceDb.rawQuery(_validRelations);
 
     return destDb.transaction((transaction) async {
       final existingOrders = await transaction.query(
@@ -1785,14 +1883,10 @@ class BackupService {
 
         final existingInvoiceId = existingInvoiceByOrder[newOrderId];
         if (existingInvoiceId == null) {
-          await transaction.insert(
-            AppConstants.invoiceOrderRelationsTable,
-            {
-              AppConstants.colInvoiceId: newInvoiceId,
-              AppConstants.colOrderId: newOrderId,
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore,
-          );
+          await transaction.insert(AppConstants.invoiceOrderRelationsTable, {
+            AppConstants.colInvoiceId: newInvoiceId,
+            AppConstants.colOrderId: newOrderId,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
           existingInvoiceByOrder[newOrderId] = newInvoiceId;
           relationsInserted++;
         } else if (existingInvoiceId != newInvoiceId) {
@@ -1800,6 +1894,7 @@ class BackupService {
         }
       }
 
+      await AssistantSchema.reset(transaction);
       return _MergeSummary(
         ordersInserted: ordersInserted,
         invoicesInserted: invoicesInserted,

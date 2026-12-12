@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/log_service.dart';
 import '../../../core/services/log_config.dart';
+import 'assistant_schema.dart';
 import 'invoice_order_relation_table.dart';
 
 /// Database helper class for managing SQLite database
@@ -51,7 +52,12 @@ class DatabaseHelper {
     final path = join(dbPath, AppConstants.databaseName);
     logService.i(LogConfig.moduleDb, '数据库路径: $path');
 
-    return await openDatabase(
+    return openLedger(path);
+  }
+
+  /// Open a live ledger. Backup files must be validated and rebuilt first.
+  Future<Database> openLedger(String path) {
+    return openDatabase(
       path,
       version: AppConstants.databaseVersion,
       onConfigure: _onConfigure,
@@ -70,13 +76,18 @@ class DatabaseHelper {
     final relationTable = InvoiceOrderRelationTable(database: db);
     await relationTable.deleteOrphanedRelations();
     await relationTable.enforceSingleInvoicePerOrder();
+    await AssistantSchema.install(db);
   }
 
   /// Create tables when database is first created
   Future<void> _onCreate(Database db, int version) async {
     logService.i(LogConfig.moduleDb, '创建数据库表，版本: $version');
-    final stopwatch = Stopwatch()..start();
+    await createBusinessSchema(db);
+    await AssistantSchema.install(db);
+  }
 
+  /// Shared by new ledgers and portable copies. No local history or triggers.
+  static Future<void> createBusinessSchema(DatabaseExecutor db) async {
     // Create orders table
     await db.execute('''
       CREATE TABLE ${AppConstants.ordersTable} (
@@ -141,12 +152,6 @@ class DatabaseHelper {
       CREATE UNIQUE INDEX ${InvoiceOrderRelationTable.orderIdUniqueIndexName}
       ON ${AppConstants.invoiceOrderRelationsTable}(${AppConstants.colOrderId})
     ''');
-
-    stopwatch.stop();
-    logService.i(
-      LogConfig.moduleDb,
-      '数据库表创建成功，耗时: ${stopwatch.elapsedMilliseconds}ms',
-    );
   }
 
   /// Upgrade database when version changes
@@ -158,6 +163,7 @@ class DatabaseHelper {
       final removedCount = await relationTable.enforceSingleInvoicePerOrder();
       logService.i(LogConfig.moduleDb, '数据库版本 2 迁移完成，清理重复关联 $removedCount 条');
     }
+    if (oldVersion < 3) await AssistantSchema.install(db);
   }
 
   /// Close database connection
@@ -168,15 +174,6 @@ class DatabaseHelper {
     _database = null;
     _openingDatabase = null;
     logService.i(LogConfig.moduleDb, '数据库连接已关闭');
-  }
-
-  /// Clear all data (for testing purposes)
-  Future<void> clearAllData() async {
-    logService.i(LogConfig.moduleDb, '清空数据库数据');
-    final db = await database;
-    await db.delete(AppConstants.invoicesTable);
-    await db.delete(AppConstants.ordersTable);
-    logService.i(LogConfig.moduleDb, '数据已清空');
   }
 
   /// Get database file size
@@ -194,69 +191,5 @@ class DatabaseHelper {
   Future<String> getDatabasePath() async {
     final dbPath = await getDatabasesPath();
     return join(dbPath, AppConstants.databaseName);
-  }
-
-  /// Export database to a file
-  /// Returns the exported file path, or null if export failed
-  Future<String?> exportDatabase(String outputPath) async {
-    try {
-      logService.i(LogConfig.moduleDb, '导出数据库到: $outputPath');
-      final dbPath = await getDatabasePath();
-      final dbFile = File(dbPath);
-
-      if (!await dbFile.exists()) {
-        logService.w(LogConfig.moduleDb, '数据库文件不存在，无法导出');
-        return null;
-      }
-
-      // Close database before copying
-      await close();
-
-      // Copy database file
-      await dbFile.copy(outputPath);
-
-      logService.i(LogConfig.moduleDb, '数据库导出成功');
-      return outputPath;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleDb, '导出数据库失败', e, stackTrace);
-      return null;
-    }
-  }
-
-  /// Replace database with a new database file
-  /// This will close the current database, replace the file, and reopen
-  Future<bool> replaceDatabase(File newDbFile) async {
-    try {
-      logService.i(LogConfig.moduleDb, '替换数据库: ${newDbFile.path}');
-
-      if (!await newDbFile.exists()) {
-        logService.w(LogConfig.moduleDb, '新数据库文件不存在');
-        return false;
-      }
-
-      final dbPath = await getDatabasePath();
-
-      // Close current database
-      await close();
-
-      // Delete old database file if exists
-      final oldDbFile = File(dbPath);
-      if (await oldDbFile.exists()) {
-        await oldDbFile.delete();
-        logService.i(LogConfig.moduleDb, '旧数据库文件已删除');
-      }
-
-      // Copy new database to the database path
-      await newDbFile.copy(dbPath);
-
-      // Reopen database (this will trigger onUpgrade if needed)
-      await database;
-
-      logService.i(LogConfig.moduleDb, '数据库替换成功');
-      return true;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleDb, '替换数据库失败', e, stackTrace);
-      return false;
-    }
   }
 }

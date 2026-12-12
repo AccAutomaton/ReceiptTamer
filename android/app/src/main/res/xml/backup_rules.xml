@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Legacy preferences may still contain credentials before migration. -->
 <full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="root" path="app_flutter/assistant_history" />
     <exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />
 </full-backup-content>

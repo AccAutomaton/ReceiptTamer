@@ -60,7 +60,10 @@ extension _ReadTools on LedgerReader {
           if (_turn != turn) return _staleReference;
           if (!validReadArguments(parameters, args)) return _invalidRequest;
           try {
-            final result = await run(args);
+            final result = await LedgerCoordinator.run(
+              () async => turn == _turn ? await run(args) : _staleReference,
+              generation: _ledgerGeneration,
+            );
             return turn == _turn ? result : _staleReference;
           } catch (_) {
             // Never relay database errors, filenames, or user-authored text.
