@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'application/assistant/task_hub.dart';
 import 'router/app_router.dart';
 import 'core/services/log_config.dart';
 import 'core/services/log_service.dart';
@@ -66,10 +67,28 @@ class _AppState extends ConsumerState<App> {
     await Future.delayed(const Duration(milliseconds: 100));
     if (!mounted) return;
     _preloadLocalModelIfNeeded();
+    unawaited(_initializeTasks());
 
     // 初始化分享处理器
     await Future.delayed(const Duration(milliseconds: 200));
     _initializeShareHandler();
+  }
+
+  Future<void> _initializeTasks() async {
+    try {
+      await TaskHub.instance.initialize(() {
+        if (!mounted) return;
+        final router = ref.read(routerProvider);
+        final current = router.routerDelegate.currentConfiguration.uri.path;
+        // Never discard an editing route or an external share.
+        if (const {'/', '/orders', '/invoices', '/export'}.contains(current) &&
+            !router.canPop()) {
+          router.go('/assistant');
+        }
+      });
+    } catch (_) {
+      logService.w(LogConfig.moduleApp, '助手通知暂不可用');
+    }
   }
 
   void _preloadLocalModelIfNeeded() {
