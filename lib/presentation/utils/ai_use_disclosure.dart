@@ -21,19 +21,19 @@ Future<AiAnalysisChoice?> showAiAnalysisChoiceDialog(BuildContext context) {
           _AiChoiceTile(
             icon: Icons.edit_note,
             title: '纯手工',
-            description: '立即开始 · 数据不离开设备 · 无模型调用费用',
+            description: '直接填写，不调用模型',
             onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.manual),
           ),
           _AiChoiceTile(
             icon: Icons.phone_android,
             title: '本地模型',
-            description: '首次下载和加载较慢 · 全程本机处理 · 无云端调用费用',
+            description: '全程在本机处理',
             onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.local),
           ),
           _AiChoiceTile(
             icon: Icons.cloud_outlined,
             title: '云端模型',
-            description: '通常更快 · 经确认后发送至 DeepSeek · 可能产生服务商费用',
+            description: '经确认后上传，可能产生服务商费用',
             onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.cloud),
           ),
         ],
@@ -80,7 +80,7 @@ Future<bool> confirmCloudUploadIfNeeded(
   final allowed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => GlassAlertDialog(
-      title: const Text('首次云端上传确认'),
+      title: const Text('确认云端上传'),
       scrollable: true,
       content: Text(
         '本次会把${_contentDescription(content)}发送到：\n\n'

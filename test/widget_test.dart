@@ -255,21 +255,9 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final more = find.byKey(const ValueKey('home-recent-orders-more'));
-    // The first-use checklist can push recent orders beyond the sliver cache.
-    await tester.scrollUntilVisible(
-      more.hitTestable(),
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const ValueKey('home-scroll-view')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
     expect(more.hitTestable(), findsOneWidget);
 
     await tester.tap(more);

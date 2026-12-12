@@ -10,7 +10,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('analysis chooser explains speed privacy and cost in place', (
+  testWidgets('未配置识别时保留手工、本地和云端的操作选择', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -32,8 +32,8 @@ void main() {
     expect(find.text('纯手工'), findsOneWidget);
     expect(find.text('本地模型'), findsOneWidget);
     expect(find.text('云端模型'), findsOneWidget);
-    expect(find.textContaining('数据不离开设备'), findsOneWidget);
-    expect(find.textContaining('首次下载和加载较慢'), findsOneWidget);
+    expect(find.textContaining('不调用模型'), findsOneWidget);
+    expect(find.textContaining('全程在本机处理'), findsOneWidget);
     expect(find.textContaining('可能产生服务商费用'), findsOneWidget);
   });
 
@@ -61,7 +61,7 @@ void main() {
     await tester.tap(find.text('开始上传'));
     await tester.pumpAndSettle();
 
-    expect(find.text('首次云端上传确认'), findsOneWidget);
+    expect(find.text('确认云端上传'), findsOneWidget);
     expect(find.textContaining('api.deepseek.com'), findsOneWidget);
     expect(find.textContaining('订单图片'), findsOneWidget);
 
@@ -77,7 +77,7 @@ void main() {
 
     await tester.tap(find.text('开始上传'));
     await tester.pumpAndSettle();
-    expect(find.text('首次云端上传确认'), findsNothing);
+    expect(find.text('确认云端上传'), findsNothing);
     expect(await service.hasRecognitionConsent('a', image: true), isTrue);
     expect(await service.hasRecognitionConsent('a', image: false), isFalse);
     expect(await service.hasRecognitionConsent('b', image: true), isFalse);

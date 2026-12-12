@@ -328,35 +328,26 @@ void main() {
     }
   });
 
-  testWidgets('empty home presents the lightweight first-use checklist', (
-    tester,
-  ) async {
+  testWidgets('空账本首屏直接展示业务入口和最近订单空态', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final router = _router();
     addTearDown(router.dispose);
-
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          homeOverviewProvider.overrideWithValue(
-            const AsyncData(HomeOverview.empty()),
-          ),
-        ],
-        child: MaterialApp.router(
-          theme: AppTheme.lightTheme,
-          routerConfig: router,
-        ),
-      ),
+      _testApp(router: router, overview: const HomeOverview.empty()),
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('home-first-use-checklist')),
-      findsOneWidget,
-    );
-    expect(find.text('第一次使用，从这三步开始'), findsOneWidget);
-    expect(find.text('导入一笔订单'), findsOneWidget);
-    expect(find.text('选择识别方式'), findsOneWidget);
-    expect(find.text('关联发票并导出'), findsOneWidget);
+    for (final label in ['待关联订单', '用餐证明导出', '发票导出', '最近订单', '暂无订单']) {
+      expect(find.text(label).hitTestable(), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.byKey(const ValueKey('home-add-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('添加订单'), findsOneWidget);
+    expect(find.text('添加发票'), findsOneWidget);
   });
 
   testWidgets('首页在 360dp 随系统大字号重排，统计与操作名称保持单行', (tester) async {
@@ -410,10 +401,16 @@ void main() {
   });
 }
 
-Widget _testApp({required GoRouter router, double textScale = 1}) {
+Widget _testApp({
+  required GoRouter router,
+  HomeOverview? overview,
+  double textScale = 1,
+}) {
   return ProviderScope(
     overrides: [
-      homeOverviewProvider.overrideWithValue(AsyncData(_fixtureOverview)),
+      homeOverviewProvider.overrideWithValue(
+        AsyncData(overview ?? _fixtureOverview),
+      ),
     ],
     child: MaterialApp.router(
       theme: AppTheme.lightTheme,
