@@ -11,7 +11,9 @@ import 'progress_bridge.dart';
 import 'task_store.dart';
 
 class _Work {
-  _Work(this.task);
+  _Work(this.task, this.autoSave, this.onSaved);
+  final bool autoSave;
+  final ValueChanged<AutoReceipt>? onSaved;
   AssistantTask task;
   int seq = 0;
   bool stopped = false;
@@ -31,6 +33,7 @@ class TaskHub extends ChangeNotifier {
        _reader = reader ?? IntakeReader(),
        _journal = journal ?? AssistantJournal() {
     LedgerCoordinator.restored.addListener(_restore);
+    LedgerCoordinator.changed.addListener(_checkLinks);
   }
   static final instance = TaskHub();
   final TaskStore _store;
@@ -40,17 +43,62 @@ class TaskHub extends ChangeNotifier {
   final _queue = <_Work>[];
   final _chats = <String, VoidCallback>{};
   final _tasks = <String, AssistantTask>{};
+  List<LinkBatch> _links = const [];
+  List<LinkBatch> get links => _links;
   bool _busy = false;
   int _epoch = 0, _refresh = 0;
   String? _open;
   String? get openedId => _open;
   bool _enabled = false, _monitor = false;
   bool get enabled => _enabled;
+  bool _autoSave = false;
+  bool get autoSave => _autoSave;
+  int _settingGeneration = 0;
+
+  Future<void> refreshSettings() async {
+    final epoch = _epoch, ticket = ++_settingGeneration;
+    var allowed = false;
+    try {
+      allowed = await _journal.autoSaveEnabled();
+    } catch (_) {
+      /* Leave automatic entry disabled while unavailable. */
+    }
+    if (epoch == _epoch &&
+        ticket == _settingGeneration &&
+        allowed != _autoSave) {
+      _autoSave = allowed;
+      notifyListeners();
+    }
+  }
+
   bool get monitor => _monitor;
   List<AssistantTask> get pending => List.unmodifiable(
     _tasks.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
   );
   bool isRunning(String id) => _queue.any((w) => w.task.id == id);
+  // A manual transfer or deletion may have resolved an outstanding question.
+  void _checkLinks() {
+    if (_links.isNotEmpty) unawaited(refreshLinks());
+  }
+
+  int _linkRefresh = 0;
+  Future<void> refreshLinks() async {
+    final epoch = _epoch, ticket = ++_linkRefresh;
+    try {
+      final links = await _journal.pendingLinks();
+      if (epoch != _epoch || ticket != _linkRefresh) return;
+      for (final old in _links) {
+        if (!links.any((item) => item.id == old.id)) {
+          unawaited(_bridge.dismiss(old.id, 1));
+        }
+      }
+      _links = List.unmodifiable(links);
+      notifyListeners();
+    } catch (_) {
+      /* Re-read when the ledger is available. */
+    }
+  }
+
   void consumeOpen() => _open = null;
   void stop(String id) {
     final work = _queue.where((w) => w.task.id == id).firstOrNull;
@@ -64,6 +112,9 @@ class TaskHub extends ChangeNotifier {
   @override
   void dispose() {
     LedgerCoordinator.restored.removeListener(_restore);
+    LedgerCoordinator.changed.removeListener(_checkLinks);
+    _linkRefresh++;
+    _settingGeneration++;
     super.dispose();
   }
 
@@ -71,10 +122,14 @@ class TaskHub extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool('assistant.notify') ?? false;
     _monitor = _enabled && (prefs.getBool('assistant.monitor') ?? false);
+    await refreshSettings();
     await refresh();
     await _bridge.listen((id, generation, action) {
       final task = _tasks[id];
       if (task?.generation != generation &&
+          !(generation == 1 &&
+              action == 'open' &&
+              links.any((e) => e.id == id)) &&
           !(_chats.containsKey(id) && generation == 1)) {
         return;
       }
@@ -112,6 +167,8 @@ class TaskHub extends ChangeNotifier {
       stop();
     }
     _tasks.clear();
+    _autoSave = false;
+    _links = const [];
     _chats.clear();
     _open = null;
     unawaited(_clear());
@@ -133,6 +190,7 @@ class TaskHub extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    await refreshLinks();
     final token = ++_refresh;
     try {
       final ledger = (await _journal.snapshot()).ledger;
@@ -226,6 +284,7 @@ class TaskHub extends ChangeNotifier {
     required String request,
     AssistantTask? resume,
     required ValueChanged<AssistantTask> onReady,
+    ValueChanged<AutoReceipt>? onSaved,
   }) async {
     final epoch = _epoch;
     if (resume != null) {
@@ -239,6 +298,15 @@ class TaskHub extends ChangeNotifier {
     if (epoch != _epoch || resume != null && resume.ledger != ledger) {
       throw const JournalConflict('账本已还原。');
     }
+    var autoSave = false;
+    if (resume == null && _autoSave && permitsAutoSave(request)) {
+      try {
+        autoSave = await _journal.autoSaveEnabled();
+      } catch (_) {
+        /* Fallback to preview. */
+      }
+    }
+    if (epoch != _epoch) throw const JournalConflict('账本已还原。');
     final task = resume == null
         ? await _store.prepare(
             ledger: ledger,
@@ -252,7 +320,7 @@ class TaskHub extends ChangeNotifier {
       await _drop(task);
       throw const JournalConflict('账本已还原。');
     }
-    final work = _Work(task);
+    final work = _Work(task, autoSave, onSaved);
     _queue.add(work);
     _remember(task);
     onReady(task);
@@ -334,6 +402,26 @@ class TaskHub extends ChangeNotifier {
               }
             }
           }
+          if (!w.stopped && w.autoSave) {
+            AutoReceipt? receipt;
+            try {
+              receipt = await _journal.saveLocal(
+                ledger: source.ledger,
+                branch: source.branch,
+                turn: source.turn,
+                batch: source.id,
+                request: source.request,
+                drafts: rows,
+                cancelled: () => w.stopped || _epoch != epoch,
+              );
+            } on JournalConflict {
+              // Revoked consent or a new conflict always returns to review.
+            }
+            if (receipt != null) {
+              await _complete(w, receipt, epoch);
+              continue;
+            }
+          }
           await progress(w.stopped ? 'stopped' : 'waiting', rows.length);
         } catch (_) {
           try {
@@ -349,6 +437,54 @@ class TaskHub extends ChangeNotifier {
       }
     } finally {
       _busy = false;
+    }
+  }
+
+  // No post-commit failure may re-enable submission of this batch.
+  Future<void> _complete(_Work work, AutoReceipt receipt, int epoch) async {
+    final task = work.task;
+    if (_epoch != epoch) return;
+    final remaining = task.files.map((f) => f.path).toSet()
+      ..removeAll(receipt.consumed);
+    _tasks.remove(task.id);
+    work.task = task.completed();
+    _refresh++;
+    try {
+      work.onSaved?.call(receipt);
+    } catch (_) {
+      /* The receipt remains available in history. */
+    }
+    try {
+      final next = await _store.retain(task, remaining);
+      if (_epoch != epoch) return;
+      if (next != null) _remember(next);
+      await refreshLinks();
+      if (!enabled || epoch != _epoch) return;
+      if (receipt.review) {
+        await _bridge.publish(
+          id: task.id,
+          generation: task.generation,
+          sequence: ++work.seq,
+          phase: 'waiting',
+          done: task.files.length,
+          total: task.files.length,
+        );
+      } else {
+        await _bridge.dismiss(task.id, task.generation);
+      }
+      if (next != null && enabled && epoch == _epoch) {
+        await _bridge.publish(
+          id: next.id,
+          generation: next.generation,
+          sequence: 1,
+          phase: 'waiting',
+          done: next.files.length,
+          total: next.files.length,
+        );
+      }
+    } catch (_) {
+      // The authoritative receipt will reconcile any leftover files on refresh.
+      await _bridge.dismiss(task.id, task.generation);
     }
   }
 

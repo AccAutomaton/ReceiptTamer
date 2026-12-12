@@ -85,6 +85,10 @@ class AssistantTask {
 
   String sha256At(int index) => _hashes[index];
 
+  /// In-memory outcome shared by every route observing the same worker.
+  /// The manifest remains recoverable until its receipt has been reconciled.
+  AssistantTask completed() => _next('completed', files.length, const []);
+
   // A handoff references a specific generation and its ordered contents.
   // Never derive a deletion path from another task's serialized data.
   String get _fingerprint => sha256

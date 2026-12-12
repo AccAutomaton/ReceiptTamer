@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
@@ -30,6 +31,10 @@ class _Task extends Fake implements AssistantTask {
 
 class _Hub extends ChangeNotifier implements TaskHub {
   @override
+  bool get autoSave => false;
+  @override
+  Future<void> refreshSettings() async {}
+  @override
   bool enabled = false;
   @override
   bool monitor = false;
@@ -37,6 +42,13 @@ class _Hub extends ChangeNotifier implements TaskHub {
   String? openedId;
   @override
   final pending = <AssistantTask>[];
+  @override
+  final links = <LinkBatch>[];
+  @override
+  Future<void> refreshLinks() async {}
+  @override
+  Future<void> refresh() async {}
+
   final removed = <String>[];
   final stoppedIds = <String>[];
   final starts = <VoidCallback>[];

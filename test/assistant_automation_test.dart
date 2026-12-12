@@ -1,0 +1,298 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:receipt_tamer/application/assistant/intake.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/intake_reader.dart';
+import 'package:receipt_tamer/application/assistant/task_hub.dart';
+import 'package:receipt_tamer/application/assistant/task_store.dart';
+import 'package:receipt_tamer/application/assistant/intake_duplicates.dart';
+import 'package:receipt_tamer/application/assistant/intake_parser.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/learning.dart';
+import 'package:receipt_tamer/application/assistant/pair_review.dart';
+import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
+import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _LocalDocuments extends IntakeReader {
+  final ready = Completer<void>(), release = Completer<void>();
+  @override
+  Future<IntakeDraft> read(AssistantAttachment file) async {
+    if (!ready.isCompleted) ready.complete();
+    await release.future;
+    return const IntakeParser().parse(
+      path: file.path,
+      hash: await intakeDigest(file.path),
+      text: await File(file.path).readAsString(),
+    );
+  }
+
+  @override
+  Future<List<IntakeDraft>> check(
+    List<IntakeDraft> drafts, {
+    bool Function()? stopped,
+  }) => IntakeDuplicates().check(
+    drafts,
+    orders: [],
+    invoices: [],
+    stopped: stopped,
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late Database db;
+  late AssistantJournal journal;
+  late AssistantLearning learning;
+  int batch = 0;
+  setUp(() async {
+    sqfliteFfiInit();
+    root = await Directory.systemTemp.createTemp('rt_automation_');
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await db.execute('PRAGMA foreign_keys=ON');
+    await DatabaseHelper.createBusinessSchema(db);
+    await AssistantSchema.install(db);
+    journal = AssistantJournal(database: db, directory: root);
+    learning = AssistantLearning(database: db);
+  });
+  tearDown(() async {
+    await db.close();
+    await root.delete(recursive: true);
+  });
+
+  Future<IntakeDraft> local(String text, String id) async {
+    final file = await File(p.join(root.path, '$id.png')).writeAsString(text);
+    return const IntakeParser()
+        .parse(path: file.path, hash: await intakeDigest(file.path), text: text)
+        .copyWith(checked: true);
+  }
+
+  Future<List<IntakeDraft>> group(int age, {bool competitor = false}) async {
+    final day = DateTime.now()
+        .subtract(Duration(days: age + 1))
+        .toIso8601String()
+        .split('T')
+        .first;
+    return [
+      await local('商家名称 小吃店\n下单时间 $day 12:30\n实付金额 26.80\n实付配送费 2.00', 'a$age'),
+      await local('商家名称 小吃店\n下单时间 $day 13:00\n实付金额 33.20\n实付配送费 3.00', 'b$age'),
+      await local('销售方名称 餐饮公司\n开票日期 $day\n价税合计 55.00', 'i$age'),
+      if (competitor)
+        await local('商家名称 小吃店\n下单时间 $day 13:10\n实付金额 55\n可开票金额 55', 'c$age'),
+    ];
+  }
+
+  Future<AutoReceipt?> save(
+    List<IntakeDraft> rows, {
+    String request = '',
+  }) async => journal.saveLocal(
+    ledger: (await journal.snapshot()).ledger,
+    branch: 'chat',
+    turn: ++batch,
+    batch: 'receipt$batch',
+    request: request,
+    drafts: rows,
+    cancelled: () => false,
+  );
+  Future<void> select(LinkBatch review) async {
+    final snapshot = await journal.snapshot();
+    final choice = (await journal.savedPreview(review)).single;
+    await journal.commit(
+      JournalPlan(
+        snapshot: snapshot,
+        branch: 'chat',
+        turn: ++batch,
+        drafts: const [],
+        selected: {choice.invoice.key: choice.choices.single},
+        reviewBatch: review.id,
+      ),
+    );
+  }
+
+  test('自动保存被关闭、请求含糊或只读时不写，发票原文无法提升权限', () async {
+    final docs = await group(0);
+    expect(await journal.autoSaveEnabled(), isFalse);
+    await expectLater(save(docs), throwsA(isA<JournalConflict>()));
+    await learning.setAutoSave(true);
+    for (final request in ['只查重', '先存票', '帮忙看一下', '保存，先别入库', '先看看', '不保存']) {
+      expect(await save(docs, request: request), isNull);
+    }
+    expect(await save([docs.first.copyWith(source: '模型')]), isNull);
+    expect(await save([docs.first.copyWith(name: '')]), isNull);
+    expect(await save([docs.first.copyWith(billableCents: 123)]), isNull);
+    expect(await journal.history(), isEmpty);
+    expect(await db.query('orders'), isEmpty);
+  });
+
+  test('五份附件只写两单一票，重复和缺失留待核对，合开关联可独立确认与撤销', () async {
+    await learning.setAutoSave(true);
+    final rows = await group(0);
+    final copy = await File(
+      rows.first.path,
+    ).copy(p.join(root.path, 'copy.png'));
+    final missing = await local('商家名称 小吃店\n下单时间 2024-01-18 13:30', 'missing');
+    final checked = await IntakeDuplicates().check(
+      [...rows, rows.first.copyWith(path: copy.path), missing],
+      orders: [],
+      invoices: [],
+    );
+    final receipt = await save(checked);
+    expect(receipt!.consumed, equals(rows.map((d) => d.path).toSet()));
+    expect(receipt.review, isTrue);
+    expect(await db.query('orders'), hasLength(2));
+    expect(await db.query('invoices'), hasLength(1));
+    expect(await db.query('invoice_order_relations'), isEmpty);
+    final review = (await journal.pendingLinks()).single;
+    final preview = (await journal.savedPreview(review)).single;
+    expect(preview.choices.single.gap, 500);
+    expect(preview.choices.single.evidence, isTrue);
+    await select(review);
+    expect(await journal.pendingLinks(), isEmpty);
+    expect(await db.query('invoice_order_relations'), hasLength(2));
+    expect((await learning.load()).sellers.single.samples, 1);
+    final changes = (await journal.history())
+        .where((e) => e.kind == 'link')
+        .toList();
+    await journal.change(changes, redo: false);
+    expect(await db.query('invoice_order_relations'), isEmpty);
+    expect(await db.query('orders'), hasLength(2));
+    await expectLater(
+      journal.change(changes, redo: true),
+      throwsA(isA<JournalConflict>()),
+    );
+    final undone = (await journal.history()).where((e) => !e.active).toList();
+    await journal.change(undone, redo: true);
+    expect(await db.query('invoice_order_relations'), hasLength(2));
+    expect((await learning.load()).sellers.single.samples, 0);
+  });
+
+  test('按店授权只用于验证过的整组，自动写入不增加样本，出现单开竞争回到人工', () async {
+    for (var i = 12; i > 2; i--) {
+      final rows = await group(i);
+      final preview = (await PairReview(database: db).preview(rows)).single;
+      expect(preview.ambiguous, isFalse);
+      await journal.commit(
+        JournalPlan(
+          snapshot: await journal.snapshot(),
+          branch: 'chat',
+          turn: ++batch,
+          drafts: rows,
+          selected: {-3: preview.choices.single},
+          reviewed: true,
+        ),
+      );
+    }
+    final seller = (await learning.load()).sellers.single;
+    expect(seller.samples, 10);
+    expect(seller.eligible, isTrue, reason: seller.reason);
+    expect(seller.enabled, isFalse);
+    await learning.enable(seller, true);
+    expect(await journal.autoSaveEnabled(), isFalse);
+    await learning.setAutoSave(true);
+    final first = await save(await group(2));
+    expect(first!.links, 2);
+    expect(first.review, isFalse);
+    expect((await learning.load()).sellers.single.samples, 10);
+    final second = await save(await group(1, competitor: true));
+    expect(second!.links, 0);
+    final check = (await journal.pendingLinks()).single;
+    final options = (await journal.savedPreview(check)).single.choices;
+    expect(options.map((c) => c.orders.length), containsAll([1, 2]));
+    await journal.dismissLinks(check);
+    expect(await journal.pendingLinks(), isEmpty);
+    expect(await db.query('invoices'), hasLength(12));
+    final link = (await journal.history()).firstWhere(
+      (e) => e.batch == first.batch && e.kind == 'link',
+    );
+    await journal.change([link], redo: false);
+    expect((await learning.load()).sellers.single.enabled, isFalse);
+  });
+  test('离开页面再查看同一批次只保存一次，重启后只剩待核对的原件和发票', () async {
+    await learning.setAutoSave(true);
+    final reader = _LocalDocuments();
+    final store = TaskStore(directory: root);
+    final hub = TaskHub(reader: reader, journal: journal, store: store);
+    addTearDown(hub.dispose);
+    await hub.refreshSettings();
+    final docs = await group(0);
+    final copy = await File(
+      docs.first.path,
+    ).copy(p.join(root.path, 'same.png'));
+    final files = [
+      for (final d in docs) AssistantAttachment(d.path),
+      AssistantAttachment(copy.path),
+    ];
+    final receipts = <AutoReceipt>[];
+    final job = hub.submit(
+      files: files,
+      branch: 'chat',
+      turn: 1,
+      request: '',
+      onReady: (_) {},
+      onSaved: receipts.add,
+    );
+    await reader.ready.future;
+    final same = hub.submit(
+      files: const [],
+      branch: 'chat',
+      turn: 1,
+      request: '',
+      resume: hub.pending.single,
+      onReady: (_) {},
+      onSaved: receipts.add,
+    );
+    reader.release.complete();
+    expect((await job).phase, 'completed');
+    expect((await same).phase, 'completed');
+    expect(receipts.single.consumed, hasLength(3));
+    final restored = TaskHub(journal: journal, store: store, reader: reader);
+    addTearDown(restored.dispose);
+    await restored.refreshSettings();
+    await restored.refresh();
+    expect(restored.pending.single.files, hasLength(1));
+    expect(restored.links.single.invoiceIds, hasLength(1));
+    expect(
+      (await restored.submit(
+        files: const [],
+        branch: 'chat',
+        turn: 2,
+        request: '',
+        resume: restored.pending.single,
+        onReady: (_) {},
+        onSaved: receipts.add,
+      )).phase,
+      'waiting',
+    );
+    expect(receipts, hasLength(1));
+    expect(await journal.history(), hasLength(3));
+  });
+
+  test('读取期间关闭自动保存时只保留草稿', () async {
+    await learning.setAutoSave(true);
+    final reader = _LocalDocuments();
+    final hub = TaskHub(
+      reader: reader,
+      journal: journal,
+      store: TaskStore(directory: root),
+    );
+    addTearDown(hub.dispose);
+    await hub.refreshSettings();
+    final docs = await group(0);
+    final job = hub.submit(
+      files: [AssistantAttachment(docs.first.path)],
+      branch: 'chat',
+      turn: 1,
+      request: '',
+      onReady: (_) {},
+    );
+    await reader.ready.future;
+    await learning.setAutoSave(false);
+    reader.release.complete();
+    expect((await job).phase, 'waiting');
+    expect(await journal.history(), isEmpty);
+    expect(hub.pending, hasLength(1));
+  });
+}

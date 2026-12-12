@@ -13,11 +13,15 @@ abstract final class LedgerCoordinator {
   static int _generation = 0;
   static int _revision = 0;
   static final restored = ValueNotifier<int>(0);
+  static final changed = ValueNotifier<int>(0);
 
   static int get generation => _generation;
   static int get revision => _revision;
 
-  static void didChange() => _revision++;
+  static void didChange() {
+    _revision++;
+    runZoned(() => changed.value = _revision, zoneValues: {_scope: null});
+  }
 
   static void didRestore() {
     _generation++;

@@ -16,6 +16,10 @@ import '../../data/services/ledger_coordinator.dart';
 import 'intake.dart';
 import 'intake_duplicates.dart';
 import 'pairing.dart';
+import 'pair_review.dart';
+import 'learning.dart';
+
+part 'journal_automation.dart';
 
 part 'journal_files.dart';
 part 'journal_replay.dart';
@@ -96,8 +100,12 @@ class JournalPlan {
     required List<IntakeDraft> drafts,
     required Map<int, PairChoice> selected,
     this.onlyInvoices = false,
+    this.reviewBatch,
+    this.reviewed = false,
+    Set<int> preselected = const {},
     String? batch,
-  }) : batch = batch ?? const Uuid().v4(),
+  }) : preselected = Set.unmodifiable(preselected),
+       batch = batch ?? const Uuid().v4(),
        drafts = List.unmodifiable(drafts),
        selected = Map.unmodifiable(selected),
        expires = DateTime.now().add(const Duration(minutes: 15));
@@ -106,7 +114,9 @@ class JournalPlan {
   final int turn;
   final List<IntakeDraft> drafts;
   final Map<int, PairChoice> selected;
-  final bool onlyInvoices;
+  final bool onlyInvoices, reviewed;
+  final Set<int> preselected;
+  final String? reviewBatch;
   final DateTime expires;
   Map<int, IntakeDraft> get accepted => {
     for (final (index, draft) in drafts.indexed)
@@ -148,154 +158,241 @@ class AssistantJournal {
       );
 
   Future<String> commit(JournalPlan plan, {bool Function()? cancelled}) =>
-      LedgerCoordinator.run(() async {
-        final db = await _db, root = await _root;
-        final accepted = plan.accepted;
-        if (accepted.isEmpty ||
-            plan.branch.isEmpty ||
-            plan.onlyInvoices && plan.selected.isNotEmpty) {
-          throw _stale;
+      _commit(plan, cancelled: cancelled);
+  Future<String> _commit(
+    JournalPlan plan, {
+    _AutoCommit? auto,
+    bool Function()? cancelled,
+  }) => LedgerCoordinator.run(() async {
+    final db = await _db, root = await _root;
+    final accepted = plan.accepted;
+    final saved = plan.reviewBatch != null;
+    if ((!saved && accepted.isEmpty) ||
+        saved &&
+            (plan.selected.isEmpty || plan.drafts.isNotEmpty || auto != null) ||
+        plan.branch.isEmpty ||
+        plan.onlyInvoices && plan.selected.isNotEmpty) {
+      throw _stale;
+    }
+    if (await AssistantSchema.identity(db) != plan.snapshot.ledger) {
+      throw _stale;
+    }
+    final existing = await db.query(
+      _table,
+      columns: ['active'],
+      where: 'batch=?',
+      whereArgs: [plan.batch],
+    );
+    if (existing.isNotEmpty) {
+      if (existing.any((r) => r['active'] != 1)) throw _stale;
+      return plan.batch;
+    }
+    await plan.snapshot.check(db);
+    void valid() {
+      if (_now().isAfter(plan.expires) || cancelled?.call() == true) {
+        throw _stale;
+      }
+    }
+
+    valid();
+    final checked = saved
+        ? <IntakeDraft>[]
+        : await IntakeDuplicates().check(
+            plan.drafts,
+            orders: (await db.query('orders')).map(Order.fromJson).toList(),
+            invoices: (await db.query(
+              'invoices',
+            )).map(Invoice.fromJson).toList(),
+          );
+    for (final key in accepted.keys) {
+      if (!checked[-key - 1].canSave) throw _duplicates;
+    }
+    final paths = <int, File>{};
+    final ids = <int, int>{};
+    final jobs = <int, String>{};
+    try {
+      for (final entry in accepted.entries) {
+        valid();
+        final draft = entry.value;
+        final op = jobs[entry.key] = const Uuid().v4();
+        final file = _target(root, op, draft.path);
+        paths[entry.key] = file;
+        await _copyChecked(root, op, File(draft.path), file, draft.hash);
+      }
+      await db.transaction((tx) async {
+        await plan.snapshot.check(tx);
+        valid();
+        if (auto != null && !await AssistantLearning.canSave(tx)) throw _stale;
+        // Compute the prediction before writing any labels or changing availability.
+        final previews = saved
+            ? await _savedReview(tx, plan)
+            : (auto != null || plan.reviewed || plan.preselected.isNotEmpty) &&
+                  !plan.onlyInvoices
+            ? await PairReview.inTransaction(tx, plan.drafts)
+            : <PairPreview>[];
+        final suggestions =
+            (auto != null && accepted.length == plan.drafts.length ||
+                plan.preselected.isNotEmpty)
+            ? await AssistantLearning.automatic(tx, previews)
+            : <int, PairChoice>{};
+        for (final key in plan.preselected) {
+          if (!_sameGroup(suggestions[key], plan.selected[key])) throw _stale;
         }
-        if (await AssistantSchema.identity(db) != plan.snapshot.ledger) {
-          throw _stale;
+        final selected = auto == null ? plan.selected : suggestions;
+        await tx.update('assistant_state', {'applying': 1});
+        Future<void> record(
+          String op,
+          String kind,
+          Map<String, Object?> payload,
+          List<String> refs,
+        ) async {
+          await tx.insert(_table, {
+            'op': op,
+            'batch': plan.batch,
+            'branch': plan.branch,
+            'turn': plan.turn,
+            'kind': kind,
+            'payload': jsonEncode(payload),
+            'stamp': jsonEncode(await _versions(tx, refs)),
+            'at_ms': _now().millisecondsSinceEpoch,
+          });
         }
-        final existing = await db.query(
-          _table,
-          columns: ['active'],
-          where: 'batch=?',
-          whereArgs: [plan.batch],
-        );
-        if (existing.isNotEmpty) {
-          if (existing.any((r) => r['active'] != 1)) throw _stale;
-          return plan.batch;
+
+        for (final entry in accepted.entries) {
+          final d = entry.value;
+          final file = paths[entry.key]!;
+          final date = DateFormatter.formatStorage(d.date!);
+          final row = d.isInvoice
+              ? Invoice.create(
+                  imagePath: file.path,
+                  sellerName: d.name.trim(),
+                  invoiceNumber: d.number.trim(),
+                  invoiceDate: date,
+                  totalAmount: d.amountCents! / 100,
+                ).toJson()
+              : Order.create(
+                  imagePath: file.path,
+                  shopName: d.name.trim(),
+                  orderNumber: d.number.trim(),
+                  orderDate: date,
+                  mealTime: d.mealType!.name,
+                  amount: d.amountCents! / 100,
+                ).toJson();
+          final id = ids[entry.key] = await tx.insert(
+            d.isInvoice ? 'invoices' : 'orders',
+            row,
+          );
+          if (!d.isInvoice) await _storeBasis(tx, id, d);
+          await record(
+            jobs[entry.key]!,
+            d.isInvoice ? 'invoice' : 'order',
+            {
+              'id': id,
+              'row': {...row, 'id': id},
+              'hash': d.hash,
+            },
+            ['${d.isInvoice ? "i" : "o"}$id'],
+          );
         }
-        await plan.snapshot.check(db);
-        void valid() {
-          if (_now().isAfter(plan.expires) || cancelled?.call() == true) {
+        int resolve(int key, bool invoice) {
+          if (key > 0) return key;
+          if (accepted[key]?.isInvoice != invoice) throw _stale;
+          return ids[key]!;
+        }
+
+        final used = <int>{};
+        for (final link in selected.entries) {
+          if (link.value.orders.isEmpty ||
+              !saved &&
+                  link.key > 0 &&
+                  link.value.orders.every((o) => o.key > 0)) {
             throw _stale;
           }
+          final invoice = resolve(link.key, true);
+          if (link.key > 0 && await _has(tx, 'invoice_id', invoice)) {
+            throw _occupied;
+          }
+          for (final item in link.value.orders) {
+            final order = resolve(item.key, false);
+            if (!used.add(order) || await _has(tx, 'order_id', order)) {
+              throw _occupied;
+            }
+            final op = const Uuid().v4();
+            await tx.insert(_links, {
+              'invoice_id': invoice,
+              'order_id': order,
+            }, conflictAlgorithm: ConflictAlgorithm.abort);
+            await record(
+              op,
+              'link',
+              {'invoice': invoice, 'order': order},
+              ['i$invoice', 'o$order'],
+            );
+          }
+          await tx.delete(
+            'assistant_pending_links',
+            where: 'invoice_id=?',
+            whereArgs: [invoice],
+          );
         }
-
+        final bills = {
+          for (final e in accepted.entries)
+            if (e.value.isInvoice) e.key: ids[e.key]!,
+        };
+        final orders = {
+          for (final e in accepted.entries)
+            if (!e.value.isInvoice) e.key: ids[e.key]!,
+        };
+        if (auto != null) {
+          auto.links = used.length;
+          for (final preview in previews) {
+            final key = preview.invoice.key;
+            if (selected.containsKey(key)) continue;
+            final invoice = resolve(key, true);
+            await tx.delete(
+              'assistant_pending_links',
+              where: 'invoice_id=?',
+              whereArgs: [invoice],
+            );
+            await tx.insert('assistant_pending_links', {
+              'batch': plan.batch,
+              'invoice_id': invoice,
+            });
+            auto.review = true;
+          }
+        } else if (previews.isNotEmpty) {
+          await AssistantLearning.observe(
+            tx,
+            [
+              for (final p in previews)
+                if (!plan.preselected.contains(p.invoice.key)) p,
+            ],
+            {
+              for (final e in selected.entries)
+                if (!plan.preselected.contains(e.key)) e.key: e.value,
+            },
+            bills,
+            orders,
+          );
+        }
+        if (auto != null || plan.preselected.isNotEmpty) {
+          await AssistantLearning.watchAutomatic(tx, {
+            for (final e in selected.entries)
+              if (auto != null || plan.preselected.contains(e.key))
+                e.key: e.value,
+          }, bills);
+        }
         valid();
-        final checked = await IntakeDuplicates().check(
-          plan.drafts,
-          orders: (await db.query('orders')).map(Order.fromJson).toList(),
-          invoices: (await db.query('invoices')).map(Invoice.fromJson).toList(),
-        );
-        for (final key in accepted.keys) {
-          if (!checked[-key - 1].canSave) throw _duplicates;
-        }
-        final paths = <int, File>{};
-        final ids = <int, int>{};
-        final jobs = <int, String>{};
-        try {
-          for (final entry in accepted.entries) {
-            valid();
-            final draft = entry.value;
-            final op = jobs[entry.key] = const Uuid().v4();
-            final file = _target(root, op, draft.path);
-            paths[entry.key] = file;
-            await _copyChecked(root, op, File(draft.path), file, draft.hash);
-          }
-          await db.transaction((tx) async {
-            await plan.snapshot.check(tx);
-            valid();
-            await tx.update('assistant_state', {'applying': 1});
-            Future<void> record(
-              String op,
-              String kind,
-              Map<String, Object?> payload,
-              List<String> refs,
-            ) async {
-              await tx.insert(_table, {
-                'op': op,
-                'batch': plan.batch,
-                'branch': plan.branch,
-                'turn': plan.turn,
-                'kind': kind,
-                'payload': jsonEncode(payload),
-                'stamp': jsonEncode(await _versions(tx, refs)),
-                'at_ms': _now().millisecondsSinceEpoch,
-              });
-            }
-
-            for (final entry in accepted.entries) {
-              final d = entry.value;
-              final file = paths[entry.key]!;
-              final date = DateFormatter.formatStorage(d.date!);
-              final row = d.isInvoice
-                  ? Invoice.create(
-                      imagePath: file.path,
-                      sellerName: d.name.trim(),
-                      invoiceNumber: d.number.trim(),
-                      invoiceDate: date,
-                      totalAmount: d.amountCents! / 100,
-                    ).toJson()
-                  : Order.create(
-                      imagePath: file.path,
-                      shopName: d.name.trim(),
-                      orderNumber: d.number.trim(),
-                      orderDate: date,
-                      mealTime: d.mealType!.name,
-                      amount: d.amountCents! / 100,
-                    ).toJson();
-              final id = ids[entry.key] = await tx.insert(
-                d.isInvoice ? 'invoices' : 'orders',
-                row,
-              );
-              await record(
-                jobs[entry.key]!,
-                d.isInvoice ? 'invoice' : 'order',
-                {
-                  'id': id,
-                  'row': {...row, 'id': id},
-                  'hash': d.hash,
-                },
-                ['${d.isInvoice ? "i" : "o"}$id'],
-              );
-            }
-            int resolve(int key, bool invoice) {
-              if (key > 0) return key;
-              if (accepted[key]?.isInvoice != invoice) throw _stale;
-              return ids[key]!;
-            }
-
-            final used = <int>{};
-            for (final link in plan.selected.entries) {
-              final invoice = resolve(link.key, true);
-              if (link.key > 0 && await _has(tx, 'invoice_id', invoice)) {
-                throw _occupied;
-              }
-              for (final item in link.value.orders) {
-                if (link.key > 0 && item.key > 0) throw _stale;
-                final order = resolve(item.key, false);
-                if (!used.add(order) || await _has(tx, 'order_id', order)) {
-                  throw _occupied;
-                }
-                final op = const Uuid().v4();
-                await tx.insert(_links, {
-                  'invoice_id': invoice,
-                  'order_id': order,
-                }, conflictAlgorithm: ConflictAlgorithm.abort);
-                await record(
-                  op,
-                  'link',
-                  {'invoice': invoice, 'order': order},
-                  ['i$invoice', 'o$order'],
-                );
-              }
-            }
-            valid();
-            await tx.update('assistant_state', {'applying': 0});
-          });
-        } finally {
-          for (final job in jobs.values) {
-            await _finishFile(db, root, job);
-          }
-        }
-        LedgerCoordinator.didChange();
-        return plan.batch;
+        await tx.update('assistant_state', {'applying': 0});
       });
+    } finally {
+      for (final job in jobs.values) {
+        await _finishFile(db, root, job);
+      }
+    }
+    LedgerCoordinator.didChange();
+    return plan.batch;
+  });
 }
 
 Future<Map<String, int>> _versions(
