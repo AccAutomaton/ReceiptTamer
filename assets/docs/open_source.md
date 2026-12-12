@@ -339,6 +339,14 @@ Licensed under the MIT License.
 
 ---
 
+## AndroidX Core 1.17.0
+
+Copyright The Android Open Source Project.
+
+Licensed under the Apache License 2.0.
+
+---
+
 ## RapidOcrAndroidOnnx 1.3.0
 
 Copyright 2022 RapidAI.

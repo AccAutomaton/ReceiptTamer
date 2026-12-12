@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../../../application/assistant/assistant_attachment.dart';
+import '../../../application/assistant/task_hub.dart';
+import '../../../application/assistant/task_store.dart';
 import '../../../application/assistant/intake.dart';
 import '../../../application/assistant/pair_review.dart';
 import '../../../application/assistant/pairing.dart';
@@ -7,6 +10,7 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/ledger_coordinator.dart';
 import '../../../application/assistant/journal.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
+import '../../widgets/common/app_notice.dart';
 import 'assistant_refresh.dart';
 import 'assistant_attachments.dart';
 import 'intake_preview.dart';
@@ -20,12 +24,14 @@ class ReviewDesk extends StatefulWidget {
     required this.branch,
     required this.turn,
     required this.onCommitted,
+    this.resume,
   });
   final List<AssistantAttachment> files;
   final String request;
   final ValueChanged<String> onConsumed, onCommitted;
   final String branch;
   final int turn;
+  final AssistantTask? resume;
 
   @override
   State<ReviewDesk> createState() => _ReviewDeskState();
@@ -38,7 +44,105 @@ class _ReviewDeskState extends State<ReviewDesk> {
   void initState() {
     super.initState();
     LedgerCoordinator.restored.addListener(_invalidate);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_prepare(widget.resume));
+    });
   }
+
+  final hub = TaskHub.instance;
+  AssistantTask? _task;
+  bool _processing = true;
+  String? _interruption;
+  Future<void> _prepare(AssistantTask? previous) async {
+    if (_instance != LedgerCoordinator.generation) return;
+    setState(() {
+      _processing = true;
+      _interruption = null;
+    });
+    try {
+      final originals = widget.files;
+      final consume = widget.onConsumed;
+      final result = await hub.submit(
+        files: widget.files,
+        branch: widget.branch,
+        turn: widget.turn,
+        request: widget.request,
+        resume: previous,
+        onReady: (task) {
+          if (previous == null) {
+            for (final file in originals) {
+              consume(file.path);
+            }
+          }
+          if (mounted) setState(() => _task = task);
+        },
+      );
+      if (!mounted || _instance != LedgerCoordinator.generation) return;
+      setState(() {
+        _task = result;
+        files
+          ..clear()
+          ..addAll(result.files);
+        drafts = result.drafts;
+        if (result.phase != 'waiting') {
+          _interruption = result.phase == 'stopped'
+              ? '任务已停止。已完成的单据会保留。'
+              : '处理未完成，可稍后重试。';
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _interruption = '暂时无法准备原件，请检查文件和存储空间。');
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
+  }
+
+  Widget _progress() => ListenableBuilder(
+    listenable: hub,
+    builder: (context, _) {
+      final task =
+          hub.pending.where((t) => t.id == _task?.id).firstOrNull ?? _task;
+      final total = task?.files.length ?? widget.files.length;
+      final count = task?.done ?? 0;
+      return Scaffold(
+        appBar: AppBar(title: const Text('处理单据')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                _interruption ??
+                    (task == null
+                        ? '正在准备本机副本'
+                        : task.phase == 'checking'
+                        ? '正在检查重复项'
+                        : '已识别 $count / $total 份'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              if (_interruption == null)
+                LinearProgressIndicator(
+                  value: task == null || total == 0 ? null : count / total,
+                ),
+              const SizedBox(height: 16),
+              if (_interruption == null && task != null)
+                const Text('可以离开本页。返回助手可查看进度，核对后再保存。'),
+              if (_interruption != null)
+                FilledButton(
+                  onPressed: () => _prepare(task ?? widget.resume),
+                  child: const Text('继续核对'),
+                ),
+              if (task != null && _interruption == null)
+                TextButton(
+                  onPressed: () => hub.stop(task.id),
+                  child: const Text('停止处理'),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 
   void _invalidate() => setState(() {
     generation++;
@@ -75,13 +179,22 @@ class _ReviewDeskState extends State<ReviewDesk> {
 
   Future<void> _manual(AssistantAttachment file) async {
     if (!await openAssistantAttachment(context, file) || !mounted) return;
-    widget.onConsumed(file.path);
-    files.removeWhere((e) => e.path == file.path);
-    if (files.isEmpty) {
-      Navigator.pop(context);
-      return;
+    final left = files
+        .where((e) => e.path != file.path)
+        .map((e) => e.path)
+        .toSet();
+    await _finish(left);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _finish(Set<String> remaining) async {
+    final task = _task;
+    if (task == null) return;
+    try {
+      await hub.finish(task, remaining);
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '已保存，待办请在助手中重新核对。');
     }
-    _changed([]);
   }
 
   Future<void> _changed(List<IntakeDraft> items) async {
@@ -95,7 +208,20 @@ class _ReviewDeskState extends State<ReviewDesk> {
       warning = null;
       searching = !duplicatesOnly && items.any((d) => d.canSave);
     });
-    if (!searching) return;
+    if (items.isNotEmpty && _task != null) {
+      try {
+        await hub.edit(_task!, items);
+      } catch (_) {
+        if (mounted && generation == ticket) {
+          setState(() {
+            warning = '无法保留本次修改，请重新核对。';
+            searching = false;
+          });
+        }
+        return;
+      }
+    }
+    if (!mounted || generation != ticket || !searching) return;
     try {
       final before = await journal.snapshot();
       final result = onlyInvoices
@@ -122,6 +248,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     final ticket = generation;
     final plan = JournalPlan(
       snapshot: current,
+      batch: _task?.id,
       branch: widget.branch,
       turn: widget.turn,
       drafts: drafts,
@@ -169,10 +296,15 @@ class _ReviewDeskState extends State<ReviewDesk> {
         cancelled: () => !mounted || ticket != generation,
       );
       if (!mounted) return;
-      for (final d in plan.accepted.values) {
-        widget.onConsumed(d.path);
-      }
       widget.onCommitted(batch);
+      final consumed = plan.accepted.values.map((d) => d.path).toSet();
+      await _finish(
+        files
+            .map((f) => f.path)
+            .where((path) => !consumed.contains(path))
+            .toSet(),
+      );
+      if (!mounted) return;
       await refreshLedger(context);
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
@@ -305,6 +437,8 @@ class _ReviewDeskState extends State<ReviewDesk> {
           appBar: AppBar(title: const Text('核对已结束')),
           body: const Center(child: Text('账本已还原，请重新选择单据。')),
         )
+      : _processing || _interruption != null
+      ? _progress()
       : PopScope(
           canPop: !committing,
           child: AbsorbPointer(

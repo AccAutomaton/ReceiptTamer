@@ -17,6 +17,7 @@ class RewindScreen extends StatefulWidget {
     required this.journal,
     required this.onRestore,
     required this.hasDraft,
+    this.onNotifications,
     this.initialKeep,
     this.conversation = false,
     this.batch,
@@ -26,6 +27,7 @@ class RewindScreen extends StatefulWidget {
   final AssistantJournal journal;
   final void Function(String, List<AssistantAttachment>) onRestore;
   final bool hasDraft;
+  final VoidCallback? onNotifications;
   final int? initialKeep;
   final bool conversation;
   final String? batch;
@@ -191,6 +193,14 @@ class _RewindScreenState extends State<RewindScreen> {
         appBar: AppBar(
           leading: BackButton(onPressed: _back),
           title: Text(_preview ? (_redo ? '预览重做' : '预览回退') : '操作历史'),
+          actions: [
+            if (!_preview && widget.onNotifications != null)
+              IconButton(
+                tooltip: '进度通知设置',
+                icon: const Icon(Icons.notifications_outlined),
+                onPressed: widget.onNotifications,
+              ),
+          ],
         ),
         body: SafeArea(
           child: Center(

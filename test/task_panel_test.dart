@@ -1,0 +1,271 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/application/assistant/task_hub.dart';
+import 'package:receipt_tamer/application/assistant/task_store.dart';
+import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+
+class _Task extends Fake implements AssistantTask {
+  _Task(this.id, this.phase, {this.generation = 1});
+  @override
+  final String id;
+  @override
+  final String phase;
+  @override
+  final int generation;
+  @override
+  int get done => 0;
+  @override
+  DateTime get updatedAt => DateTime(2026, 12, 12, 12, 10);
+  @override
+  List<AssistantAttachment> get files => [
+    AssistantAttachment('/cache/$id.png'),
+  ];
+}
+
+class _Hub extends ChangeNotifier implements TaskHub {
+  @override
+  bool enabled = false;
+  @override
+  bool monitor = false;
+  @override
+  String? openedId;
+  @override
+  final pending = <AssistantTask>[];
+  final removed = <String>[];
+  final stoppedIds = <String>[];
+  final starts = <VoidCallback>[];
+  final ends = <(String, bool, bool)>[];
+  bool allowed = true;
+  int configured = 0;
+
+  void open(String id) {
+    openedId = id;
+    notifyListeners();
+  }
+
+  @override
+  void consumeOpen() => openedId = null;
+  @override
+  bool isRunning(String id) =>
+      pending.any((e) => e.id == id && e.phase == 'reading');
+  @override
+  void stop(String id) => stoppedIds.add(id);
+  @override
+  Future<void> remove(AssistantTask task) async {
+    pending.remove(task);
+    removed.add(task.id);
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> configure({required bool enabled, required bool monitor}) async {
+    configured++;
+    if (!allowed) return false;
+    this.enabled = enabled;
+    this.monitor = monitor;
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  Future<String> startChat(VoidCallback stop) async {
+    starts.add(stop);
+    return 'chat-${starts.length}';
+  }
+
+  @override
+  Future<void> endChat(
+    String id, {
+    required bool stopped,
+    required bool failed,
+  }) async {
+    ends.add((id, stopped, failed));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Chat extends DeepSeekAdapter {
+  final requests = <Completer<String>>[];
+  @override
+  Future<DeepSeekAccount> account() async =>
+      const DeepSeekAccount(connectionId: 'chat');
+  @override
+  Future<String> chat({
+    required String connectionId,
+    required List<Map<String, String>> messages,
+    required bool consented,
+    Future<void>? cancelSignal,
+  }) {
+    final reply = Completer<String>();
+    requests.add(reply);
+    return reply.future;
+  }
+}
+
+void main() {
+  late _Hub hub;
+  late _Chat adapter;
+  setUp(() {
+    hub = _Hub();
+    adapter = _Chat();
+  });
+  tearDown(() {
+    adapter.dispose();
+    hub.dispose();
+  });
+
+  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: AssistantScreen(
+          adapter: adapter,
+          tasks: hub,
+          pickFiles: () async => const [
+            AssistantAttachment('/cache/order.png'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, String text) async {
+    final finder = find.text(text).first;
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('通知仅定位对应批次，移除需确认且过期确认不能删除恢复后的批次', (tester) async {
+    hub.pending.addAll([_Task('first', 'waiting'), _Task('second', 'stopped')]);
+    await open(tester);
+    expect(find.text('first.png'), findsOneWidget);
+    hub.open('second');
+    await tester.pumpAndSettle();
+    expect(hub.openedId, isNull);
+    expect(find.text('second.png'), findsOneWidget);
+    expect(find.text('恢复处理'), findsOneWidget);
+    expect(adapter.requests, isEmpty);
+    await tap(tester, '移除');
+    await tap(tester, '取消');
+    expect(hub.removed, isEmpty);
+    await tap(tester, '移除');
+    hub.pending[1] = _Task('second', 'waiting', generation: 2);
+    await tap(tester, '确认移除');
+    expect(hub.removed, isEmpty);
+    await tap(tester, '移除');
+    await tap(tester, '确认移除');
+    expect(hub.removed, ['second']);
+    expect(find.text('first.png'), findsOneWidget);
+  });
+
+  testWidgets('紧凑屏运行进度可见，停止不删除或自动重试', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    hub.pending.add(_Task('long-task-name-for-reading', 'reading'));
+    await open(tester, scale: 2);
+    expect(find.textContaining('0/1'), findsOneWidget);
+    await tap(tester, '停止');
+    expect(hub.stoppedIds, ['long-task-name-for-reading']);
+    expect(hub.removed, isEmpty);
+    expect(adapter.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('附件通知默认关闭，系统拒绝后仍可核对，关总开关同步结束持续关注', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    await tap(tester, '进度通知');
+    expect(hub.configured, 0);
+    hub.allowed = false;
+    await tap(tester, '允许进度通知');
+    expect(hub.enabled, isFalse);
+    expect(find.textContaining('系统未允许通知'), findsOneWidget);
+    hub.allowed = true;
+    await tap(tester, '允许进度通知');
+    await tap(tester, '在等待核对时持续关注');
+    expect(hub.enabled, isTrue);
+    expect(hub.monitor, isTrue);
+    await tap(tester, '允许进度通知');
+    expect(hub.enabled, isFalse);
+    expect(hub.monitor, isFalse);
+    await tap(tester, '完成');
+    expect(find.text('order.png'), findsOneWidget);
+    expect(adapter.requests, isEmpty);
+  });
+
+  testWidgets('聊天等待中可关闭通知，不中断对话或丢弃输入文字', (tester) async {
+    hub.enabled = true;
+    await open(tester);
+    final input = find.byKey(const ValueKey('assistant_input'));
+    await tester.enterText(input, '帮我起草催票短信');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(hub.starts, isEmpty);
+    await tap(tester, '仅发送本条');
+    expect(hub.starts, hasLength(1));
+    await tester.tap(find.byTooltip('进度通知设置'));
+    await tester.pumpAndSettle();
+    await tap(tester, '允许进度通知');
+    await tap(tester, '完成');
+    expect(hub.enabled, isFalse);
+    expect(hub.ends, isEmpty);
+    await tester.tap(find.byTooltip('停止等待'));
+    await tester.pumpAndSettle();
+    adapter.requests.single.complete('延迟回复');
+    await tester.pumpAndSettle();
+    expect(hub.ends, [('chat-1', true, false)]);
+    expect(tester.widget<TextField>(input).controller!.text, '帮我起草催票短信');
+  });
+
+  test('通知仅对应已授权的聊天，已停止请求的迟到回调不能停止下一轮', () async {
+    final session = AssistantSession(adapter, tasks: hub);
+    addTearDown(session.dispose);
+    await session.refresh();
+    Future<bool> send(String id) =>
+        session.send(approvedConnection: id, text: '问题', includeContext: false);
+    expect(await send('stale'), isFalse);
+    expect(hub.starts, isEmpty);
+    final first = send('chat');
+    hub.starts.single();
+    await Future<void>.delayed(Duration.zero);
+    expect(hub.ends, [('chat-1', true, false)]);
+    final second = send('chat');
+    hub.starts.first();
+    expect(session.pending, '问题');
+    adapter.requests[1].complete('有效回复');
+    expect(await second, isTrue);
+    adapter.requests[0].complete('旧回复');
+    expect(await first, isFalse);
+    final third = send('chat');
+    adapter.requests[2].completeError(const DeepSeekException('连接中断'));
+    expect(await third, isFalse);
+    await Future<void>.delayed(Duration.zero);
+    expect(hub.ends, [
+      ('chat-1', true, false),
+      ('chat-2', false, false),
+      ('chat-3', false, true),
+    ]);
+    expect(session.turns.single.answer, '有效回复');
+  });
+}

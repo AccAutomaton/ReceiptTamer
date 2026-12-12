@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/task_hub.dart';
+import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
@@ -16,6 +18,7 @@ import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
 import 'review_desk.dart';
 import 'rewind_screen.dart';
+import 'task_panel.dart';
 
 /// The shell retains this branch. Drafts and chat do not enter preferences,
 /// the business database, the file archive or backups.
@@ -24,11 +27,13 @@ class AssistantScreen extends StatefulWidget {
     super.key,
     this.adapter,
     this.journal,
+    this.tasks,
     this.pickFiles = pickAssistantAttachments,
   });
 
   final DeepSeekAdapter? adapter;
   final AssistantJournal? journal;
+  final TaskHub? tasks;
   final Future<List<AssistantAttachment>> Function() pickFiles;
 
   @override
@@ -36,26 +41,58 @@ class AssistantScreen extends StatefulWidget {
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
+  late final _tasks = widget.tasks ?? TaskHub.instance;
   late final _session = AssistantSession(
     widget.adapter ?? DeepSeekAdapter.instance,
+    tasks: _tasks,
   );
+  late final _updates = Listenable.merge([_session, _tasks]);
   final _draft = TextEditingController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _files = <AssistantAttachment>[];
   bool _picking = false;
   bool _asking = false;
+  String? _selectedId;
+  bool _scheduled = false;
 
   @override
   void initState() {
     super.initState();
     LedgerCoordinator.restored.addListener(_clearDraft);
+    _tasks.addListener(_noticeOpened);
+    _noticeOpened();
   }
 
   void _clearDraft() {
     _inputFocus.unfocus();
     _draft.clear();
+    _selectedId = null;
     setState(_files.clear);
+  }
+
+  void _noticeOpened() {
+    if (_scheduled || _tasks.openedId == null) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted) return;
+      final id = _tasks.openedId;
+      if (id == null) return;
+      _tasks.consumeOpen();
+      _inputFocus.unfocus();
+      final found = _tasks.pending.any((e) => e.id == id);
+      setState(() => _selectedId = found ? id : null);
+      _toLatest();
+      if (!found && _session.pending == null) {
+        AppNotice.info(context, '任务状态已更新，请查看最新记录。');
+      }
+    });
+  }
+
+  void _notifications() {
+    _inputFocus.unfocus();
+    unawaited(showTaskNotifications(context, _tasks));
   }
 
   Future<void> _rewind({
@@ -80,6 +117,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               builder: (_) => RewindScreen(
                 session: _session,
                 journal: widget.journal ?? AssistantJournal(),
+                onNotifications: _notifications,
                 initialKeep: keep,
                 batch: batch,
                 conversation: conversation,
@@ -110,6 +148,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   void dispose() {
+    _tasks.removeListener(_noticeOpened);
     LedgerCoordinator.restored.removeListener(_clearDraft);
     _session.dispose();
     _scroll.dispose();
@@ -190,6 +229,72 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  Future<void> _review(
+    String text,
+    List<AssistantAttachment> files, {
+    AssistantTask? resume,
+  }) async {
+    if (_asking || _session.pending != null || _picking) {
+      AppNotice.info(context, '请先完成或停止当前操作。');
+      return;
+    }
+    if (resume != null &&
+        !_tasks.pending.any(
+          (e) => e.id == resume.id && e.generation == resume.generation,
+        )) {
+      AppNotice.info(context, '批次状态已更新，请重新选择。');
+      return;
+    }
+    _inputFocus.unfocus();
+    _asking = true;
+    final generation = LedgerCoordinator.generation;
+    final branch = _session.branch;
+    final turn = _session.reserveTurn();
+    var committed = false;
+    try {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ReviewDesk(
+            files: files,
+            request: text,
+            resume: resume,
+            branch: branch,
+            turn: turn,
+            onConsumed: (path) {
+              if (resume != null ||
+                  !mounted ||
+                  generation != LedgerCoordinator.generation) {
+                return;
+              }
+              setState(() => _files.removeWhere((e) => e.path == path));
+              if (_files.isEmpty && _draft.text.trim() == text) _draft.clear();
+            },
+            onCommitted: (batch) {
+              if (!mounted ||
+                  committed ||
+                  generation != LedgerCoordinator.generation) {
+                return;
+              }
+              committed = _session.committed(
+                branch: branch,
+                turn: turn,
+                batch: batch,
+                request: text,
+                files: files,
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted || generation != LedgerCoordinator.generation) return;
+      if (committed) _selectedId = null;
+      _toLatest();
+      unawaited(_tasks.refresh());
+    } finally {
+      _asking = false;
+    }
+  }
+
   Future<void> _send() async {
     if (_asking || _session.pending != null) return;
     _inputFocus.unfocus();
@@ -206,44 +311,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             RegExp(
               '查重|检查重复|识别|预览|入库|保存|存票|配对|匹配|整理附件|先看看|关联订单',
             ).hasMatch(text))) {
-      _asking = true;
-      try {
-        final branch = _session.branch;
-        final turn = _session.reserveTurn();
-        final manual = <String>{};
-        var committed = false;
-        await Navigator.of(context, rootNavigator: true).push<void>(
-          MaterialPageRoute(
-            builder: (_) => ReviewDesk(
-              files: files,
-              request: text,
-              onConsumed: manual.add,
-              branch: branch,
-              turn: turn,
-              onCommitted: (batch) {
-                if (!mounted || committed) return;
-                committed = _session.committed(
-                  branch: branch,
-                  turn: turn,
-                  batch: batch,
-                  request: text,
-                  files: files,
-                );
-              },
-            ),
-          ),
-        );
-        if (generation != LedgerCoordinator.generation) return;
-        if (mounted && committed) {
-          if (_draft.text.trim() == text) _draft.clear();
-          _toLatest();
-        }
-        if (mounted && manual.isNotEmpty) {
-          setState(() => _files.removeWhere((f) => manual.contains(f.path)));
-        }
-      } finally {
-        _asking = false;
-      }
+      await _review(text, files);
       return;
     }
     if (text.isEmpty) return;
@@ -318,7 +386,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final turns = _session.turns;
     final pending = _session.pending != null;
     final problem = _session.problem;
-    if (turns.isEmpty && !pending && problem == null && _files.isEmpty) {
+    final hasTasks = _tasks.pending.isNotEmpty;
+    if (turns.isEmpty &&
+        !pending &&
+        problem == null &&
+        _files.isEmpty &&
+        !hasTasks) {
       return AssistantWelcome(
         onPick: _pick,
         onPrompt: (prompt) {
@@ -358,7 +431,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
               AssistantAttachments(
                 items: _files,
                 onOpen: _open,
+                onNotifications: _notifications,
+                notificationsEnabled: _tasks.enabled,
                 onRemove: (file) => setState(() => _files.remove(file)),
+              ),
+            if (hasTasks)
+              TaskPanel(
+                hub: _tasks,
+                selectedId: _selectedId,
+                onSelected: (id) => setState(() => _selectedId = id),
+                onResume: (task) =>
+                    _review(task.request, task.files, resume: task),
+                onNotifications: _notifications,
               ),
             if (pending || problem != null)
               Padding(
@@ -366,16 +450,33 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   vertical: 12,
                   horizontal: 8,
                 ),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    problem ?? '正在等待 DeepSeek 回复…',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: problem == null
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.error,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          problem ?? '正在等待 DeepSeek 回复…',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: problem == null
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Theme.of(context).colorScheme.error,
+                              ),
+                        ),
+                      ),
                     ),
-                  ),
+                    if (pending && !hasTasks && _files.isEmpty)
+                      IconButton(
+                        tooltip: '进度通知设置',
+                        onPressed: _notifications,
+                        icon: Icon(
+                          _tasks.enabled
+                              ? Icons.notifications_active_outlined
+                              : Icons.notifications_outlined,
+                        ),
+                      ),
+                  ],
                 ),
               ),
           ],
@@ -531,7 +632,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               padding: EdgeInsets.fromLTRB(gutter, 4, gutter, inset),
               child: LayoutBuilder(
                 builder: (context, constraints) => ListenableBuilder(
-                  listenable: _session,
+                  listenable: _updates,
                   builder: (_, _) => Column(
                     children: [
                       if (constraints.maxHeight > 178) _header(),

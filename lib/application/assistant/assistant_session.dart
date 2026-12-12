@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'assistant_attachment.dart';
 import 'ledger_reader.dart';
 import 'read_agent.dart';
+import 'task_hub.dart';
 
 class AssistantTurn {
   const AssistantTurn(
@@ -51,13 +52,14 @@ class AssistantTurn {
 
 /// Local answers and tools never become plain-chat history.
 class AssistantSession extends ChangeNotifier {
-  AssistantSession(this._adapter) {
+  AssistantSession(this._adapter, {TaskHub? tasks}) : _tasks = tasks {
     LedgerCoordinator.restored.addListener(clear);
     _adapter.addListener(refresh);
     unawaited(refresh());
   }
 
   final DeepSeekAdapter _adapter;
+  final TaskHub? _tasks;
   LedgerReader _reader = LedgerReader();
   final _turns = <AssistantTurn>[];
   String _branch = const Uuid().v4();
@@ -243,10 +245,15 @@ class AssistantSession extends ChangeNotifier {
       {'role': 'user', 'content': question},
     ];
     final cancel = _cancel = Completer<void>();
+    final outcome = Completer<bool>();
     _pending = question;
     _problem = null;
     notifyListeners();
+    final tasks = _tasks;
+    if (tasks != null) unawaited(_trackChat(tasks, cancel, outcome.future));
+    var success = false;
     try {
+      if (cancel.isCompleted) return false;
       if (withTools) _reader.beginTurn();
       final answer = withTools
           ? await ReadAgent(_adapter).run(
@@ -276,12 +283,14 @@ class AssistantSession extends ChangeNotifier {
           files: List.unmodifiable(files),
         ),
       );
+      success = true;
       return true;
     } on DeepSeekException catch (error) {
       if (!cancel.isCompleted) _problem = error.message;
     } catch (_) {
       if (!cancel.isCompleted) _problem = '暂时无法获取回复，草稿已保留。';
     } finally {
+      outcome.complete(success);
       if (!cancel.isCompleted) {
         _cancel = null;
         _pending = null;
@@ -289,6 +298,28 @@ class AssistantSession extends ChangeNotifier {
       }
     }
     return false;
+  }
+
+  /// Notifications carry no request text. A stale system action cannot stop a
+  /// later request, even if the platform returns the notification ID late.
+  Future<void> _trackChat(
+    TaskHub tasks,
+    Completer<void> cancel,
+    Future<bool> result,
+  ) async {
+    try {
+      final outcome = Future.any([
+        cancel.future.then((_) => (stopped: true, failed: false)),
+        result.then((success) => (stopped: false, failed: !success)),
+      ]);
+      final id = await tasks.startChat(() {
+        if (identical(_cancel, cancel)) stop();
+      });
+      final status = await outcome;
+      await tasks.endChat(id, stopped: status.stopped, failed: status.failed);
+    } catch (_) {
+      // A disabled channel or missing permission does not change the reply.
+    }
   }
 
   void _cancelPending() {
