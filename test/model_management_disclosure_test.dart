@@ -21,5 +21,9 @@ void main() {
     expect(find.textContaining('全程本机处理'), findsOneWidget);
     expect(find.textContaining('经确认后发送至 DeepSeek'), findsOneWidget);
     expect(find.textContaining('可能产生服务商费用'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('纯手工：立即开始 · 数据不离开设备 · 无模型调用费用'),
+      findsOneWidget,
+    );
   });
 }

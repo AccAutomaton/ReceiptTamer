@@ -63,6 +63,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('连接按钮在普通和紧凑布局中各提供一个完整的读屏名称', (tester) async {
+    chat.connection = null;
+    for (final scale in [1.0, 1.4]) {
+      await open(tester, scale: scale);
+      final action = find.bySemanticsLabel('连接 DeepSeek');
+      expect(action, findsOneWidget);
+      expect(tester.getSemantics(action).tooltip, isEmpty);
+    }
+  });
+
   Future<void> send(WidgetTester tester, String message) async {
     await tester.enterText(input, message);
     await tester.pump();

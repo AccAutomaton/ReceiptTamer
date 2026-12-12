@@ -754,6 +754,8 @@ class _ModeGuideRow extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Semantics(
+      container: true,
+      excludeSemantics: true,
       label: '$title：$description',
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

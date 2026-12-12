@@ -255,13 +255,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
         else
           Tooltip(
             message: caption,
+            excludeFromSemantics: true,
             child: TextButton.icon(
               onPressed: _settings,
               icon: Icon(
                 connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
                 size: 19,
               ),
-              label: Text(compact ? (connected ? '已连接' : '连接') : caption),
+              label: Text(
+                compact ? (connected ? '已连接' : '连接') : caption,
+                semanticsLabel: caption,
+              ),
             ),
           ),
         IconButton(
