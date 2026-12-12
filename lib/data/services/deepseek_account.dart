@@ -1,0 +1,264 @@
+part of 'deepseek_adapter.dart';
+
+class DeepSeekBalance {
+  final String currency;
+  final String total;
+  final String granted;
+  final String toppedUp;
+  const DeepSeekBalance({
+    required this.currency,
+    required this.total,
+    required this.granted,
+    required this.toppedUp,
+  });
+
+  static List<DeepSeekBalance> _parse(Object? data) {
+    if (data is! List || data.isEmpty) throw DeepSeekAdapter._invalid;
+    return List.unmodifiable(
+      data.map((info) {
+        if (info is! Map || !const {'CNY', 'USD'}.contains(info['currency'])) {
+          throw DeepSeekAdapter._invalid;
+        }
+        String amount(String field) {
+          final value = info[field];
+          if (value is! String ||
+              !RegExp(r'^-?\d{1,20}(\.\d{1,20})?$').hasMatch(value)) {
+            throw DeepSeekAdapter._invalid;
+          }
+          return value;
+        }
+
+        return DeepSeekBalance(
+          currency: info['currency'] as String,
+          total: amount('total_balance'),
+          granted: amount('granted_balance'),
+          toppedUp: amount('topped_up_balance'),
+        );
+      }),
+    );
+  }
+
+  Map<String, String> _encode() => {
+    'currency': currency,
+    'total_balance': total,
+    'granted_balance': granted,
+    'topped_up_balance': toppedUp,
+  };
+}
+
+class DeepSeekAccount {
+  const DeepSeekAccount({
+    this.connectionId,
+    this.balances = const [],
+    this.available = true,
+    this.supportsImages = true,
+    this.refreshedAt,
+    this.hasLegacy = false,
+    this.canReuseLegacy = false,
+    this.today = const DeepSeekUsage(),
+    this.month = const DeepSeekUsage(),
+  });
+  final String? connectionId;
+  final List<DeepSeekBalance> balances;
+  final bool available;
+  final bool supportsImages;
+  final DateTime? refreshedAt;
+  final bool hasLegacy;
+  final bool canReuseLegacy;
+  final DeepSeekUsage today;
+  final DeepSeekUsage month;
+  bool get connected => connectionId != null;
+}
+
+/// No SharedPreferences fallback. A failed vault write leaves the prior
+/// credentials in place and cannot opt the user in to cloud recognition.
+class DeepSeekVault {
+  const DeepSeekVault();
+  static const _channel = MethodChannel(
+    'com.acautomaton.receipt.tamer/deepseek',
+  );
+
+  Future<String?> read() async {
+    if (!Platform.isAndroid) return null;
+    return _channel.invokeMethod<String>('read');
+  }
+
+  Future<void> write(String json) => _channel.invokeMethod<void>('write', json);
+}
+
+class _AccountStore {
+  _AccountStore(this._vault, this.prefs, this._data, this._previous);
+
+  final DeepSeekVault _vault;
+  final SharedPreferences prefs;
+  final Map<String, dynamic> _data;
+  String? _previous;
+
+  static Future<_AccountStore> load(
+    DeepSeekVault vault,
+    SharedPreferences prefs,
+  ) async {
+    final value = await vault.read();
+    final data = value == null
+        ? <String, dynamic>{}
+        : jsonDecode(value) as Map<String, dynamic>;
+    final store = _AccountStore(vault, prefs, data, value);
+    await store._migrate();
+    return store;
+  }
+
+  String? get id => _data['id'] as String?;
+  String? get key => _data['key'] as String?;
+  bool get available => _data['available'] != false;
+  Map<String, dynamic>? get _legacy => _data['legacy'] as Map<String, dynamic>?;
+
+  // Explicitly selected provider and known origin are both required. Never
+  // infer credentials from a URL or silently use a dormant provider's key.
+  String? get reusableKey {
+    final active = _legacy?['cloud'];
+    if (active is! Map || active['provider'] != 'deepSeek') return null;
+    final endpoint = active['endpoint'];
+    if (endpoint is! String ||
+        !RegExp(
+          r'^https://api\.deepseek\.com(?:/v1)?/?$',
+          caseSensitive: false,
+        ).hasMatch(endpoint.trim())) {
+      return null;
+    }
+    final key = active['apiKey'];
+    return key is String && key.trim().isNotEmpty ? key.trim() : null;
+  }
+
+  Future<void> _save() async {
+    final raw = jsonEncode(_data);
+    await _vault.write(raw);
+    try {
+      if (await _vault.read() != raw) throw DeepSeekAdapter._storage;
+      _previous = raw;
+    } catch (_) {
+      // Even when the platform write succeeded, a failing verification must
+      // not displace a previously usable connection.
+      await _vault.write(_previous ?? '{}');
+      throw DeepSeekAdapter._storage;
+    }
+  }
+
+  Future<void> _migrate() async {
+    final config = LlmBackendConfig.readPreferences(
+      prefs.getString(LlmBackendConfig.preferenceKey),
+    );
+    final hasCloud =
+        config.containsKey('cloud') || config.containsKey('cloudConfigs');
+    if (config.isEmpty || (!hasCloud && config['schema'] == 2)) return;
+    if (hasCloud) {
+      // Retry-safe if the process died after vault commit and before replacing
+      // the old preferences entry. Neither original copy is dropped on failure.
+      _data['legacy'] = config;
+      await _save();
+    }
+    final sanitized = {
+      'schema': 2,
+      'backendType': config['backendType'] == LlmBackendType.localMnn.name
+          ? LlmBackendType.localMnn.name
+          : LlmBackendType.unset.name,
+    };
+    try {
+      final ok = await prefs.setString(
+        LlmBackendConfig.preferenceKey,
+        jsonEncode(sanitized),
+      );
+      if (!ok) throw DeepSeekAdapter._storage;
+    } catch (_) {
+      await prefs.reload();
+      throw DeepSeekAdapter._storage;
+    }
+  }
+
+  bool recognitionAllowed(bool image) {
+    final config = LlmBackendConfig.readPreferences(
+      prefs.getString(LlmBackendConfig.preferenceKey),
+    );
+    return config['backendType'] == LlmBackendType.openAiCompatible.name &&
+        config['connectionId'] == id &&
+        (!image ||
+            (config['image'] == true && _data['supportsImages'] == true));
+  }
+
+  Future<void> activate(
+    String nextKey,
+    List<DeepSeekBalance> balances,
+    bool available,
+    bool supportsImages,
+    DateTime now,
+  ) async {
+    if (nextKey != key) _data['id'] = const Uuid().v4();
+    _data.addAll({
+      'key': nextKey,
+      'balances': [for (final b in balances) b._encode()],
+      'available': available,
+      'supportsImages': supportsImages,
+      'refreshedAt': now.millisecondsSinceEpoch,
+    });
+    // The active secret has a single owner after reuse. Keep unrelated stale
+    // configurations encrypted and inactive until their explicit deletion.
+    final legacy = _legacy;
+    if (legacy != null) {
+      bool matches(Map config) =>
+          config['apiKey'] is String &&
+          (config['apiKey'] as String).trim() == nextKey;
+      if (legacy['cloud'] case Map cloud when matches(cloud)) {
+        legacy.remove('cloud');
+      }
+      if (legacy['cloudConfigs'] case Map configs) {
+        configs.removeWhere((_, cfg) => cfg is Map && matches(cfg));
+      }
+      if (!_hasOldConnection(legacy)) _data.remove('legacy');
+    }
+    await _save();
+  }
+
+  static bool _hasOldConnection(Map<String, dynamic>? legacy) {
+    if (legacy == null) return false;
+    bool used(Object? entry) =>
+        entry is Map &&
+        ((entry['apiKey'] ?? '') != '' ||
+            (entry['modelName'] ?? '') != '' ||
+            (entry['provider'] == 'custom' &&
+                (entry['endpoint'] ?? '') != '') ||
+            (entry['extraParamsJson'] != null &&
+                entry['extraParamsJson'] != '' &&
+                entry['extraParamsJson'] !=
+                    '{"thinking":{"type":"disabled"}}'));
+    final configs = legacy['cloudConfigs'];
+    return used(legacy['cloud']) ||
+        (configs is Map && configs.values.any(used));
+  }
+
+  Future<void> clear({required bool legacy}) async {
+    if (legacy) {
+      _data.remove('legacy');
+    } else {
+      _data.removeWhere((k, _) => k != 'legacy');
+    }
+    await _save();
+  }
+
+  DeepSeekAccount view(DateTime now) {
+    final usage = id == null ? null : _UsageLog(prefs, id!);
+    return DeepSeekAccount(
+      connectionId: id,
+      available: available,
+      supportsImages: _data['supportsImages'] == true,
+      balances: id == null
+          ? const []
+          : DeepSeekBalance._parse(_data['balances']),
+      refreshedAt: id == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(_data['refreshedAt'] as int),
+      hasLegacy: _hasOldConnection(_legacy),
+      canReuseLegacy: reusableKey != null,
+      today: usage?.summary(now, today: true) ?? const DeepSeekUsage(),
+      month: usage?.summary(now, today: false) ?? const DeepSeekUsage(),
+    );
+  }
+}

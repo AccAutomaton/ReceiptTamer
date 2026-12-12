@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/llm_backend.dart';
 import '../../data/services/ai_use_disclosure_service.dart';
+import '../../data/services/deepseek_adapter.dart';
+import '../widgets/common/app_notice.dart';
 import '../widgets/common/glass_alert_dialog.dart';
 
 enum AiAnalysisChoice { manual, local, cloud }
@@ -31,7 +33,7 @@ Future<AiAnalysisChoice?> showAiAnalysisChoiceDialog(BuildContext context) {
           _AiChoiceTile(
             icon: Icons.cloud_outlined,
             title: '云端模型',
-            description: '通常更快 · 内容发送至指定模型供应商 · 可能产生服务商费用',
+            description: '通常更快 · 经确认后发送至 DeepSeek · 可能产生服务商费用',
             onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.cloud),
           ),
         ],
@@ -53,37 +55,38 @@ Future<bool> confirmCloudUploadIfNeeded(
 }) async {
   if (config.backendType != LlmBackendType.openAiCompatible) return true;
 
-  final endpoint = Uri.tryParse(config.cloud.endpoint.trim());
-  final host = endpoint?.host.trim() ?? '';
-  if (host.isEmpty) {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => GlassAlertDialog(
-        title: const Text('云端地址无效'),
-        content: const Text('当前配置无法识别目标域名。请检查云端模型地址后再试。'),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
+  final id = config.connectionId;
+  const host = DeepSeekAdapter.host;
+  final image =
+      content == CloudUploadContent.orderImage ||
+      content == CloudUploadContent.invoiceImage;
+  if (id == null ||
+      id.isEmpty ||
+      config.cloud.endpoint != 'https://$host' ||
+      (image && !config.cloud.isMultimodal)) {
+    AppNotice.warning(context, '请在模型管理中重新确认 DeepSeek 连接和上传设置。');
     return false;
   }
 
-  final disclosureService = AiUseDisclosureService();
-  if (await disclosureService.hasCloudConsent(host)) return true;
+  final service = AiUseDisclosureService();
+  try {
+    if (await service.hasRecognitionConsent(id, image: image)) return true;
+  } catch (_) {
+    if (context.mounted) AppNotice.error(context, '无法读取识别授权，本次未上传。');
+    return false;
+  }
   if (!context.mounted) return false;
 
   final allowed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => GlassAlertDialog(
       title: const Text('首次云端上传确认'),
+      scrollable: true,
       content: Text(
         '本次会把${_contentDescription(content)}发送到：\n\n'
         '$host\n\n'
-        '${_privacyDescription(content)}速度和费用由该服务商及所选模型决定。',
+        '${_privacyDescription(content)}可能产生费用。\n\n'
+        '确认后，当前连接可继续识别订单和发票的${image ? "图片" : "文字"}。可在模型管理中撤销授权。',
       ),
       actions: [
         TextButton(
@@ -99,8 +102,13 @@ Future<bool> confirmCloudUploadIfNeeded(
   );
   if (allowed != true) return false;
 
-  await disclosureService.rememberCloudConsent(host);
-  return true;
+  try {
+    await service.rememberRecognitionConsent(id, image: image);
+    return true;
+  } catch (_) {
+    if (context.mounted) AppNotice.error(context, '无法保存识别授权，本次未上传。');
+    return false;
+  }
 }
 
 String _contentDescription(CloudUploadContent content) {

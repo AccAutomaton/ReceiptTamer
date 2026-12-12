@@ -8,10 +8,8 @@ import '../models/ocr_text_block.dart';
 import 'llm_config_service.dart';
 import 'llm_prompt_service.dart';
 import 'model_asset_service.dart';
-import 'openai_compatible_backend.dart';
 
-/// Routes structured extraction to either local MNN or an OpenAI-compatible
-/// cloud model, based on the user's settings.
+/// Routes structured extraction to local MNN or the verified DeepSeek connection.
 class LlmService {
   static const MethodChannel _channel = MethodChannel(
     'com.acautomaton.receipt.tamer/llm',
@@ -212,9 +210,12 @@ class LlmService {
     try {
       final completion = switch (config.backendType) {
         LlmBackendType.localMnn => await _completeLocal(prompt),
-        LlmBackendType.openAiCompatible => await OpenAiCompatibleBackend(
-          config: config.cloud,
-        ).complete(LlmRequest.text(prompt: prompt, type: type)),
+        LlmBackendType.openAiCompatible => LlmCompletion(
+          text: await _configService.adapter.recognize(
+            connectionId: config.connectionId!,
+            request: LlmRequest(prompt),
+          ),
+        ),
         LlmBackendType.unset => throw StateError('LLM backend is unset'),
       };
       return LlmResultParser.parse(completion.text, type);
@@ -237,16 +238,15 @@ class LlmService {
     }
 
     try {
-      final completion = await OpenAiCompatibleBackend(config: config.cloud)
-          .complete(
-            LlmRequest.image(
-              prompt: LlmPromptBuilder.buildImagePrompt(type),
-              imageBytes: imageBytes,
-              mimeType: mimeType,
-              type: type,
-            ),
-          );
-      return LlmResultParser.parse(completion.text, type);
+      final response = await _configService.adapter.recognize(
+        connectionId: config.connectionId!,
+        request: LlmRequest(
+          LlmPromptBuilder.buildImagePrompt(type),
+          imageBytes: imageBytes,
+          mimeType: mimeType,
+        ),
+      );
+      return LlmResultParser.parse(response, type);
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleLlm, '多模态云端提取失败', e, stackTrace);
       return OcrResult.failure(errorMessage: '云端图片识别失败: $e', type: type);

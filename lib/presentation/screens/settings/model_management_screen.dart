@@ -6,16 +6,18 @@ import '../../../data/models/llm_backend.dart';
 import '../../../data/services/file_service.dart';
 import '../../../data/services/llm_config_service.dart';
 import '../../../data/services/model_asset_service.dart';
-import '../../../data/services/openai_compatible_backend.dart';
+import '../../../data/services/deepseek_adapter.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
-import '../../widgets/common/app_text_field.dart';
+import 'deepseek_connection_card.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
 enum _ModelInstallChoice { importZip, downloadHfMirror, downloadHuggingFace }
 
 class ModelManagementScreen extends ConsumerStatefulWidget {
-  const ModelManagementScreen({super.key});
+  const ModelManagementScreen({super.key, this.deepSeekFirst = false});
+
+  final bool deepSeekFirst;
 
   @override
   ConsumerState<ModelManagementScreen> createState() =>
@@ -25,22 +27,13 @@ class ModelManagementScreen extends ConsumerStatefulWidget {
 class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   final FileService _fileService = FileService();
   final LlmConfigService _llmConfigService = LlmConfigService();
-  final TextEditingController _endpointController = TextEditingController();
-  final TextEditingController _cloudModelController = TextEditingController();
-  final TextEditingController _apiKeyController = TextEditingController();
-  final TextEditingController _extraBodyController = TextEditingController();
-
   late final ModelAssetService _modelAssetService;
   LlmBackendConfig _llmConfig = const LlmBackendConfig();
   ModelAssetStatus? _modelStatus;
-  OpenAiModelProvider _selectedProvider = OpenAiModelProvider.xiaomiMimo;
-  Map<OpenAiModelProvider, OpenAiCompatibleConfig> _providerConfigs = {};
-  List<String> _presetModelOptions = const [];
-  String? _presetModelLoadError;
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isModelActionRunning = false;
-  bool _isLoadingPresetModels = false;
+  bool _accountBusy = false;
 
   @override
   void initState() {
@@ -53,115 +46,26 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     _loadState();
   }
 
-  @override
-  void dispose() {
-    _endpointController.dispose();
-    _cloudModelController.dispose();
-    _apiKeyController.dispose();
-    _extraBodyController.dispose();
-    super.dispose();
-  }
-
   Future<void> _loadState() async {
     setState(() => _isLoading = true);
     try {
       final config = await _llmConfigService.load();
+      if (!mounted) return;
+      setState(() => _llmConfig = config);
       final status = await _modelAssetService.getStatus();
       final normalizedConfig = _normalizeBackendConfig(config, status);
-      final provider = _providerForCloudConfig(normalizedConfig.cloud);
-      final providerConfigs = _providerConfigsFromConfig(normalizedConfig);
-      var cloudConfig = providerConfigs[provider]!;
-      if (provider != normalizedConfig.cloud.provider &&
-          _hasCloudConfigValues(normalizedConfig.cloud)) {
-        cloudConfig = _cloudConfigForProvider(
-          normalizedConfig.cloud,
-          provider,
-          clearModelName: false,
-        );
-        providerConfigs[provider] = cloudConfig;
-      }
       if (normalizedConfig.backendType != config.backendType) {
         await _llmConfigService.save(normalizedConfig);
       }
       if (!mounted) return;
       setState(() {
-        _llmConfig = normalizedConfig.copyWith(
-          cloud: cloudConfig,
-          cloudConfigs: providerConfigs,
-        );
-        _providerConfigs = providerConfigs;
+        _llmConfig = normalizedConfig;
         _modelStatus = status;
-        _selectedProvider = provider;
-        _setCloudControllers(cloudConfig);
         _isLoading = false;
       });
-      if (provider.usesPreset && cloudConfig.apiKey.trim().isNotEmpty) {
-        await _loadPresetModels(showMessage: false);
-      }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  Map<OpenAiModelProvider, OpenAiCompatibleConfig> _providerConfigsFromConfig(
-    LlmBackendConfig config,
-  ) {
-    return {
-      for (final provider in OpenAiModelProvider.values)
-        provider: config.cloudConfigForProvider(provider),
-    };
-  }
-
-  bool _hasCloudConfigValues(OpenAiCompatibleConfig config) {
-    return config.endpoint.trim().isNotEmpty ||
-        config.modelName.trim().isNotEmpty ||
-        config.apiKey.trim().isNotEmpty ||
-        config.extraParamsJson.trim().isNotEmpty ||
-        config.isMultimodal;
-  }
-
-  void _setCloudControllers(OpenAiCompatibleConfig config) {
-    _endpointController.text = config.endpoint;
-    _cloudModelController.text = config.modelName;
-    _apiKeyController.text = config.apiKey;
-    _extraBodyController.text = config.extraParamsJson;
-  }
-
-  OpenAiModelProvider _providerForCloudConfig(OpenAiCompatibleConfig config) {
-    if (config.provider != OpenAiModelProvider.custom) {
-      return config.provider;
-    }
-    final endpoint = config.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
-    for (final provider in OpenAiModelProvider.values) {
-      if (!provider.usesPreset) continue;
-      if (endpoint ==
-          provider.presetEndpoint.trim().replaceAll(RegExp(r'/+$'), '')) {
-        return provider;
-      }
-    }
-    return OpenAiModelProvider.custom;
-  }
-
-  OpenAiCompatibleConfig _cloudConfigForProvider(
-    OpenAiCompatibleConfig current,
-    OpenAiModelProvider provider, {
-    required bool clearModelName,
-  }) {
-    final modelName = clearModelName ? '' : current.modelName;
-    if (!provider.usesPreset) {
-      return current.copyWith(
-        provider: provider,
-        endpoint: clearModelName ? '' : current.endpoint,
-        modelName: modelName,
-        extraParamsJson: clearModelName ? '' : current.extraParamsJson,
-      );
-    }
-    return current.copyWith(
-      provider: provider,
-      endpoint: provider.presetEndpoint,
-      modelName: modelName,
-      extraParamsJson: provider.disabledThinkingExtraBodyJson,
-    );
   }
 
   LlmBackendConfig _normalizeBackendConfig(
@@ -172,31 +76,24 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       return config.copyWith(backendType: LlmBackendType.unset);
     }
     if (config.backendType == LlmBackendType.openAiCompatible &&
-        !config.cloud.isConfigured) {
+        config.connectionId == null) {
       return config.copyWith(backendType: LlmBackendType.unset);
     }
     return config;
   }
 
-  Future<void> _saveConfig(
-    LlmBackendConfig config, {
-    bool showMessage = true,
-  }) async {
+  Future<void> _saveConfig(LlmBackendConfig config) async {
     setState(() => _isSaving = true);
     try {
       await _llmConfigService.save(config);
       if (!mounted) return;
       setState(() {
         _llmConfig = config;
-        _providerConfigs = _providerConfigsFromConfig(config);
       });
-      if (showMessage) {
-        AppNotice.success(
-          context,
-          '模型设置已保存',
-          duration: const Duration(seconds: 4),
-        );
-      }
+    } on DeepSeekException catch (error) {
+      if (mounted) AppNotice.error(context, error.message);
+    } catch (_) {
+      if (mounted) AppNotice.error(context, '设置未保存，请重试');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -219,13 +116,8 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
         : _llmConfig.backendType == backendType
         ? LlmBackendType.unset
         : _llmConfig.backendType;
-    final nextConfig = backendType == LlmBackendType.openAiCompatible
-        ? _configWithCurrentProvider()
-        : _llmConfig;
-    await _saveConfig(
-      nextConfig.copyWith(backendType: nextType),
-      showMessage: false,
-    );
+    await _saveConfig(_llmConfig.copyWith(backendType: nextType));
+    if (!mounted || _llmConfig.backendType != nextType) return;
     await _syncLocalModelLifecycle(previousType, nextType);
   }
 
@@ -243,79 +135,6 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     }
   }
 
-  Future<void> _saveExternalModel() async {
-    final cloudConfig = _currentCloudConfig;
-    final backendType =
-        _llmConfig.backendType == LlmBackendType.openAiCompatible &&
-            !cloudConfig.isConfigured
-        ? LlmBackendType.unset
-        : _llmConfig.backendType;
-    await _saveConfig(
-      _configWithCurrentProvider(
-        cloudConfig,
-      ).copyWith(backendType: backendType),
-    );
-  }
-
-  Future<void> _toggleCloudMultimodal(bool value) async {
-    if (value && _selectedProvider == OpenAiModelProvider.deepSeek) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => GlassAlertDialog(
-          title: const Text('Deepseek 多模态提示'),
-          content: const Text('Deepseek 目前不支持多模态，继续开启可能导致问题。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('继续开启'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-    }
-
-    await _saveConfig(
-      _configWithCurrentProvider(
-        _currentCloudConfig.copyWith(isMultimodal: value),
-      ),
-      showMessage: false,
-    );
-  }
-
-  OpenAiCompatibleConfig get _currentCloudConfig {
-    final provider = _selectedProvider;
-    final base =
-        _providerConfigs[provider] ??
-        OpenAiCompatibleConfig.forProvider(provider);
-    return base.copyWith(
-      provider: provider,
-      endpoint: provider.usesPreset
-          ? provider.presetEndpoint
-          : _endpointController.text.trim(),
-      modelName: _cloudModelController.text.trim(),
-      apiKey: _apiKeyController.text.trim(),
-      extraParamsJson: provider.usesPreset
-          ? provider.disabledThinkingExtraBodyJson
-          : _extraBodyController.text.trim(),
-    );
-  }
-
-  LlmBackendConfig _configWithCurrentProvider([
-    OpenAiCompatibleConfig? cloudConfig,
-  ]) {
-    final cloud = cloudConfig ?? _currentCloudConfig;
-    final configs = Map<OpenAiModelProvider, OpenAiCompatibleConfig>.from(
-      _providerConfigs,
-    );
-    configs[cloud.provider] = cloud;
-    return _llmConfig.copyWith(cloud: cloud, cloudConfigs: configs);
-  }
-
   bool _canEnableLocalModel() {
     final status = _modelStatus;
     if (status?.installed != true) {
@@ -330,117 +149,15 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   }
 
   bool _canEnableExternalModel() {
-    if (!_currentCloudConfig.isConfigured) {
+    if (_llmConfig.connectionId == null) {
       AppNotice.warning(
         context,
-        '请先填写模型端点和模型名称',
+        '请先连接 DeepSeek',
         duration: const Duration(seconds: 4),
       );
       return false;
     }
     return true;
-  }
-
-  Future<void> _changeProvider(OpenAiModelProvider provider) async {
-    final currentCloud = _currentCloudConfig;
-    final providerConfigs =
-        Map<OpenAiModelProvider, OpenAiCompatibleConfig>.from(_providerConfigs);
-    providerConfigs[_selectedProvider] = currentCloud;
-    final nextCloud =
-        providerConfigs[provider] ??
-        OpenAiCompatibleConfig.forProvider(provider);
-
-    setState(() {
-      _selectedProvider = provider;
-      _providerConfigs = providerConfigs;
-      _llmConfig = _llmConfig.copyWith(
-        cloud: nextCloud,
-        cloudConfigs: providerConfigs,
-      );
-      _presetModelOptions = const [];
-      _presetModelLoadError = null;
-      _setCloudControllers(nextCloud);
-    });
-    if (provider.usesPreset && nextCloud.apiKey.trim().isNotEmpty) {
-      await _loadPresetModels(showMessage: false);
-    }
-  }
-
-  void _updateCurrentProviderConfig() {
-    final cloudConfig = _currentCloudConfig;
-    final providerConfigs =
-        Map<OpenAiModelProvider, OpenAiCompatibleConfig>.from(_providerConfigs);
-    providerConfigs[_selectedProvider] = cloudConfig;
-    setState(() {
-      _providerConfigs = providerConfigs;
-      _llmConfig = _llmConfig.copyWith(
-        cloud: cloudConfig,
-        cloudConfigs: providerConfigs,
-      );
-      _presetModelLoadError = null;
-    });
-  }
-
-  Future<void> _loadPresetModels({bool showMessage = true}) async {
-    if (!_selectedProvider.usesPreset) return;
-    if (_apiKeyController.text.trim().isEmpty) {
-      if (mounted) setState(() => _presetModelLoadError = null);
-      return;
-    }
-
-    setState(() {
-      _isLoadingPresetModels = true;
-      _presetModelLoadError = null;
-    });
-    try {
-      final models = await OpenAiCompatibleBackend(
-        config: _currentCloudConfig,
-      ).listModels();
-      if (!mounted) return;
-      setState(() {
-        _presetModelOptions = models;
-        if (!_presetModelOptions.contains(_cloudModelController.text.trim())) {
-          _cloudModelController.text = models.first;
-        }
-      });
-      if (showMessage) {
-        AppNotice.success(
-          context,
-          '模型列表已更新',
-          duration: const Duration(seconds: 4),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final message = e is OpenAiCompatibleException
-          ? e.message
-          : '模型列表获取失败: $e';
-      setState(() {
-        _presetModelLoadError = message;
-      });
-      if (showMessage) {
-        AppNotice.error(
-          context,
-          _presetModelLoadError!,
-          duration: const Duration(seconds: 4),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoadingPresetModels = false);
-    }
-  }
-
-  bool get _canLoadPresetModels =>
-      _selectedProvider.usesPreset &&
-      _apiKeyController.text.trim().isNotEmpty &&
-      !_isLoadingPresetModels;
-
-  String? get _presetModelHelperText {
-    if (!_selectedProvider.usesPreset) return null;
-    if (_apiKeyController.text.trim().isEmpty) {
-      return '填写 API key 后才可获取模型列表';
-    }
-    return _presetModelLoadError;
   }
 
   Future<void> _showInstallOptions() async {
@@ -709,7 +426,6 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       if (_llmConfig.backendType == LlmBackendType.localMnn) {
         await _saveConfig(
           _llmConfig.copyWith(backendType: LlmBackendType.unset),
-          showMessage: false,
         );
       }
       await _loadState();
@@ -731,15 +447,28 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       body: ScrollEdgeFog(
         showBottom: false,
         child: RefreshIndicator(
-          onRefresh: _loadState,
+          onRefresh: () async {
+            if (!_accountBusy && !_isSaving) await _loadState();
+          },
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              16 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
+              if (widget.deepSeekFirst) ...[
+                _buildExternalModelCard(),
+                const SizedBox(height: 16),
+              ],
               _buildModeGuide(),
               const SizedBox(height: 16),
               _buildLocalModelCard(),
-              const SizedBox(height: 16),
-              _buildExternalModelCard(),
+              if (!widget.deepSeekFirst) ...[
+                const SizedBox(height: 16),
+                _buildExternalModelCard(),
+              ],
             ],
           ),
         ),
@@ -764,7 +493,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              '识别是可选项；纯手工无需配置，直接返回录入页填写即可。',
+              '识别是可选项。关闭两种识别方式即可手工填写。',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -785,7 +514,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             const _ModeGuideRow(
               icon: Icons.cloud_outlined,
               title: '云端模型',
-              description: '通常更快 · 内容发送至指定模型供应商 · 可能产生服务商费用',
+              description: '通常更快 · 经确认后发送至 DeepSeek · 可能产生服务商费用',
             ),
           ],
         ),
@@ -807,7 +536,11 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
               icon: Icons.memory,
               title: '本地模型',
               enabled: _llmConfig.backendType == LlmBackendType.localMnn,
-              onEnabledChanged: _isSaving
+              onEnabledChanged:
+                  _isSaving ||
+                      _isLoading ||
+                      _accountBusy ||
+                      _isModelActionRunning
                   ? null
                   : (value) => _toggleBackend(LlmBackendType.localMnn, value),
             ),
@@ -894,179 +627,23 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     );
   }
 
-  Widget _buildExternalModelCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildCardHeader(
-              icon: Icons.cloud_outlined,
-              title: '外部模型',
-              enabled:
-                  _llmConfig.backendType == LlmBackendType.openAiCompatible,
-              onEnabledChanged: _isSaving
-                  ? null
-                  : (value) =>
-                        _toggleBackend(LlmBackendType.openAiCompatible, value),
-            ),
-            const SizedBox(height: 16),
-            AppSelectField<OpenAiModelProvider>(
-              key: ValueKey('provider-${_selectedProvider.name}'),
-              label: '模型提供商',
-              value: _selectedProvider,
-              options: OpenAiModelProvider.values,
-              displayValue: (provider) => provider.displayName,
-              onChanged: _isSaving
-                  ? null
-                  : (provider) {
-                      if (provider != null) _changeProvider(provider);
-                    },
-            ),
-            const SizedBox(height: 12),
-            AppTextField(
-              controller: _endpointController,
-              label: '模型端点',
-              hint: _selectedProvider.usesPreset
-                  ? _selectedProvider.presetEndpoint
-                  : 'https://openai.example.com/v1',
-              prefixIcon: const Icon(Icons.link),
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
-              textCapitalization: TextCapitalization.none,
-              enabled: !_selectedProvider.usesPreset,
-            ),
-            const SizedBox(height: 12),
-            _buildCloudModelField(),
-            const SizedBox(height: 12),
-            AppTextField(
-              controller: _apiKeyController,
-              label: 'API key',
-              hint: 'sk-example',
-              obscureText: true,
-              prefixIcon: const Icon(Icons.key),
-              keyboardType: TextInputType.visiblePassword,
-              textInputAction: TextInputAction.next,
-              textCapitalization: TextCapitalization.none,
-              autocorrect: false,
-              enableSuggestions: false,
-              manualPasteContextMenu: true,
-              onChanged: (_) => _updateCurrentProviderConfig(),
-              onSubmitted: (_) => _loadPresetModels(),
-            ),
-            if (_selectedProvider.usesPreset) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _canLoadPresetModels
-                      ? () => _loadPresetModels()
-                      : null,
-                  icon: _isLoadingPresetModels
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh),
-                  label: const Text('获取模型列表'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            AppTextField(
-              controller: _extraBodyController,
-              label: 'extra_body',
-              hint: _selectedProvider.usesPreset
-                  ? _selectedProvider.disabledThinkingExtraBodyJson
-                  : 'e.g. {"thinking":{"type":"disabled"}}',
-              helperText: _selectedProvider.usesPreset
-                  ? null
-                  : '如您不明白该参数的作用，请不要填写',
-              prefixIcon: const Icon(Icons.data_object),
-              textCapitalization: TextCapitalization.none,
-              enabled: !_selectedProvider.usesPreset,
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _llmConfig.cloud.isMultimodal,
-              onChanged: _isSaving ? null : _toggleCloudMultimodal,
-              title: const Text('多模态模型'),
-              subtitle: const Text('开启后，将直接使用外部模型处理图片'),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _isSaving ? null : _saveExternalModel,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save),
-                label: const Text('保存'),
-              ),
-            ),
-          ],
-        ),
+  Widget _buildExternalModelCard() => DeepSeekConnectionCard(
+    adapter: DeepSeekAdapter.instance,
+    enabled: !_isSaving && !_isLoading && !_isModelActionRunning,
+    recognition: _llmConfig.backendType == LlmBackendType.openAiCompatible,
+    sendImages: _llmConfig.cloud.isMultimodal,
+    onBusy: (busy) {
+      if (mounted) setState(() => _accountBusy = busy);
+    },
+    onConnectionChanged: _loadState,
+    onRecognitionChanged: (value) =>
+        _toggleBackend(LlmBackendType.openAiCompatible, value),
+    onImagesChanged: (value) => _saveConfig(
+      _llmConfig.copyWith(
+        cloud: _llmConfig.cloud.copyWith(isMultimodal: value),
       ),
-    );
-  }
-
-  Widget _buildCloudModelField() {
-    if (!_selectedProvider.usesPreset) {
-      return AppTextField(
-        controller: _cloudModelController,
-        label: '模型名称',
-        hint: 'model/name',
-        prefixIcon: const Icon(Icons.smart_toy_outlined),
-        textInputAction: TextInputAction.next,
-        textCapitalization: TextCapitalization.none,
-      );
-    }
-
-    final selectedModel = _cloudModelController.text.trim();
-    final options = <String>[
-      if (selectedModel.isNotEmpty &&
-          !(_presetModelOptions.contains(selectedModel)))
-        selectedModel,
-      ..._presetModelOptions,
-    ];
-
-    return AppSelectField<String>(
-      key: ValueKey(
-        'preset-model-${_selectedProvider.name}-$selectedModel-${options.join('|')}',
-      ),
-      label: '模型名称',
-      hint: _isLoadingPresetModels ? '正在获取模型列表...' : '请先获取模型列表',
-      value: options.contains(selectedModel) ? selectedModel : null,
-      options: options,
-      displayValue: (model) => model,
-      helperText: _selectedProvider.usesPreset ? _presetModelHelperText : null,
-      enabled: options.isNotEmpty && !_isLoadingPresetModels,
-      onChanged: (model) {
-        if (model == null) return;
-        setState(() {
-          _cloudModelController.text = model;
-          final cloudConfig = _currentCloudConfig;
-          final providerConfigs =
-              Map<OpenAiModelProvider, OpenAiCompatibleConfig>.from(
-                _providerConfigs,
-              );
-          providerConfigs[_selectedProvider] = cloudConfig;
-          _providerConfigs = providerConfigs;
-          _llmConfig = _llmConfig.copyWith(
-            cloud: cloudConfig,
-            cloudConfigs: providerConfigs,
-          );
-        });
-      },
-    );
-  }
+    ),
+  );
 
   Widget _buildCardHeader({
     required IconData icon,

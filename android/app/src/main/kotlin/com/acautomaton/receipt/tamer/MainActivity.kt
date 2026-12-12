@@ -218,6 +218,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        DeepSeekVault.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         // 初始化日志MethodChannel
         val logChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOG_CHANNEL)

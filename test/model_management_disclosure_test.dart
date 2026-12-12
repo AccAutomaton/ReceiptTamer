@@ -19,7 +19,7 @@ void main() {
     expect(find.text('云端模型'), findsOneWidget);
     expect(find.textContaining('数据不离开设备'), findsOneWidget);
     expect(find.textContaining('全程本机处理'), findsOneWidget);
-    expect(find.textContaining('内容发送至指定模型供应商'), findsOneWidget);
+    expect(find.textContaining('经确认后发送至 DeepSeek'), findsOneWidget);
     expect(find.textContaining('可能产生服务商费用'), findsOneWidget);
   });
 }

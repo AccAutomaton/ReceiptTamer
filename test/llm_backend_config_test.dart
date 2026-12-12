@@ -1,210 +1,159 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/data/models/llm_backend.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:receipt_tamer/data/models/llm_backend.dart';
-import 'package:receipt_tamer/data/services/llm_config_service.dart';
+import 'support/deepseek_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late DeepSeekFixture fx;
+  late LlmConfigService service;
+  const pref = LlmBackendConfig.preferenceKey;
+  const official = {
+    'provider': 'deepSeek',
+    'endpoint': 'https://api.deepseek.com/v1',
+    'apiKey': 'sk-original',
+    'modelName': 'old-model',
+    'isMultimodal': true,
+    'extraParamsJson': '{"model":"not-allowed"}',
+  };
+  const custom = {
+    'provider': 'custom',
+    'endpoint': 'https://other.invalid',
+    'apiKey': 'sk-custom',
+    'modelName': 'a',
+  };
+  void legacy(
+    Map<String, Object> cloud, {
+    String backend = 'openAiCompatible',
+  }) {
+    SharedPreferences.setMockInitialValues({
+      pref: jsonEncode({
+        'backendType': backend,
+        'cloud': cloud,
+        'cloudConfigs': {'deepSeek': official, 'custom': custom},
+      }),
+    });
+  }
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    fx = DeepSeekFixture();
+    service = LlmConfigService(adapter: fx.adapter);
   });
 
-  test('default LLM backend is unset until user chooses one', () async {
-    final service = LlmConfigService();
-
-    final config = await service.load();
-
-    expect(config.backendType, LlmBackendType.unset);
-    expect(config.isConfigured, isFalse);
-    expect(config.cloud.provider, OpenAiModelProvider.xiaomiMimo);
-    expect(
-      config.cloud.endpoint,
-      OpenAiModelProvider.xiaomiMimo.presetEndpoint,
-    );
-    expect(config.cloud.isMultimodal, isTrue);
-    expect(
-      config.cloud.extraParamsJson,
-      OpenAiModelProvider.xiaomiMimo.disabledThinkingExtraBodyJson,
-    );
-    expect(config.cloud.extraParams, {
-      'thinking': {'type': 'disabled'},
-    });
-  });
-
-  test('preset providers define endpoint and disabled thinking extra body', () {
-    expect(
-      OpenAiModelProvider.xiaomiMimo.presetEndpoint,
-      'https://api.xiaomimimo.com/v1',
-    );
-    expect(
-      OpenAiModelProvider.deepSeek.presetEndpoint,
-      'https://api.deepseek.com/v1',
-    );
-    for (final provider in [
-      OpenAiModelProvider.xiaomiMimo,
-      OpenAiModelProvider.deepSeek,
-    ]) {
-      expect(provider.usesPreset, isTrue);
-      expect(
-        provider.disabledThinkingExtraBodyJson,
-        '{"thinking":{"type":"disabled"}}',
-      );
-    }
-    expect(OpenAiModelProvider.custom.usesPreset, isFalse);
-    expect(OpenAiModelProvider.custom.disabledThinkingExtraBodyJson, isEmpty);
-    expect(
-      OpenAiCompatibleConfig.forProvider(
-        OpenAiModelProvider.xiaomiMimo,
-      ).isMultimodal,
-      isTrue,
-    );
-    expect(
-      OpenAiCompatibleConfig.forProvider(
-        OpenAiModelProvider.deepSeek,
-      ).isMultimodal,
-      isFalse,
-    );
+  test('manual is the default, selecting local survives restart', () async {
+    final initial = await service.load();
+    expect(initial.backendType, LlmBackendType.unset);
+    expect(initial.isConfigured, false);
+    await service.save(initial.copyWith(backendType: LlmBackendType.localMnn));
+    expect((await service.load()).backendType, LlmBackendType.localMnn);
+    expect(fx.requests, isEmpty);
   });
 
   test(
-    'cloud config persists multimodal flag and extra body without usage state',
+    'migrates both copies without network, explicit reuse sends no documents',
     () async {
-      final service = LlmConfigService();
-      final config = LlmBackendConfig(
-        backendType: LlmBackendType.openAiCompatible,
-        cloud: const OpenAiCompatibleConfig(
-          provider: OpenAiModelProvider.deepSeek,
-          endpoint: 'https://api.example.com/v1',
-          modelName: 'qwen-vl',
-          apiKey: 'secret-key',
-          isMultimodal: true,
-          extraParamsJson: '{"enable_thinking":false}',
-        ),
-      );
-
-      await service.save(config);
-      final restored = await service.load();
+      legacy(official);
+      expect((await service.load()).isConfigured, false);
+      expect((await fx.adapter.account()).canReuseLegacy, true);
+      expect(fx.requests, isEmpty);
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('llm.backend.config.v1')!;
-
-      expect(restored.backendType, LlmBackendType.openAiCompatible);
-      expect(restored.cloud.provider, OpenAiModelProvider.deepSeek);
-      expect(restored.cloud.endpoint, 'https://api.example.com/v1');
-      expect(restored.cloud.modelName, 'qwen-vl');
-      expect(restored.cloud.apiKey, 'secret-key');
-      expect(restored.cloud.isMultimodal, isTrue);
-      expect(restored.cloud.extraParams, {'enable_thinking': false});
-      expect(raw, isNot(contains('usage')));
-      expect(raw, isNot(contains('promptTokens')));
-      expect(raw, isNot(contains('completionTokens')));
-      expect(raw, isNot(contains('totalTokens')));
+      final raw = prefs.getString(pref)!;
+      expect(raw, isNot(contains('cloud')));
+      expect(raw, isNot(contains('sk-')));
+      expect(fx.vault.value, contains('sk-custom'));
+      final account = await fx.adapter.connectLegacy();
+      expect(account.connected, true);
+      expect(account.canReuseLegacy, false);
+      expect(account.hasLegacy, true);
+      expect((await service.load()).backendType, LlmBackendType.unset);
+      expect(fx.requests.map((r) => r.url.path), ['/user/balance', '/models']);
+      for (final req in fx.requests) {
+        expect(req.method, 'GET');
+        expect(req.body, isEmpty);
+        expect(req.headers['authorization'], 'Bearer sk-original');
+      }
+      await fx.adapter.disconnect();
+      expect(fx.vault.value, isNot(contains('sk-original')));
+      expect(fx.vault.value, contains('sk-custom'));
+      await fx.adapter.removeLegacy();
+      expect(fx.vault.value, isNot(contains('sk-')));
     },
   );
 
-  test('provider-specific cloud configs persist independently', () async {
-    final service = LlmConfigService();
-    final xiaomi = OpenAiCompatibleConfig.forProvider(
-      OpenAiModelProvider.xiaomiMimo,
-    ).copyWith(apiKey: 'mimo-key', modelName: 'mimo-model');
-    final deepSeek = OpenAiCompatibleConfig.forProvider(
-      OpenAiModelProvider.deepSeek,
-    ).copyWith(apiKey: 'deepseek-key', modelName: 'deepseek-model');
-    const custom = OpenAiCompatibleConfig(
-      provider: OpenAiModelProvider.custom,
-      endpoint: 'https://custom.example.com/v1',
-      modelName: 'custom-model',
-      apiKey: 'custom-key',
-      extraParamsJson: '{"temperature":0}',
-    );
-
-    await service.save(
-      LlmBackendConfig(
-        backendType: LlmBackendType.openAiCompatible,
-        cloud: deepSeek,
-        cloudConfigs: {
-          OpenAiModelProvider.xiaomiMimo: xiaomi,
-          OpenAiModelProvider.deepSeek: deepSeek,
-          OpenAiModelProvider.custom: custom,
-        },
-      ),
-    );
-
-    final restored = await service.load();
-
-    expect(restored.cloud.provider, OpenAiModelProvider.deepSeek);
-    expect(
-      restored.cloudConfigForProvider(OpenAiModelProvider.xiaomiMimo).apiKey,
-      'mimo-key',
-    );
-    expect(
-      restored.cloudConfigForProvider(OpenAiModelProvider.xiaomiMimo).modelName,
-      'mimo-model',
-    );
-    expect(
-      restored
-          .cloudConfigForProvider(OpenAiModelProvider.xiaomiMimo)
-          .isMultimodal,
-      isTrue,
-    );
-    expect(
-      restored.cloudConfigForProvider(OpenAiModelProvider.deepSeek).apiKey,
-      'deepseek-key',
-    );
-    expect(
-      restored.cloudConfigForProvider(OpenAiModelProvider.custom).endpoint,
-      'https://custom.example.com/v1',
-    );
-    expect(
-      restored.cloudConfigForProvider(OpenAiModelProvider.custom).extraParams,
-      {'temperature': 0},
-    );
-  });
+  test(
+    'no dormant key, third-party, lookalike or cleartext origin is reused',
+    () async {
+      for (final entry in [
+        custom,
+        {...official, 'provider': 'custom'},
+        {...official, 'endpoint': 'http://api.deepseek.com'},
+        {...official, 'endpoint': 'https://api.deepseek.com.example.com'},
+        {...official, 'endpoint': 'https://api.deepseek.com@other.invalid/'},
+      ]) {
+        fx = DeepSeekFixture();
+        legacy(entry);
+        final account = await fx.adapter.account();
+        expect(account.hasLegacy, true);
+        expect(account.canReuseLegacy, false);
+        await expectLater(
+          fx.adapter.connectLegacy(),
+          throwsA(isA<DeepSeekException>()),
+        );
+        expect(fx.requests, isEmpty);
+      }
+    },
+  );
 
   test(
-    'legacy usage fields are ignored while loading existing config',
+    'failed read-back preserves originals and local access, retry is idempotent',
     () async {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'llm.backend.config.v1',
-        jsonEncode({
-          'backendType': 'openAiCompatible',
-          'local': {
-            'modelName': 'Qwen3.5-0.8B-MNN-Text-Only',
-            'usage': {'totalTokens': 99},
-          },
-          'cloud': {
-            'endpoint': 'https://api.example.com/v1',
-            'modelName': 'qwen-plus',
-            'apiKey': 'sk-should-not-leak',
-            'isMultimodal': true,
-            'extraParamsJson': '{"enable_thinking":false}',
-            'usage': {
-              'promptTokens': 3,
-              'completionTokens': 7,
-              'totalTokens': 10,
-              'records': [
-                {'timestamp': '2026-05-25T01:02:03.000Z', 'count': 10},
-              ],
-            },
-          },
-        }),
+      legacy(official, backend: 'localMnn');
+      fx.vault.ignoreWrites = true;
+      expect((await service.load()).backendType, LlmBackendType.localMnn);
+      await expectLater(
+        fx.adapter.account(),
+        throwsA(isA<DeepSeekException>()),
       );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(pref), contains('sk-custom'));
+      fx.vault.ignoreWrites = false;
+      await fx.adapter.account();
+      final encryptedSource = fx.vault.value;
+      expect(prefs.getString(pref), isNot(contains('sk-')));
+      legacy(official, backend: 'localMnn');
+      expect((await service.load()).backendType, LlmBackendType.localMnn);
+      expect(fx.vault.value, encryptedSource);
+      expect(fx.requests, isEmpty);
+    },
+  );
 
-      final service = LlmConfigService();
-
+  test(
+    'credential changes invalidate cloud selection and image grants',
+    () async {
+      final a = await fx.adapter.connect('sk-one');
       final config = await service.load();
-
-      expect(config.backendType, LlmBackendType.openAiCompatible);
-      expect(config.cloud.endpoint, 'https://api.example.com/v1');
-      expect(config.cloud.modelName, 'qwen-plus');
-      expect(config.cloud.isMultimodal, isTrue);
-      expect(config.toSafeLogJson().toString(), isNot(contains('sk-should')));
-      expect(config.toJson().toString(), isNot(contains('usage')));
-      expect(config.toJson().toString(), isNot(contains('totalTokens')));
+      expect(config.connectionId, a.connectionId);
+      await service.save(
+        config.copyWith(
+          backendType: LlmBackendType.openAiCompatible,
+          cloud: config.cloud.copyWith(isMultimodal: true),
+        ),
+      );
+      final old = await service.load();
+      expect(old.cloud.isMultimodal, true);
+      final b = await fx.adapter.connect('sk-two');
+      expect(b.connectionId, isNot(a.connectionId));
+      final next = await service.load();
+      expect(next.cloud.isMultimodal, false);
+      expect(next.backendType, LlmBackendType.unset);
+      await expectLater(service.save(old), throwsA(isA<DeepSeekException>()));
+      expect(fx.vault.value, isNot(contains('sk-one')));
     },
   );
 }

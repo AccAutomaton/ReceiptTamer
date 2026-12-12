@@ -51,7 +51,7 @@ class GlassAlertDialog extends StatelessWidget {
             blurSigma: 12,
             preset: GlassSurfacePreset.dialog,
             edgeIntensity: 0.48,
-            child: body,
+            child: scrollable ? SingleChildScrollView(child: body) : body,
           ),
         ),
       ),
@@ -87,9 +87,7 @@ class GlassAlertDialog extends StatelessWidget {
       children.add(
         Padding(
           padding: contentPadding ?? const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: scrollable
-              ? SingleChildScrollView(child: contentWidget)
-              : contentWidget,
+          child: contentWidget,
         ),
       );
     }
