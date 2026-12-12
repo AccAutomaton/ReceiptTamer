@@ -4,7 +4,7 @@ const { pathToFileURL } = require('url');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const sourceDir = path.join(root, 'docs', 'design', 'reimbursement-binding-preview');
+const sourceDir = path.join(root, '.local', 'design', 'reimbursement-binding-preview');
 const outputDir = path.join(sourceDir, 'rendered');
 const boardFiles = ['board-01.html', 'board-02.html', 'board-03.html', 'board-04.html', 'board-05.html'];
 const compactFile = 'compact-check.html';

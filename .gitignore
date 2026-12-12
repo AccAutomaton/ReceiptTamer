@@ -52,9 +52,8 @@ android/key.properties
 .claude/settings.local.json
 
 # Local-only development materials
-/docs/design/
-/docs/performance/
-/docs/superpowers/
+/.local/
+/docs/
 /.superpowers/
 
 # codex

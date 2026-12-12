@@ -2,8 +2,8 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const sourceDir = path.join(root, 'docs', 'design', 'ledger-redesign');
-const targetDir = path.join(root, 'docs', 'design', 'hybrid-redesign');
+const sourceDir = path.join(root, '.local', 'design', 'ledger-redesign');
+const targetDir = path.join(root, '.local', 'design', 'hybrid-redesign');
 
 const boardFiles = fs
   .readdirSync(sourceDir)

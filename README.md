@@ -20,16 +20,16 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-home-workbench.png" width="230" alt="ReceiptTamer 首页工作台"><br><sub>首页工作台</sub></td>
-    <td align="center"><img src="docs/screenshots/02-order-ledger.png" width="230" alt="ReceiptTamer 订单列表"><br><sub>订单连续账页</sub></td>
-    <td align="center"><img src="docs/screenshots/03-invoice-ledger.png" width="230" alt="ReceiptTamer 发票列表"><br><sub>发票连续账页</sub></td>
-    <td align="center"><img src="docs/screenshots/04-unlinked-orders.png" width="230" alt="ReceiptTamer 待关联发票订单"><br><sub>待关联发票订单</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/01-home-workbench.png" width="230" alt="ReceiptTamer 首页工作台"><br><sub>首页工作台</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/02-order-ledger.png" width="230" alt="ReceiptTamer 订单列表"><br><sub>订单连续账页</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/03-invoice-ledger.png" width="230" alt="ReceiptTamer 发票列表"><br><sub>发票连续账页</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/04-unlinked-orders.png" width="230" alt="ReceiptTamer 待关联发票订单"><br><sub>待关联发票订单</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/05-reimbursement-selection.png" width="230" alt="ReceiptTamer 报销范围选择"><br><sub>按订单选择报销范围</sub></td>
-    <td align="center"><img src="docs/screenshots/06-export-options.png" width="230" alt="ReceiptTamer 导出选项"><br><sub>三类材料与导出选项</sub></td>
-    <td align="center"><img src="docs/screenshots/07-export-result.png" width="230" alt="ReceiptTamer 导出完成页"><br><sub>材料生成与分享</sub></td>
-    <td align="center"><img src="docs/screenshots/08-settings.png" width="230" alt="ReceiptTamer 设置页"><br><sub>模型、数据与应用设置</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/05-reimbursement-selection.png" width="230" alt="ReceiptTamer 报销范围选择"><br><sub>按订单选择报销范围</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/06-export-options.png" width="230" alt="ReceiptTamer 导出选项"><br><sub>三类材料与导出选项</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/07-export-result.png" width="230" alt="ReceiptTamer 导出完成页"><br><sub>材料生成与分享</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/08-settings.png" width="230" alt="ReceiptTamer 设置页"><br><sub>模型、数据与应用设置</sub></td>
   </tr>
 </table>
 
@@ -192,7 +192,6 @@ android/app/src/main/
 └── libs/            # RapidOcrAndroidOnnx AAR
 
 assets/              # 字体、隐私政策和开源信息
-docs/screenshots/    # README 发布截图
 test/                # 单元、Widget、SQLite 性能与 Golden 测试
 integration_test/    # Android profile 流程
 ```

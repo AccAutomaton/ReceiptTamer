@@ -4,7 +4,7 @@ const { pathToFileURL } = require('url');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const sourceDir = path.join(root, 'docs', 'design', 'reimbursement-export-mode-preview');
+const sourceDir = path.join(root, '.local', 'design', 'reimbursement-export-mode-preview');
 const outputDir = path.join(sourceDir, 'rendered');
 const executableCandidates = [
   process.env.CHROME_PATH,

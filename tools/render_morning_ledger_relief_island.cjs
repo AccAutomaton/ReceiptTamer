@@ -6,13 +6,13 @@ const { chromium } = require('playwright-core');
 const root = path.resolve(__dirname, '..');
 const sourceDir = path.join(
   root,
-  'docs',
+  '.local',
   'design',
   'morning-ledger-relief-island-preview',
 );
 const baselineDir = path.join(
   root,
-  'docs',
+  '.local',
   'design',
   'morning-ledger-mid-bold-preview',
 );

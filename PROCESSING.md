@@ -181,15 +181,12 @@ assets/
     ├── privacy_policy.md          # 隐私政策 Markdown 文档
     └── open_source.md             # 开源信息 Markdown 文档
 
-docs/screenshots/
-├── 01-home-workbench.png            # v1.0.0 README 首页工作台截图
-├── 02-order-ledger.png              # 订单连续账页
-├── 03-invoice-ledger.png            # 发票连续账页
-├── 04-unlinked-orders.png           # 待关联发票订单
-├── 05-reimbursement-selection.png   # 报销范围选择
-├── 06-export-options.png            # 三类材料导出选项
-├── 07-export-result.png             # 实际导出成功结果
-└── 08-settings.png                  # 设置与 v1.0.0 版本信息
+.local/                              # 仅本机，Git 忽略
+├── PLAN.md                          # 当前重构计划和开工审查
+├── design/                          # 设计脚本的输入与输出
+├── performance/                     # 本地性能采样
+├── screenshots/                     # v1.0.0 截图的本地副本
+└── superpowers/                     # 历史设计与计划
 
 android/app/src/main/
 ├── cpp/
@@ -268,8 +265,8 @@ tools/
 
 ### 发布截图与回归资产
 
-- `docs/screenshots/` 保存 README 使用的 v1.0.0 实际 Android 截图；截图数据与附件均为虚构演示样本，页面由 ADB 原始截取，其中导出完成页来自真实生成的用餐证明 PDF、发票 PDF 与用餐明细 XLSX 三项成功结果。
-- `docs/design/`、`docs/performance/` 与 `docs/superpowers/` 只保存本地开发期间的临时设计、性能采样或过程资料，统一从 Git 排除，不作为干净 checkout 的产品内容或验收基线。
+- README 的 8 张 Android 截图引用 GitHub 上的 `v1.0.0` 发布标签，本地副本在 `.local/screenshots/`。截图中的业务数据均为虚构演示样本，导出完成页来自三项材料的实际生成结果。
+- 根目录 `.local/` 集中存放重构计划、设计稿、性能采样、截图及历史材料，整目录从 Git 排除。设计脚本读写 `.local/design/`，运行时需要本机已有的对应设计源文件。干净检出后的构建、测试和发布不依赖这些资料。应用打包的隐私政策和开源信息仍在 `assets/docs/`。
 - 迁移后的首页入口、透明顶栏操作、双列表月份筛选、报销双依据选择与组内粘性月份栏，以本节说明、真实 Flutter、Widget 测试和 Golden 为最终验收标准。
 - Flutter 视觉以 `test/goldens/baselines/` 中的 19 张真实 Golden 为准：12 张首页覆盖 412×915、360×800、浅色、暗色及 1.0/1.3/2.0 文本缩放；4 张主壳组件覆盖双视口浅暗色下的连续账页、四栏导航和独立新增键；3 张关联检查页覆盖常规、紧凑和暗色 2.0× 字号状态。
 - `test/goldens/scenarios/manifest.json` 是后续路由截图计划，不代表所有场景已生成；实际可比较 Golden 数量以上述基线文件为准。

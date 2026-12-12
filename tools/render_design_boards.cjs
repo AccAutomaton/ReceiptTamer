@@ -4,7 +4,7 @@ const { pathToFileURL } = require('url');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const sourceDir = path.join(root, 'docs', 'design', 'ledger-redesign');
+const sourceDir = path.join(root, '.local', 'design', 'ledger-redesign');
 const outputDir = path.join(sourceDir, 'rendered');
 const chromeCandidates = [
   process.env.CHROME_PATH,
