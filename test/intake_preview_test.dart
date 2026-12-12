@@ -7,6 +7,8 @@ import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_reader.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/data/models/llm_backend.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/intake_preview.dart';
 
 const file = AssistantAttachment('/cache/receipt.png');
@@ -23,6 +25,25 @@ final order = IntakeDraft(
 class _Reader extends IntakeReader {
   Future<IntakeDraft> Function() respond = () async => order;
   var checks = 0;
+  static const provider = ModelProviderConfig(
+    isDeepSeek: false,
+    endpoint: 'https://example.org/v1',
+    model: 'receipt-model',
+  );
+
+  @override
+  Future<LlmBackendConfig> config() async => LlmBackendConfig(
+    backendType: LlmBackendType.openAiCompatible,
+    connectionId: 'test',
+    cloud: OpenAiCompatibleConfig(
+      endpoint: provider.endpoint,
+      modelName: provider.model,
+    ),
+  );
+
+  @override
+  Future<ModelProviderConfig> cloudProvider(LlmBackendConfig config) async =>
+      provider;
 
   @override
   Future<IntakeDraft> read(AssistantAttachment file) => respond();
@@ -87,6 +108,24 @@ void main() {
     expect(manual, isEmpty);
     await tester.tap(find.text('原件与手工录入'));
     expect(manual, [file]);
+  });
+
+  testWidgets('单据补全授权展示当前供应商和模型，纯文字配置不提供原图入口', (tester) async {
+    reader.respond = () async => order.copyWith(evidence: '实付 18.00');
+    await open(tester);
+    await tester.tap(find.text('模型补全'));
+    await tester.pumpAndSettle();
+    expect(find.text('允许 example.org 补全这份单据？'), findsOneWidget);
+    expect(
+      find.textContaining('https://example.org/v1/chat/completions'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('模型 receipt-model'), findsOneWidget);
+    expect(find.text('仅发送这张原图'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(reader.checks, 1);
+    expect(changes.single.evidence, '实付 18.00');
   });
 
   testWidgets('停止后重新识别的草稿不会被旧请求的迟到结果覆盖', (tester) async {

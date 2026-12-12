@@ -92,6 +92,11 @@ class ReadAgent {
         messages.last['role'] != 'user') {
       throw _invalid;
     }
+    final account = await _adapter.account();
+    if (!account.connected || account.connectionId != connectionId) {
+      throw const DeepSeekException('连接已更改，请重新确认查询。');
+    }
+    final model = account.provider.model;
     final input = <core.LLMMessage>[];
     final system = <String>[
       '你是 ReceiptTamer 的只读报销助手。仅根据用户本次授权的信息和查询结果作答。'
@@ -108,9 +113,7 @@ class ReadAgent {
         case 'user':
           input.add(core.UserMessage.text(text));
         case 'assistant':
-          input.add(
-            core.ModelMessage(model: DeepSeekAdapter.modelId, textOutput: text),
-          );
+          input.add(core.ModelMessage(model: model, textOutput: text));
         default:
           throw _invalid;
       }
@@ -138,7 +141,7 @@ class ReadAgent {
       client: client,
       state: state,
       systemPrompts: system,
-      modelConfig: core.ModelConfig(model: DeepSeekAdapter.modelId),
+      modelConfig: core.ModelConfig(model: model),
       withGeneralPrinciples: false,
       disableSubAgents: true,
       tools: client.schemas.values.toList(growable: false),

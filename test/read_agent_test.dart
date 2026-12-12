@@ -185,6 +185,39 @@ void main() {
     },
   );
 
+  test('自定义接口只用当前连接和模型执行只读工具，拒绝旧连接', () async {
+    const provider = ModelProviderConfig(
+      isDeepSeek: false,
+      endpoint: 'https://example.org/openai/v1',
+      model: 'ledger-reader',
+    );
+    fx.intercept = (req) async => jsonResponse({
+      'data': [
+        {'id': provider.model},
+      ],
+    });
+    final current = await fx.adapter.configure(
+      provider,
+      key: 'sk-test-model-provider',
+    );
+    fx.requests.clear();
+    await expectLater(run(), rejected);
+    expect(fx.requests, isEmpty);
+    id = current.connectionId!;
+    fx.intercept = (_) async => fx.requests.length == 1
+        ? _answer(calls: [_call('first', '{"page":1}')])
+        : _answer(text: '已完成');
+    expect(await run(), '已完成');
+    expect(executed, hasLength(1));
+    expect(fx.requests, hasLength(2));
+    for (final request in fx.requests) {
+      expect(request.url.toString(), '${provider.endpoint}/chat/completions');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['model'], provider.model);
+      expect(body.containsKey('thinking'), isFalse);
+    }
+  });
+
   test(
     'partial responses and empty results never trigger SDK retries',
     () async {

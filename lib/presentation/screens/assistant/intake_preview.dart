@@ -155,8 +155,14 @@ class _IntakePreviewState extends State<IntakePreview>
 
   Future<void> _suggest(IntakeDraft draft) async {
     final LlmBackendConfig config;
+    final ModelProviderConfig? provider;
     try {
       config = await _reader.config();
+      provider =
+          config.isConfigured &&
+              config.backendType == LlmBackendType.openAiCompatible
+          ? await _reader.cloudProvider(config)
+          : null;
     } catch (_) {
       if (mounted) AppNotice.warning(context, '暂时无法读取模型配置');
       return;
@@ -182,7 +188,7 @@ class _IntakePreviewState extends State<IntakePreview>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                local ? '使用本机模型？' : '允许 DeepSeek 补全这份单据？',
+                local ? '使用本机模型？' : '允许 ${provider!.label} 补全这份单据？',
                 style: Theme.of(sheet).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
@@ -191,8 +197,11 @@ class _IntakePreviewState extends State<IntakePreview>
               Text(
                 local
                     ? '仅使用这份单据的文字，内容留在本机。'
-                    : '仅本次发送到 ${DeepSeekAdapter.host}，可能产生费用。不会发送账本、对话或其他附件。',
+                    : '模型 ${provider!.model}\n${provider.endpoint}/chat/completions\n\n'
+                          '仅限本次识别，可能产生费用。不会发送账本、对话或其他附件。',
               ),
+              if (!local && draft.evidence.isNotEmpty)
+                const Text('提取的文字可能含有姓名、地址、单号和金额。'),
               if (!local && allowImage)
                 const Text('整张原图可能包含姓名、地址和电话，只有选择原图时才会发送。'),
               const SizedBox(height: 16),
@@ -227,6 +236,7 @@ class _IntakePreviewState extends State<IntakePreview>
         model: scope,
         consented: true,
         connectionId: config.connectionId,
+        approvedProvider: provider,
         cancelSignal: stop,
       ),
     );

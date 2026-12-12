@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
-import 'package:receipt_tamer/presentation/screens/settings/deepseek_connection_card.dart';
+import 'package:receipt_tamer/data/services/llm_config_service.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
+import 'package:receipt_tamer/presentation/screens/settings/model_provider_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/deepseek_fakes.dart';
@@ -19,7 +21,7 @@ void main() {
         home: Scaffold(
           body: ListView(
             children: [
-              DeepSeekConnectionCard(
+              ModelProviderCard(
                 adapter: fixture.adapter,
                 enabled: true,
                 recognition: false,
@@ -81,5 +83,93 @@ void main() {
     await tap('断开');
     expect((await fixture.adapter.account()).connected, isFalse);
     expect(find.text('粘贴并连接'), findsOneWidget);
+  });
+
+  testWidgets('可从默认模型切换到兼容供应商，验证地址后用该连接提供的模型列表切换', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final fx = DeepSeekFixture();
+    addTearDown(fx.adapter.dispose);
+    fx.intercept = (request) async {
+      expect(request.url.toString(), 'https://api.example.com/v1/models');
+      return jsonResponse({
+        'data': [
+          {'id': 'alpha'},
+          {'id': 'beta'},
+        ],
+      });
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ModelProviderCard(
+                adapter: fx.adapter,
+                enabled: true,
+                recognition: false,
+                sendImages: false,
+                onBusy: (_) {},
+                onRecognitionChanged: (_) {},
+                onImagesChanged: (_) {},
+                onConnectionChanged: () async {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    await tap(find.byType(AppSelectField<bool>));
+    await tap(find.text('自定义（OpenAI 兼容）').last);
+    expect(find.text('前往官网获取密钥'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    await tap(find.text('输入密钥并连接'));
+    expect(find.textContaining('请填写 HTTPS 接口根地址'), findsOneWidget);
+    expect(fx.requests, isEmpty);
+    await tester.enterText(
+      find.byType(TextField).at(0),
+      'https://api.example.com/v1',
+    );
+    await tester.enterText(find.byType(TextField).at(1), 'alpha');
+    await tap(find.text('输入密钥并连接'));
+    expect(
+      find.textContaining('将向 https://api.example.com/v1 验证密钥和模型 alpha'),
+      findsOneWidget,
+    );
+    expect(fx.requests, isEmpty);
+    final secret = find.byWidgetPredicate(
+      (w) => w is TextField && w.obscureText,
+    );
+    await tester.enterText(secret, 'synthetic-custom-model-key');
+    await tester.pump();
+    await tap(find.text('验证并连接'));
+    expect(find.text('已连接 · alpha'), findsOneWidget);
+    expect(find.text('账户余额'), findsNothing);
+    final config = LlmConfigService(adapter: fx.adapter);
+    final initial = await config.load();
+    expect(initial.cloud.endpoint, 'https://api.example.com/v1');
+    expect(initial.cloud.modelName, 'alpha');
+    await tap(find.text('切换模型或供应商'));
+    await tap(find.byType(AppSelectField<String>));
+    await tap(find.text('beta').last);
+    expect(fx.requests, hasLength(1));
+    await tap(find.text('验证并切换模型'));
+    expect(find.text('已连接 · beta'), findsOneWidget);
+    final next = await config.load();
+    expect(next.cloud.modelName, 'beta');
+    expect(next.connectionId, isNot(initial.connectionId));
+    expect(fx.requests, hasLength(2));
   });
 }

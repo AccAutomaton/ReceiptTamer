@@ -280,7 +280,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 context,
                 icon: Icons.tune_outlined,
                 title: '模型管理',
-                subtitle: '本地识别、DeepSeek 连接和用量',
+                subtitle: '本地识别、模型供应商和用量',
                 onTap: () => context.push('/settings/model-management'),
               ),
               _buildListTile(

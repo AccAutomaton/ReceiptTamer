@@ -9,15 +9,15 @@ import '../../../data/services/model_asset_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
-import 'deepseek_connection_card.dart';
+import 'model_provider_card.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
 enum _ModelInstallChoice { importZip, downloadHfMirror, downloadHuggingFace }
 
 class ModelManagementScreen extends ConsumerStatefulWidget {
-  const ModelManagementScreen({super.key, this.deepSeekFirst = false});
+  const ModelManagementScreen({super.key, this.providerOnly = false});
 
-  final bool deepSeekFirst;
+  final bool providerOnly;
 
   @override
   ConsumerState<ModelManagementScreen> createState() =>
@@ -152,7 +152,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     if (_llmConfig.connectionId == null) {
       AppNotice.warning(
         context,
-        '请先连接 DeepSeek',
+        '请先配置模型供应商',
         duration: const Duration(seconds: 4),
       );
       return false;
@@ -443,7 +443,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('模型管理')),
+      appBar: AppBar(title: Text(widget.providerOnly ? '模型供应商' : '模型管理')),
       body: ScrollEdgeFog(
         showBottom: false,
         child: RefreshIndicator(
@@ -458,15 +458,11 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
               16 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
-              if (widget.deepSeekFirst) ...[
-                _buildExternalModelCard(),
+              if (!widget.providerOnly) ...[
+                _buildLocalModelCard(),
                 const SizedBox(height: 16),
               ],
-              _buildLocalModelCard(),
-              if (!widget.deepSeekFirst) ...[
-                const SizedBox(height: 16),
-                _buildExternalModelCard(),
-              ],
+              _buildExternalModelCard(),
             ],
           ),
         ),
@@ -579,7 +575,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     );
   }
 
-  Widget _buildExternalModelCard() => DeepSeekConnectionCard(
+  Widget _buildExternalModelCard() => ModelProviderCard(
     adapter: DeepSeekAdapter.instance,
     enabled: !_isSaving && !_isLoading && !_isModelActionRunning,
     recognition: _llmConfig.backendType == LlmBackendType.openAiCompatible,

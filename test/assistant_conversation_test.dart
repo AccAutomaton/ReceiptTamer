@@ -9,6 +9,7 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 
 class _Chat extends DeepSeekAdapter {
+  ModelProviderConfig provider = const ModelProviderConfig();
   String? connection = 'first';
   final requests = <List<Map<String, String>>>[];
   Future<String> Function() answer = () async => '请先核对配送费。';
@@ -16,7 +17,7 @@ class _Chat extends DeepSeekAdapter {
 
   @override
   Future<DeepSeekAccount> account() async =>
-      DeepSeekAccount(connectionId: connection);
+      DeepSeekAccount(connectionId: connection, provider: provider);
 
   @override
   Future<String> chat({
@@ -67,7 +68,7 @@ void main() {
     chat.connection = null;
     for (final scale in [1.0, 1.4]) {
       await open(tester, scale: scale);
-      final action = find.bySemanticsLabel('连接 DeepSeek');
+      final action = find.bySemanticsLabel('模型供应商');
       expect(action, findsOneWidget);
       expect(tester.getSemantics(action).tooltip, isEmpty);
     }
@@ -78,7 +79,12 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('发送文字'));
     await tester.pumpAndSettle();
-    expect(find.text('发给 DeepSeek？'), findsOneWidget);
+    expect(find.text('发给 ${chat.provider.label}？'), findsOneWidget);
+    expect(
+      find.textContaining('${chat.provider.endpoint}/chat/completions'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('模型 ${chat.provider.model}'), findsOneWidget);
   }
 
   testWidgets('拒绝和失败均保留草稿，逐次授权范围区分本条和最近对话', (tester) async {
@@ -170,6 +176,40 @@ void main() {
     expect(chat.requests, isEmpty);
     expect(find.text('草稿不丢失'), findsOneWidget);
     expect(find.text('连接已更改，请重新确认发送。'), findsOneWidget);
+  });
+
+  testWidgets('自定义供应商显示完整地址和实际模型，换模型清空上下文并作废旧确认', (tester) async {
+    chat.provider = const ModelProviderConfig(
+      isDeepSeek: false,
+      endpoint: 'https://example.org/openai/v1',
+      model: 'lab-1',
+    );
+    await open(tester);
+    expect(find.text('模型供应商'), findsOneWidget);
+    await send(tester, '旧问题');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(find.text('example.org · lab-1'), findsOneWidget);
+    await send(tester, '新问题');
+    // A stale snapshot must be rejected even if a provider implementation
+    // incorrectly reuses an opaque connection ID after changing models.
+    chat.provider = const ModelProviderConfig(
+      isDeepSeek: false,
+      endpoint: 'https://example.org/openai/v1',
+      model: 'lab-2',
+    );
+    chat.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同时发送最近 1 轮对话'));
+    await tester.pumpAndSettle();
+    expect(chat.requests, hasLength(1));
+    expect(find.text('连接已更改，请重新确认发送。'), findsOneWidget);
+    await send(tester, '再问一次');
+    expect(find.textContaining('同时发送最近'), findsNothing);
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(chat.requests.last, hasLength(2));
+    expect(chat.requests.last.toString(), isNot(contains('旧问题')));
   });
 
   test('停止后迟到的回复不覆盖下一轮，切换连接时清空已发送的上下文', () async {

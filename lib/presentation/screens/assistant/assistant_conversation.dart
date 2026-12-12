@@ -242,8 +242,8 @@ class AssistantExchange extends StatelessWidget {
                       : turn.local
                       ? '本机查询'
                       : turn.usesLedger
-                      ? 'DeepSeek · 只读查询'
-                      : 'DeepSeek',
+                      ? '${turn.modelLabel ?? '模型回复'} · 只读查询'
+                      : turn.modelLabel ?? '模型回复',
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: theme.colorScheme.primary,
                   ),

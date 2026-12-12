@@ -23,13 +23,14 @@ class AssistantTurn {
     this.batch,
     this.status,
     this.draft,
+    this.modelLabel,
   });
   final String question, answer;
   final bool local, usesLedger;
   final List<LedgerLink> links;
   final List<AssistantAttachment> files;
   final int sequence;
-  final String? batch, status, draft;
+  final String? batch, status, draft, modelLabel;
 
   String get visibleAnswer => switch (status) {
     '已撤销' => '这批操作已全部撤销。可在操作历史中重做。',
@@ -46,6 +47,7 @@ class AssistantTurn {
     sequence: sequence,
     batch: batch,
     draft: draft,
+    modelLabel: modelLabel,
     status: state ?? status,
   );
 }
@@ -69,6 +71,7 @@ class AssistantSession extends ChangeNotifier {
   /// A dismissed review can leave a gap. Never recycle its approval scope.
   int reserveTurn() => ++_sequence;
   String? _connectionId;
+  ModelProviderConfig? _provider;
   String? _problem;
   String? _pending;
   int _refreshEpoch = 0;
@@ -76,6 +79,15 @@ class AssistantSession extends ChangeNotifier {
 
   List<AssistantTurn> get turns => List.unmodifiable(_turns);
   String? get connectionId => _connectionId;
+  ModelProviderConfig? get provider => _provider;
+  String get modelLabel {
+    final provider = _provider;
+    if (provider == null) return '模型';
+    return provider.modelLabel.startsWith(provider.label)
+        ? provider.modelLabel
+        : '${provider.label} · ${provider.modelLabel}';
+  }
+
   String? get pending => _pending;
   String? get problem => _problem;
   List<AssistantTurn> get _ordinary =>
@@ -190,24 +202,36 @@ class AssistantSession extends ChangeNotifier {
   Future<void> refresh() async {
     final epoch = ++_refreshEpoch;
     final String? id;
+    final ModelProviderConfig? provider;
     try {
       final account = await _adapter.account();
       id = account.connected ? account.connectionId : null;
+      provider = id == null ? null : account.provider;
     } catch (_) {
       if (epoch != _refreshEpoch) return;
-      _resetConnection(null);
-      _problem = '暂时无法读取连接。请检查 DeepSeek 设置。';
+      _resetConnection(null, null);
+      _problem = '暂时无法读取连接。请检查模型供应商设置。';
       notifyListeners();
       return;
     }
-    if (epoch != _refreshEpoch || id == _connectionId) return;
-    _resetConnection(id);
+    if (epoch != _refreshEpoch ||
+        id == _connectionId && _sameProvider(provider)) {
+      return;
+    }
+    _resetConnection(id, provider);
     notifyListeners();
   }
 
-  void _resetConnection(String? id) {
+  bool _sameProvider(ModelProviderConfig? other) =>
+      _provider?.endpoint == other?.endpoint &&
+      _provider?.model == other?.model &&
+      _provider?.label == other?.label &&
+      _provider?.modelLabel == other?.modelLabel;
+
+  void _resetConnection(String? id, ModelProviderConfig? provider) {
     _cancelPending();
     _connectionId = id;
+    _provider = provider;
     _branch = const Uuid().v4();
     _sequence = 0;
     _turns.clear();
@@ -219,6 +243,7 @@ class AssistantSession extends ChangeNotifier {
   /// A credential change during the dialog or request invalidates that turn.
   Future<bool> send({
     required String approvedConnection,
+    ModelProviderConfig? approvedProvider,
     required String text,
     required bool includeContext,
     bool withTools = false,
@@ -226,7 +251,10 @@ class AssistantSession extends ChangeNotifier {
   }) async {
     final question = text.trim();
     if (_pending != null || question.isEmpty) return false;
-    if (approvedConnection != _connectionId) {
+    final provider = _provider;
+    if (approvedConnection != _connectionId ||
+        provider == null ||
+        approvedProvider != null && !_sameProvider(approvedProvider)) {
       _problem = '连接已更改，请重新确认发送。';
       notifyListeners();
       return false;
@@ -242,7 +270,7 @@ class AssistantSession extends ChangeNotifier {
                   '你不能访问账本或附件，不能执行查询、录入、关联或导出。请勿声称已执行这些操作。'
                   '需要具体单据时，请提示用户在应用里核对。不要索取密钥。',
       },
-      if (includeContext)
+      if (includeContext && !withTools)
         for (final turn in _ordinary.skip(_ordinary.length - contextCount)) ...[
           {'role': 'user', 'content': turn.question},
           {'role': 'assistant', 'content': turn.answer},
@@ -282,6 +310,7 @@ class AssistantSession extends ChangeNotifier {
         AssistantTurn(
           question,
           answer.trim(),
+          modelLabel: modelLabel,
           usesLedger: withTools,
           links: withTools ? List.unmodifiable(_reader.links) : const [],
           sequence: reserveTurn(),

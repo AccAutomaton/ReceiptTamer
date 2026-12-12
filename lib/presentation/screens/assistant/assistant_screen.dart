@@ -175,7 +175,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Future<void> _settings() async {
     _inputFocus.unfocus();
-    await context.push('/settings/model-management?section=deepseek');
+    await context.push('/settings/model-management?section=provider');
     if (mounted) await _session.refresh();
   }
 
@@ -369,7 +369,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return;
     }
     final connection = _session.connectionId;
-    if (connection == null) {
+    final provider = _session.provider;
+    if (connection == null || provider == null) {
       await _settings();
       return;
     }
@@ -380,9 +381,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
       useRootNavigator: true,
       isScrollControlled: true,
       builder: (sheet) => _DecisionSheet(
-        title: '发给 DeepSeek？',
+        title: '发给 ${provider.label}？',
         description:
-            '聊天只发送所选文字。选择只读查账后，${DeepSeekAdapter.host} 还会收到本轮查询的日期、金额、数量和匿名引用，最多请求 4 次，可能产生费用。附件不会发送。',
+            '模型 ${provider.model}\n${provider.endpoint}/chat/completions\n\n'
+            '聊天只发送所选文字。选择只读查账后，模型供应商还会收到本轮查询的日期、金额、数量和匿名引用，最多请求 4 次，可能产生费用。附件不会发送。',
         primary: '仅发送本条',
         onPrimary: () => Navigator.pop(sheet, _TextScope.current),
         extra: Column(
@@ -411,6 +413,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest();
     final received = await _session.send(
       approvedConnection: connection,
+      approvedProvider: provider,
       text: text,
       includeContext: choice == _TextScope.recent,
       withTools: choice == _TextScope.ledger,
@@ -507,7 +510,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
-                          problem ?? '正在等待 DeepSeek 回复…',
+                          problem ?? '正在等待 ${_session.modelLabel} 回复…',
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: problem == null
@@ -539,47 +542,49 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _header() {
     final connected = _session.connectionId != null;
     final theme = Theme.of(context);
-    final caption = connected ? 'DeepSeek 已连接' : '连接 DeepSeek';
+    const caption = '模型供应商';
     final scale = MediaQuery.textScalerOf(context).scale(14);
-    final compact = MediaQuery.sizeOf(context).width < 340 || scale > 18;
+    final compact = scale > 20;
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     return Row(
       children: [
         Expanded(
           child: AppTypography.preserveOriginalSize(
-            child: Text(
-              '助手',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                '助手',
+                maxLines: 1,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
         ),
-        if (scale > 24 || (compact && MediaQuery.sizeOf(context).width < 340))
-          IconButton(
-            tooltip: caption,
-            icon: Icon(
-              connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-            ),
-            onPressed: _settings,
-          )
-        else
-          Tooltip(
-            message: caption,
-            excludeFromSemantics: true,
+        Tooltip(
+          message: caption,
+          excludeFromSemantics: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 116 : 160),
             child: TextButton.icon(
               onPressed: _settings,
-              icon: Icon(
-                connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
-                size: 19,
-              ),
-              label: Text(
-                compact ? (connected ? '已连接' : '连接') : caption,
-                semanticsLabel: caption,
+              icon: compact
+                  ? null
+                  : Icon(
+                      connected
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_outlined,
+                      size: 19,
+                    ),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(caption),
               ),
             ),
           ),
+        ),
         IconButton(
           tooltip: '操作历史',
           onPressed: _session.pending == null ? () => _rewind() : null,

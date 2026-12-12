@@ -29,6 +29,16 @@ Future<File> _fixture() async {
 
 class _Adapter extends DeepSeekAdapter {
   final requests = <LlmRequest>[];
+  static const provider = ModelProviderConfig(
+    isDeepSeek: false,
+    endpoint: 'https://example.org/v1',
+    model: 'receipt-reader',
+    images: true,
+  );
+
+  @override
+  Future<DeepSeekAccount> account() async =>
+      const DeepSeekAccount(connectionId: 'current', provider: provider);
 
   @override
   Future<String> recognizeOnce({
@@ -48,11 +58,11 @@ class _Config extends LlmConfigService {
   _Config(DeepSeekAdapter adapter) : super(adapter: adapter);
 
   @override
-  Future<LlmBackendConfig> load() async => const LlmBackendConfig(
+  Future<LlmBackendConfig> load() async => LlmBackendConfig(
     backendType: LlmBackendType.openAiCompatible,
     cloud: OpenAiCompatibleConfig(
-      endpoint: 'test',
-      modelName: 'test',
+      endpoint: _Adapter.provider.endpoint,
+      modelName: _Adapter.provider.model,
       isMultimodal: true,
     ),
     connectionId: 'current',
@@ -180,6 +190,7 @@ void main() {
     final file = await _fixture();
     final adapter = _Adapter();
     final reader = IntakeReader(config: _Config(adapter));
+    final provider = await reader.cloudProvider(await reader.config());
     final item = _parse(
       '商家名称：手工商家\n实付金额 39.50',
     ).copyWith(path: file.path, hash: await intakeDigest(file.path));
@@ -197,11 +208,26 @@ void main() {
     await expectLater(ask(item, consent: false), throwsStateError);
     await expectLater(ask(item, id: 'old'), throwsStateError);
     await expectLater(
+      reader.suggest(
+        item,
+        model: IntakeModel.cloudText,
+        consented: true,
+        connectionId: 'current',
+        approvedProvider: const ModelProviderConfig(
+          isDeepSeek: false,
+          endpoint: 'https://previous.example.org/v1',
+          model: 'receipt-reader',
+        ),
+      ),
+      throwsA(isA<DeepSeekException>()),
+    );
+    await expectLater(
       ask(item.copyWith(path: 'invoice.pdf'), model: IntakeModel.cloudImage),
       throwsFormatException,
     );
     expect(adapter.requests, isEmpty);
     final proposed = await ask(item);
+    expect(proposed.source, '${provider.modelLabel} 文字');
     final text = adapter.requests.single;
     expect(text.imageBytes, isNull);
     expect(text.prompt, contains('手工商家'));

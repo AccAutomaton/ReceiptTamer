@@ -10,6 +10,7 @@ import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/models/ocr_text_block.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/llm_prompt_service.dart';
 import 'package:receipt_tamer/data/services/ocr_service.dart';
@@ -138,11 +139,23 @@ class IntakeReader {
 
   Future<LlmBackendConfig> config() => _config.load();
 
+  Future<ModelProviderConfig> cloudProvider(LlmBackendConfig config) async {
+    final account = await _config.adapter.account();
+    if (!account.connected ||
+        account.connectionId != config.connectionId ||
+        account.provider.endpoint != config.cloud.endpoint ||
+        account.provider.model != config.cloud.modelName) {
+      throw const DeepSeekException('模型供应商已更改，请重新确认。');
+    }
+    return account.provider;
+  }
+
   Future<IntakeDraft> suggest(
     IntakeDraft draft, {
     required IntakeModel model,
     required bool consented,
     String? connectionId,
+    ModelProviderConfig? approvedProvider,
     Future<void>? cancelSignal,
   }) async {
     if (!consented || draft.hash.isEmpty || draft.multiple) {
@@ -164,6 +177,12 @@ class IntakeReader {
         type,
       );
       return _parser.merge(draft, result, '本机 MNN');
+    }
+    if (approvedProvider != null &&
+        (connectionId != current.connectionId ||
+            approvedProvider.endpoint != current.cloud.endpoint ||
+            approvedProvider.model != current.cloud.modelName)) {
+      throw const DeepSeekException('模型供应商已更改，请重新确认。');
     }
     if (current.backendType != LlmBackendType.openAiCompatible ||
         connectionId == null ||
@@ -204,7 +223,7 @@ class IntakeReader {
     return _parser.merge(
       draft,
       LlmResultParser.parse(response, type),
-      image ? 'DeepSeek 原图' : 'DeepSeek 文字',
+      '${approvedProvider?.modelLabel ?? current.cloud.modelName} ${image ? '原图' : '文字'}',
     );
   }
 }

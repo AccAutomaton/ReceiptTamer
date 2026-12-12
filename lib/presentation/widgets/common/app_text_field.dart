@@ -546,6 +546,7 @@ class AppSelectField<T> extends StatelessWidget {
   final String? errorText;
   final String? helperText;
   final bool enabled;
+  final bool isExpanded;
   final bool required;
   final FocusNode? focusNode;
   final Widget Function(T)? leadingBuilder;
@@ -561,6 +562,7 @@ class AppSelectField<T> extends StatelessWidget {
     this.errorText,
     this.helperText,
     this.enabled = true,
+    this.isExpanded = false,
     this.required = false,
     this.focusNode,
     this.leadingBuilder,
@@ -640,6 +642,7 @@ class AppSelectField<T> extends StatelessWidget {
         DropdownButtonHideUnderline(
           child: DropdownButtonFormField<T>(
             initialValue: value,
+            isExpanded: isExpanded,
             elevation: 0,
             items: options.map((option) {
               return DropdownMenuItem<T>(

@@ -8,10 +8,11 @@ import '../../../data/services/ai_use_disclosure_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
+import 'model_provider_editor.dart';
 
 /// Connecting an account does not change how the two entry forms work.
-class DeepSeekConnectionCard extends StatefulWidget {
-  const DeepSeekConnectionCard({
+class ModelProviderCard extends StatefulWidget {
+  const ModelProviderCard({
     super.key,
     required this.adapter,
     required this.enabled,
@@ -33,16 +34,17 @@ class DeepSeekConnectionCard extends StatefulWidget {
   final ValueChanged<bool> onBusy;
 
   @override
-  State<DeepSeekConnectionCard> createState() => _DeepSeekConnectionCardState();
+  State<ModelProviderCard> createState() => _ModelProviderCardState();
 }
 
-class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
+class _ModelProviderCardState extends State<ModelProviderCard>
     with AutomaticKeepAliveClientMixin {
   DeepSeekAccount? _account;
   String? _error;
   int _revision = 0;
   bool _busy = false;
   bool _month = false;
+  bool _editing = false;
   bool get _enabled => widget.enabled && !_busy;
 
   @override
@@ -93,7 +95,10 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
     try {
       final updated = await action();
       if (!mounted) return;
-      setState(() => _account = updated);
+      setState(() {
+        _account = updated;
+        _editing = false;
+      });
       if (changesConnection) await widget.onConnectionChanged();
     } on DeepSeekException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -132,7 +137,19 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
     }
   }
 
-  Future<void> _connect({bool paste = false}) async {
+  Future<void> _connect(
+    ModelProviderConfig provider, {
+    bool paste = false,
+    bool reuse = false,
+  }) async {
+    if (!_enabled) return;
+    if (reuse) {
+      await _run(
+        () => widget.adapter.configure(provider),
+        changesConnection: true,
+      );
+      return;
+    }
     String? value;
     if (paste) {
       try {
@@ -149,12 +166,15 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
     } else {
       value = await showDialog<String>(
         context: context,
-        builder: (_) => const _KeyDialog(),
+        builder: (_) => _KeyDialog(provider),
       );
     }
     if (!mounted || value == null) return;
     final key = value;
-    await _run(() => widget.adapter.connect(key), changesConnection: true);
+    await _run(
+      () => widget.adapter.configure(provider, key: key),
+      changesConnection: true,
+    );
   }
 
   Future<void> _revoke(String id) async {
@@ -171,11 +191,11 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
       context: context,
       builder: (dialogContext) => GlassAlertDialog(
         scrollable: true,
-        title: Text(legacy ? '删除旧连接？' : '断开 DeepSeek？'),
+        title: Text(legacy ? '删除旧连接？' : '断开当前连接？'),
         content: Text(
           legacy
               ? '将从本机移除所有已停用的旧配置和密钥。'
-              : '将清除本机连接密钥并停用云端识别。需要撤销密钥时，请到 DeepSeek 官网删除。',
+              : '将清除本机连接密钥并停用云端识别。需要撤销密钥时，请到对应供应商的平台删除。',
         ),
         actions: [
           TextButton(
@@ -203,6 +223,8 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
     final colors = theme.colorScheme;
     final account = _account;
     final connected = account?.connected == true;
+    final editing = _editing || !connected;
+    final provider = account?.provider ?? const ModelProviderConfig();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -222,17 +244,28 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('DeepSeek', style: theme.textTheme.titleLarge),
                       Text(
-                        connected ? '已连接 · V4.1 Flash' : 'V4.1 Flash',
-                        style: theme.textTheme.bodySmall,
+                        editing
+                            ? (connected ? '更改连接' : '云端模型')
+                            : provider.label,
+                        style: theme.textTheme.titleLarge,
                       ),
+                      if (!editing)
+                        Text(
+                          '已连接 · ${provider.modelLabel}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      if (!editing && !provider.isDeepSeek)
+                        Text(
+                          provider.endpoint,
+                          style: theme.textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ),
-                if (connected)
+                if (!editing)
                   IconButton(
-                    tooltip: '刷新账户余额',
+                    tooltip: provider.isDeepSeek ? '刷新账户余额' : '重新验证连接',
                     onPressed: _enabled
                         ? () => _run(
                             widget.adapter.refresh,
@@ -260,31 +293,33 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
                 TextButton(onPressed: _readLocal, child: const Text('重试')),
               const SizedBox(height: 8),
             ],
-            if (account != null && !connected) ...[
-              const Text('在 DeepSeek 开放平台登录并创建 API Key。返回这里连接，验证时只查询余额和模型列表。'),
-              const SizedBox(height: 12),
+            if (account != null && editing)
+              ModelProviderEditor(
+                key: ValueKey(account.connectionId),
+                account: account,
+                enabled: _enabled,
+                onConnect: _connect,
+                onOpenPlatform: _openPlatform,
+                onCancel: () => setState(() {
+                  _error = null;
+                  _editing = false;
+                }),
+              ),
+            if (account != null && !editing) ...[
               OutlinedButton.icon(
-                onPressed: _enabled ? _openPlatform : null,
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('前往官网获取密钥'),
+                onPressed: _enabled
+                    ? () => setState(() {
+                        _editing = true;
+                        _error = null;
+                      })
+                    : null,
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: const Text('切换模型或供应商'),
               ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: _enabled ? () => _connect(paste: true) : null,
-                icon: const Icon(Icons.content_paste_rounded, size: 18),
-                label: const Text('粘贴并连接'),
-              ),
-              TextButton(
-                onPressed: _enabled ? _connect : null,
-                child: const Text('手动输入密钥'),
-              ),
-              Text(
-                '密钥加密保存在本机。连接后可使用助手，表单识别需单独启用。',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            if (account != null && connected) ...[
-              _balances(theme, account),
+              if (provider.isDeepSeek) ...[
+                const SizedBox(height: 12),
+                _balances(theme, account),
+              ],
               if (!account.available)
                 Text('余额不足，请充值后刷新余额。', style: TextStyle(color: colors.error)),
               const SizedBox(height: 16),
@@ -304,7 +339,7 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
                   value: widget.sendImages,
                   onChanged: _enabled ? widget.onImagesChanged : null,
                   title: const Text('直接发送图片'),
-                  subtitle: const Text('首次传图会单独确认。PDF 始终只发送提取的文字。'),
+                  subtitle: const Text('上传图片需单独授权。PDF 只发送提取的文字。'),
                 ),
               Align(
                 alignment: Alignment.centerLeft,
@@ -320,13 +355,14 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   TextButton(
-                    onPressed: _enabled ? _connect : null,
+                    onPressed: _enabled ? () => _connect(provider) : null,
                     child: const Text('更换密钥'),
                   ),
-                  TextButton(
-                    onPressed: _enabled ? _openPlatform : null,
-                    child: const Text('官网管理'),
-                  ),
+                  if (provider.isDeepSeek)
+                    TextButton(
+                      onPressed: _enabled ? _openPlatform : null,
+                      child: const Text('官网管理'),
+                    ),
                   TextButton(
                     onPressed: _enabled
                         ? () => _confirmRemoval(legacy: false)
@@ -344,7 +380,7 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
               Text(
                 account.canReuseLegacy
                     ? '可以用原有的 DeepSeek 官方密钥重新验证。验证时只查询余额和模型列表。'
-                    : '旧配置不会发送给 DeepSeek。可从本机删除这些配置。',
+                    : '旧配置保存在本机，可随时删除。',
                 style: theme.textTheme.bodySmall,
               ),
               Wrap(
@@ -470,17 +506,15 @@ class _DeepSeekConnectionCardState extends State<DeepSeekConnectionCard>
             ),
           ),
         const SizedBox(height: 6),
-        Text(
-          '仅统计当前连接在这台设备上的请求。费用以 DeepSeek 官方账单为准。',
-          style: theme.textTheme.bodySmall,
-        ),
+        Text('仅统计当前连接在这台设备上的请求。费用以供应商账单为准。', style: theme.textTheme.bodySmall),
       ],
     );
   }
 }
 
 class _KeyDialog extends StatefulWidget {
-  const _KeyDialog();
+  const _KeyDialog(this.provider);
+  final ModelProviderConfig provider;
 
   @override
   State<_KeyDialog> createState() => _KeyDialogState();
@@ -498,11 +532,14 @@ class _KeyDialogState extends State<_KeyDialog> {
   @override
   Widget build(BuildContext context) => GlassAlertDialog(
     scrollable: true,
-    title: const Text('连接 DeepSeek'),
+    title: const Text('输入 API Key'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text('仅向 api.deepseek.com 验证密钥，验证成功后再保存到本机。'),
+        Text(
+          '将向 ${widget.provider.endpoint} 验证密钥和模型 ${widget.provider.model}。'
+          '${widget.provider.isDeepSeek ? "同时查询账户余额。" : ""}验证成功后加密保存在本机。',
+        ),
         const SizedBox(height: 16),
         TextField(
           controller: _controller,

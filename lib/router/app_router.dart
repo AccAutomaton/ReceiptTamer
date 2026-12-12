@@ -301,7 +301,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/model-management',
         name: 'model_management',
         builder: (context, state) => ModelManagementScreen(
-          deepSeekFirst: state.uri.queryParameters['section'] == 'deepseek',
+          providerOnly: const {
+            'provider',
+            'deepseek',
+          }.contains(state.uri.queryParameters['section']),
         ),
       ),
       GoRoute(
