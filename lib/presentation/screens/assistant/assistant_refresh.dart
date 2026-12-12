@@ -8,9 +8,13 @@ import '../../widgets/common/app_notice.dart';
 
 /// Refresh is separate from the transaction. A failed repaint must not re-run
 /// a receipt or make an already committed action look safe to resubmit.
-Future<void> refreshLedger(BuildContext context) async {
+Future<void> refreshLedger(
+  BuildContext context, {
+  ProviderContainer? owner,
+}) async {
   try {
-    final container = ProviderScope.containerOf(context, listen: false);
+    final container =
+        owner ?? ProviderScope.containerOf(context, listen: false);
     container.read(ledgerDataRevisionProvider.notifier).markChanged();
     final filter = container.read(bills.invoiceProvider).filterOrderId;
     container.invalidate(orders.orderCountProvider);

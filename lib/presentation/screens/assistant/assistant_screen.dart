@@ -81,7 +81,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (id == null) return;
       _tasks.consumeOpen();
       _inputFocus.unfocus();
-      final found = _tasks.pending.any((e) => e.id == id);
+      final found =
+          _tasks.pending.any((e) => e.id == id) ||
+          _tasks.links.any((e) => e.id == id);
       setState(() => _selectedId = found ? id : null);
       _toLatest();
       if (!found && _session.pending == null) {
@@ -102,6 +104,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }) async {
     if (_asking || _picking || _session.pending != null) {
       AppNotice.info(context, '请先停止或完成当前操作。');
+      return;
+    }
+    if (_tasks.autoSave &&
+        _tasks.pending.any(
+          (t) => _tasks.isRunning(t.id) && t.branch == _session.branch,
+        )) {
+      AppNotice.info(context, '本轮附件仍在处理，请先停止或等待完成后再回退。');
       return;
     }
     if (keep == _session.turns.length) {
@@ -137,6 +146,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ),
             ),
           );
+      if (mounted) unawaited(_tasks.refreshLinks());
       if (mounted && result != null) {
         _toLatest();
         AppNotice.info(context, result);
@@ -233,6 +243,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     String text,
     List<AssistantAttachment> files, {
     AssistantTask? resume,
+    LinkBatch? links,
   }) async {
     if (_asking || _session.pending != null || _picking) {
       AppNotice.info(context, '请先完成或停止当前操作。');
@@ -249,7 +260,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _asking = true;
     final generation = LedgerCoordinator.generation;
     final branch = _session.branch;
-    final turn = _session.reserveTurn();
+    final turn =
+        resume != null && resume.branch == branch && _tasks.isRunning(resume.id)
+        ? resume.turn
+        : _session.reserveTurn();
     var committed = false;
     try {
       await Navigator.of(context, rootNavigator: true).push<void>(
@@ -258,6 +272,30 @@ class _AssistantScreenState extends State<AssistantScreen> {
             files: files,
             request: text,
             resume: resume,
+            links: links,
+            onSaved: (receipt) {
+              if (!mounted ||
+                  committed ||
+                  generation != LedgerCoordinator.generation) {
+                return;
+              }
+              final remaining = files.length - receipt.consumed.length;
+              committed = _session.committed(
+                branch: branch,
+                turn: turn,
+                batch: receipt.batch,
+                request: text,
+                files: files,
+                confirmation: [
+                  '已自动保存 ${receipt.consumed.length} 份单据。',
+                  if (receipt.links > 0) '按店铺授权关联了 ${receipt.links} 笔订单。',
+                  if (receipt.review) '还有待核对的发票关联。',
+                  if (remaining > 0) '另有 $remaining 份留在待办。',
+                  '可在操作历史中撤销。',
+                ].join(),
+              );
+              if (!committed) AppNotice.info(context, '单据已保存，可在操作历史查看。');
+            },
             branch: branch,
             turn: turn,
             onConsumed: (path) {
@@ -279,6 +317,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 branch: branch,
                 turn: turn,
                 batch: batch,
+                confirmation: links == null ? null : "已确认发票关联，可在操作历史中撤销。",
                 request: text,
                 files: files,
               );
@@ -386,7 +425,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final turns = _session.turns;
     final pending = _session.pending != null;
     final problem = _session.problem;
-    final hasTasks = _tasks.pending.isNotEmpty;
+    final hasTasks = _tasks.pending.isNotEmpty || _tasks.links.isNotEmpty;
     if (turns.isEmpty &&
         !pending &&
         problem == null &&
@@ -433,9 +472,21 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 onOpen: _open,
                 onNotifications: _notifications,
                 notificationsEnabled: _tasks.enabled,
+                autoSave: _tasks.autoSave,
                 onRemove: (file) => setState(() => _files.remove(file)),
               ),
-            if (hasTasks)
+            for (final batch in _tasks.links)
+              Card(
+                child: ListTile(
+                  selected: _selectedId == batch.id,
+                  leading: const Icon(Icons.link_rounded),
+                  title: Text('${batch.invoiceIds.length} 张发票待核对关联'),
+                  subtitle: const Text('已保存至账本，点按选择订单'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _review('核对已保存发票的关联', const [], links: batch),
+                ),
+              ),
+            if (_tasks.pending.isNotEmpty)
               TaskPanel(
                 hub: _tasks,
                 selectedId: _selectedId,
@@ -590,7 +641,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 final (label, icon) = switch ((busy, hasText, enabled)) {
                   (true, _, _) => ('停止等待', Icons.stop_rounded),
                   (_, false, true) => (
-                    '识别并预览附件',
+                    _tasks.autoSave ? '识别并自动保存清晰单据' : '识别并预览附件',
                     Icons.document_scanner_outlined,
                   ),
                   _ => ('发送文字', Icons.arrow_upward_rounded),

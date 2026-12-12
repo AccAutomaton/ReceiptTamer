@@ -6,6 +6,8 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
+import 'learning_screen.dart';
+
 Future<void> showTaskNotifications(BuildContext context, TaskHub hub) =>
     showGlassContentBottomSheet<void>(
       context: context,
@@ -78,6 +80,15 @@ class _SettingsState extends State<_Settings> {
             ),
             if (_error != null)
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            const SizedBox(height: 12),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('自动保存与关联'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _busy ? null : () => openLearning(context),
+            ),
             const SizedBox(height: 18),
             FilledButton(
               onPressed: _busy ? null : () => Navigator.pop(context),
@@ -263,6 +274,11 @@ class _TaskPanelState extends State<TaskPanel> {
                       color: colors.primary,
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: '自动保存与关联',
+                  onPressed: () => openLearning(context),
+                  icon: const Icon(Icons.auto_awesome_outlined),
                 ),
                 IconButton(
                   tooltip: '进度通知设置',

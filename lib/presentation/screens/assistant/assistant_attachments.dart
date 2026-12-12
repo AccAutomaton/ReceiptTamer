@@ -102,6 +102,7 @@ class AssistantAttachments extends StatelessWidget {
     required this.onRemove,
     this.onNotifications,
     this.notificationsEnabled = false,
+    this.autoSave = false,
   });
 
   final List<AssistantAttachment> items;
@@ -109,6 +110,7 @@ class AssistantAttachments extends StatelessWidget {
   final ValueChanged<AssistantAttachment> onRemove;
   final VoidCallback? onNotifications;
   final bool notificationsEnabled;
+  final bool autoSave;
 
   @override
   Widget build(BuildContext context) {
@@ -128,7 +130,7 @@ class AssistantAttachments extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '识别查重或手工录入',
+                    autoSave ? '已开自动保存，输入“先看看”可仅预览' : '识别查重或手工录入',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

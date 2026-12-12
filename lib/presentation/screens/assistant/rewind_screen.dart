@@ -7,6 +7,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 
 import 'assistant_refresh.dart';
+import 'learning_screen.dart';
 
 enum _Mode { both, ledger, chat }
 
@@ -194,6 +195,12 @@ class _RewindScreenState extends State<RewindScreen> {
           leading: BackButton(onPressed: _back),
           title: Text(_preview ? (_redo ? '预览重做' : '预览回退') : '操作历史'),
           actions: [
+            if (!_preview)
+              IconButton(
+                tooltip: '自动保存与关联',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => openLearning(context),
+              ),
             if (!_preview && widget.onNotifications != null)
               IconButton(
                 tooltip: '进度通知设置',

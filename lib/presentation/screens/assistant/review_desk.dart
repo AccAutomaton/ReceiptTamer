@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'learning_screen.dart';
 import '../../../application/assistant/assistant_attachment.dart';
 import '../../../application/assistant/task_hub.dart';
 import '../../../application/assistant/task_store.dart';
@@ -25,6 +27,8 @@ class ReviewDesk extends StatefulWidget {
     required this.turn,
     required this.onCommitted,
     this.resume,
+    this.links,
+    this.onSaved,
   });
   final List<AssistantAttachment> files;
   final String request;
@@ -32,6 +36,8 @@ class ReviewDesk extends StatefulWidget {
   final String branch;
   final int turn;
   final AssistantTask? resume;
+  final LinkBatch? links;
+  final ValueChanged<AutoReceipt>? onSaved;
 
   @override
   State<ReviewDesk> createState() => _ReviewDeskState();
@@ -45,13 +51,22 @@ class _ReviewDeskState extends State<ReviewDesk> {
     super.initState();
     LedgerCoordinator.restored.addListener(_invalidate);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_prepare(widget.resume));
+      if (!mounted) return;
+      if (widget.links != null) {
+        setState(() => _processing = false);
+        unawaited(_changed(const []));
+      } else {
+        unawaited(_prepare(widget.resume));
+      }
     });
   }
 
   final hub = TaskHub.instance;
   AssistantTask? _task;
   bool _processing = true;
+  AutoReceipt? _receipt;
+  final _preselected = <int>{};
+  bool get linking => widget.links != null;
   String? _interruption;
   Future<void> _prepare(AssistantTask? previous) async {
     if (_instance != LedgerCoordinator.generation) return;
@@ -62,12 +77,21 @@ class _ReviewDeskState extends State<ReviewDesk> {
     try {
       final originals = widget.files;
       final consume = widget.onConsumed;
+      final saved = widget.onSaved;
+      final owner = ProviderScope.containerOf(context, listen: false);
+      final routeContext = context;
       final result = await hub.submit(
         files: widget.files,
         branch: widget.branch,
         turn: widget.turn,
         request: widget.request,
         resume: previous,
+        onSaved: (receipt) {
+          if (_instance != LedgerCoordinator.generation) return;
+          _receipt = receipt;
+          unawaited(refreshLedger(routeContext, owner: owner));
+          saved?.call(receipt);
+        },
         onReady: (task) {
           if (previous == null) {
             for (final file in originals) {
@@ -78,6 +102,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
         },
       );
       if (!mounted || _instance != LedgerCoordinator.generation) return;
+      if (_receipt != null || result.phase == 'completed') {
+        if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+        return;
+      }
       setState(() {
         _task = result;
         files
@@ -126,7 +154,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
                 ),
               const SizedBox(height: 16),
               if (_interruption == null && task != null)
-                const Text('可以离开本页。返回助手可查看进度，核对后再保存。'),
+                const Text('可以离开本页。助手将按你的保存设置处理，需要核对的单据会留在待办。'),
               if (_interruption != null)
                 FilledButton(
                   onPressed: () => _prepare(task ?? widget.resume),
@@ -202,11 +230,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
     final ticket = ++generation;
     setState(() {
       selected.clear();
+      _preselected.clear();
       snapshot = null;
       drafts = List.unmodifiable(items);
       suggestions = const [];
       warning = null;
-      searching = !duplicatesOnly && items.any((d) => d.canSave);
+      searching = linking || !duplicatesOnly && items.any((d) => d.canSave);
     });
     if (items.isNotEmpty && _task != null) {
       try {
@@ -224,11 +253,18 @@ class _ReviewDeskState extends State<ReviewDesk> {
     if (!mounted || generation != ticket || !searching) return;
     try {
       final before = await journal.snapshot();
-      final result = onlyInvoices
+      final result = linking
+          ? await journal.savedPreview(widget.links!)
+          : onlyInvoices
           ? <PairPreview>[]
           : await const PairReview().preview(drafts);
+      final automatic = previewOnly || linking
+          ? <int, PairChoice>{}
+          : await journal.preselect(result);
       if (mounted && generation == ticket) {
         setState(() {
+          selected.addAll(automatic);
+          _preselected.addAll(automatic.keys);
           suggestions = result;
           snapshot = before;
         });
@@ -244,7 +280,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
 
   Future<void> _save() async {
     final current = snapshot;
-    if (current == null || committing || previewOnly || ready == 0) return;
+    if (current == null ||
+        committing ||
+        previewOnly ||
+        (linking ? selected.isEmpty : ready == 0)) {
+      return;
+    }
     final ticket = generation;
     final plan = JournalPlan(
       snapshot: current,
@@ -254,6 +295,9 @@ class _ReviewDeskState extends State<ReviewDesk> {
       drafts: drafts,
       selected: selected,
       onlyInvoices: onlyInvoices,
+      preselected: _preselected,
+      reviewBatch: widget.links?.id,
+      reviewed: true,
     );
     final n = plan.accepted.values.where((item) => item.isInvoice).length;
     final links = selected.values.fold<int>(0, (s, c) => s + c.orders.length);
@@ -261,13 +305,18 @@ class _ReviewDeskState extends State<ReviewDesk> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialog) => GlassAlertDialog(
-        title: const Text('确认本次入库？'),
+        title: Text(linking ? '确认本次关联？' : '确认本次入库？'),
         scrollable: true,
         content: Text(
           [
-            '新增 ${ready - n} 笔订单、$n 张发票，建立 $links 条关联。',
+            if (linking)
+              '为已保存的发票建立 $links 条关联。'
+            else
+              '新增 ${ready - n} 笔订单、$n 张发票，建立 $links 条关联。',
+            if (_preselected.isNotEmpty)
+              '其中有 ${_preselected.length} 张发票按店铺授权预选。',
             if (remaining > 0) '另外 $remaining 份将保留在草稿中。',
-            if (links > 0) '关联只使用你选中的订单组合。',
+            if (links > 0) '只关联本页选中的组合。人工选择将用于本机核对匹配准确性。',
             '可在 30 天内从操作历史撤销。后续手工修改受保护。',
           ].join('\n'),
         ),
@@ -297,6 +346,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
       );
       if (!mounted) return;
       widget.onCommitted(batch);
+      await hub.refreshLinks();
       final consumed = plan.accepted.values.map((d) => d.path).toSet();
       await _finish(
         files
@@ -341,7 +391,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
               ].where((s) => s.isNotEmpty).join('  '),
             ),
             const SizedBox(height: 8),
+            if (item.hasHistoricalAlternative) const Text('已有订单中还有其他可能组合。'),
             if (!item.complete) const Text('搜索范围有限，尚未检查全部组合。'),
+            if (_preselected.contains(bill.key))
+              const Text('已按店铺授权预选，点按组合可取消。'),
             if (item.historyConflict) const Text('历史销售方对应多家店，请核对门店。'),
             if (item.overlap) const Text('其他发票也有相同候选，订单只能选择一次。'),
             if (item.choices.isEmpty) const Text('没有找到合适的订单，可先保留待关联状态。'),
@@ -373,6 +426,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
           onTap: conflict
               ? null
               : () => setState(() {
+                  _preselected.remove(bill.key);
                   if (chosen) {
                     selected.remove(bill.key);
                   } else {
@@ -430,12 +484,32 @@ class _ReviewDeskState extends State<ReviewDesk> {
     );
   }
 
+  Future<void> _settings() async {
+    await openLearning(context);
+    if (mounted && !committing) await _changed(drafts);
+  }
+
+  Future<void> _dismissReview() async {
+    try {
+      await journal.dismissLinks(widget.links!);
+      await hub.refreshLinks();
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '待办已变化，请返回助手重新核对。');
+    }
+  }
+
   @override
   Widget build(BuildContext context) =>
       _instance != LedgerCoordinator.generation
       ? Scaffold(
           appBar: AppBar(title: const Text('核对已结束')),
           body: const Center(child: Text('账本已还原，请重新选择单据。')),
+        )
+      : _receipt != null
+      ? Scaffold(
+          appBar: AppBar(title: const Text('已自动保存')),
+          body: const Center(child: Text('可返回助手查看本批回执和待办。')),
         )
       : _processing || _interruption != null
       ? _progress()
@@ -444,7 +518,22 @@ class _ReviewDeskState extends State<ReviewDesk> {
           child: AbsorbPointer(
             absorbing: committing,
             child: Scaffold(
-              appBar: AppBar(title: Text(duplicatesOnly ? '本机查重' : '核对单据')),
+              appBar: AppBar(
+                title: Text(
+                  linking
+                      ? '核对关联'
+                      : duplicatesOnly
+                      ? '本机查重'
+                      : '核对单据',
+                ),
+                actions: [
+                  IconButton(
+                    tooltip: '自动保存与关联',
+                    onPressed: _settings,
+                    icon: const Icon(Icons.tune_rounded),
+                  ),
+                ],
+              ),
               body: SafeArea(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -452,23 +541,26 @@ class _ReviewDeskState extends State<ReviewDesk> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        '${files.length} 份原件 · 预览不会改动账本',
+                        linking
+                            ? '单据已保存，请确认对应的订单。'
+                            : '${files.length} 份原件 · 预览不会改动账本',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      if (widget.request.isNotEmpty)
+                      if (!linking && widget.request.isNotEmpty)
                         Text(
                           widget.request,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                         ),
                       const SizedBox(height: 12),
-                      IntakePreview(
-                        key: const ValueKey('intake-preview'),
-                        files: List.unmodifiable(files),
-                        initialDrafts: drafts,
-                        onChanged: _changed,
-                        onManual: _manual,
-                      ),
+                      if (!linking)
+                        IntakePreview(
+                          key: const ValueKey('intake-preview'),
+                          files: List.unmodifiable(files),
+                          initialDrafts: drafts,
+                          onChanged: _changed,
+                          onManual: _manual,
+                        ),
                       if (searching) ...[
                         const LinearProgressIndicator(),
                         const Text('正在本机核对历史关联…'),
@@ -491,13 +583,27 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       ],
                       if (snapshot != null &&
                           !searching &&
-                          ready > 0 &&
+                          (linking ? selected.isNotEmpty : ready > 0) &&
                           !previewOnly) ...[
                         const SizedBox(height: 18),
                         FilledButton.icon(
                           icon: const Icon(Icons.check_rounded),
                           onPressed: committing ? null : _save,
-                          label: Text(committing ? '正在保存…' : '核对并保存 $ready 份'),
+                          label: Text(
+                            committing
+                                ? '正在保存…'
+                                : linking
+                                ? '确认关联 ${selected.length} 张发票'
+                                : '核对并保存 $ready 份',
+                          ),
+                        ),
+                      ],
+                      if (linking && !searching && !committing) ...[
+                        if (suggestions.isEmpty)
+                          const Text('暂无可核对的发票，请检查关联状态。'),
+                        TextButton(
+                          onPressed: _dismissReview,
+                          child: const Text('保留现状，移除此提醒'),
                         ),
                       ],
                     ],
