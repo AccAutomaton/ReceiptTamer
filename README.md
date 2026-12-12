@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/version-1.0.0-2B716C" alt="Version 1.0.0">
     <img src="https://img.shields.io/badge/platform-Android%207.0%2B-2B716C" alt="Android 7.0+">
     <img src="https://img.shields.io/badge/architecture-arm64--v8a-52686A" alt="arm64-v8a">
-    <img src="https://img.shields.io/badge/Flutter-3.41-52686A" alt="Flutter 3.41">
+    <img src="https://img.shields.io/badge/Flutter-3.50-52686A" alt="Flutter 3.50">
   </p>
 </div>
 
@@ -160,7 +160,7 @@ Repository + 业务 Service
 
 主要技术：
 
-- Flutter 3.41、Dart 3.11、Material 3、GoRouter。
+- Flutter 3.50、Dart 3.14、Material 3、GoRouter。
 - Riverpod 3、Freezed、JSON Serializable。
 - SQLite / sqflite，当前数据库版本为 2。
 - Syncfusion PDF、XlsIO 与 DatePicker 用于材料生成和日期选择。
@@ -185,34 +185,35 @@ lib/
 │   └── widgets/
 └── router/
 
-android/app/src/main/
-├── kotlin/          # Android 桥接、存储、OCR/LLM 调度
-├── cpp/             # MNN JNI
-├── jniLibs/         # arm64-v8a 原生库
+android/app/
+├── src/main/kotlin/ # Android 桥接、存储、OCR/LLM 调度
+├── src/main/cpp/    # MNN JNI
+├── src/main/jniLibs/ # arm64-v8a 原生库
 └── libs/            # RapidOcrAndroidOnnx AAR
 
 assets/              # 字体、隐私政策和开源信息
 test/                # 单元、Widget、SQLite 性能与 Golden 测试
-integration_test/    # Android profile 流程
+integration_test/    # 原生 PDF 与 OCR、Android profile 流程
 ```
 
 ## 本地开发
 
-环境要求：
+本地开发和截图回归使用以下环境。
 
-- Flutter 3.41.x。
-- Dart 3.11.x。
-- Android SDK 与可用的 JDK/Gradle 环境。
+- Flutter 3.50.3，内含 Dart 3.14.3。
+- Android SDK Platform 37.2、NDK 28.2.13676358、CMake 3.18.1。
+- Gradle Wrapper 9.6.0、Android Gradle Plugin 9.4.0、Kotlin 2.4.20。Java 和 Kotlin 均生成 JVM 17 字节码。
+- Git LFS 用于检出 Android OCR 的 AAR。构建前确认 `android/app/libs/` 中为实际二进制文件。
 
 ```powershell
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter run
 ```
 
-构建 Android 发布包：
+构建 ARM64 发布包前请在本机配置 `android/key.properties` 和签名密钥。从调试或集成测试切到发布构建时，让 Flutter 重新生成对应的插件注册表。
 
 ```powershell
-flutter build apk --release
+flutter build apk --release --target-platform android-arm64
 ```
 
 运行测试：
@@ -221,7 +222,14 @@ flutter build apk --release
 flutter test
 ```
 
-仓库包含业务单元测试、Widget 流程测试、真实 Flutter Golden、SQLite 查询性能测试及 Android profile 集成流程。本地 MNN 原生运行时只随 ARM64 APK 打包；在 x86_64 AVD 中开发界面和业务流程时，应用会跳过 MNN 加载。
+仓库包含业务单元测试、Widget 流程测试、真实 Flutter Golden 和 SQLite 查询性能测试。另可在专用 Android 测试设备上验证 PDFium 渲染和 OCR 识别。测试会安装和卸载同包名应用，请使用空白模拟器。测试页在设备上生成，无需个人单据。
+
+```powershell
+flutter devices
+flutter test -d "设备编号" integration_test/native_document_test.dart
+```
+
+本地 MNN 运行时只随 ARM64 APK 打包。使用 x86_64 调试包时会跳过 MNN 加载。可在[构建说明](PROCESSING.md#构建与运行)查看 16 KB 原生库的来源和重建方法。
 
 ## 常见问题
 

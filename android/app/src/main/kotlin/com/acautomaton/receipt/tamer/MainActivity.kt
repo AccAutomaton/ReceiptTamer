@@ -514,6 +514,11 @@ class MainActivity : FlutterActivity() {
                 }
                 LogHelper.d("APP", "OCR引擎初始化成功 (RapidOcrAndroidOnnx)")
                 mainHandler.post { callback(true) }
+            } catch (e: LinkageError) {
+                // A prebuilt OCR library may not load on this ABI or page size.
+                // Return the usual unavailable result so manual entry stays usable.
+                LogHelper.e("OCR", "OCR 原生库加载失败", e)
+                mainHandler.post { callback(false) }
             } catch (e: Exception) {
                 LogHelper.e("OCR", "OCR初始化失败", e)
                 mainHandler.post { callback(false) }

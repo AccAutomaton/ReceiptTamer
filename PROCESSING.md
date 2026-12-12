@@ -440,7 +440,7 @@ AI 识别按用户设置路由：
 
 ### Android原生集成
 
-- **OCR引擎**: RapidOcrAndroidOnnx (基于ONNX Runtime)
+- **OCR 引擎**使用 RapidOcrAndroidOnnx 1.3.0，64 位版本链接 ONNX Runtime 1.23.2。原生库加载失败时返回识别不可用，保留手工录入。
 - **LLM推理**: 本地 MNN 3.4.1 或用户配置的 OpenAI-compatible 云端模型
 - **代码位置**:
   - `android/app/src/main/cpp/` - Native C++代码
@@ -468,16 +468,28 @@ AI 识别按用户设置路由：
 
 ## 构建与运行
 
-Android APK 使用 legacy JNI packaging：native libraries 在 APK 内压缩，并由系统在安装或升级时一次性解压，以减小 GitHub Release 的下载体积。该策略会增加安装/升级耗时及安装后的磁盘占用，但不会在每次应用启动时重复解压。
+Flutter 3.50.3 自带 Dart 3.14.3。应用和组件测试通过 `material_ui`、`cupertino_ui` 引用组件和本地化代理。Android 编译平台为 API 37.2，目标 API 37，最低 API 24。使用 Gradle 9.6.0、AGP 9.4.0、Kotlin 2.4.20、JVM 17 字节码、NDK 28.2.13676358 和 CMake 3.18.1。
+
+部分插件仍应用外置 Kotlin 插件，暂时保留 `android.builtInKotlin=false` 与 `android.newDsl=false`。根构建脚本统一 Android 库的 Java 和 Kotlin 字节码目标，并为仍指定较低编译平台的库补齐 SDK 依赖。升级分享、设备信息和偏好设置等插件后再复核这两个兼容开关。
+
+Android APK 使用 legacy JNI packaging。原生库在 APK 内压缩，系统在安装或升级时解压一次。调试或集成测试与发布模式之间切换时，构建命令保留默认的依赖解析步骤，以便 Flutter 按构建模式刷新插件注册表，避免发布包引用测试插件。
 
 ```bash
-# 开发调试
+flutter pub get --enforce-lockfile
+flutter analyze --no-pub
+flutter test --no-pub
 flutter run
 
-# 构建发布版本
-flutter build apk
-flutter build ipa
+flutter build apk --debug --target-platform android-arm64
+flutter build apk --release --target-platform android-arm64
 ```
+
+### 16 KB 内存页与原生库复验
+
+- 常规开发使用仓库中的预编译库。先通过 Git LFS 检出 `android/app/libs/OcrLibrary-1.3.0-release.aar`。64 位 OCR 仅替换 `arm64-v8a` 和 `x86_64` 的 RapidOCR、ONNX Runtime 动态库，保留原 Java 接口、字典和模型。MNN 3.4.1 使用 KleidiAI 1.14.0，保留 OpenCL、Vulkan 和 LLM 能力。
+- 需要重建时，在 Windows 上配置 `ANDROID_HOME`，另装 SDK CMake 3.22.1，使用 Python 3.10+ 和支持 7z 的系统 `tar.exe` 运行 `python tools/rebuild_android_native.py`。脚本校验上游归档 SHA-256，用 NDK 28.2.13676358 生成原生库，检查 ELF LOAD 段对齐。输出在 `build/android-native/out/`，不会覆盖工程。审查后将 AAR 和 `arm64-v8a/` 分别更新到 `android/app/libs/` 和 `android/app/src/main/jniLibs/`。
+- 使用无个人数据的专用模拟器，运行 `flutter test -d <设备编号> integration_test/native_document_test.dart`。该测试会安装、卸载应用，用一页合成 PDF 校验渲染及金额识别。它不改变业务中扫描件的导入方式。
+- 发布前核对 APK 签名、清单、权限、ABI 和 16 KB 对齐。用 `zipalign -c -P 16 4` 检查包布局，同时用 `llvm-readelf -lW` 检查包内每个 64 位库的 LOAD 段对齐至少为 `0x4000`。在 `adb shell getconf PAGE_SIZE` 为 16384 的设备上复验启动和原生库加载。ARM64 真机另测模型推理。
 
 ---
 

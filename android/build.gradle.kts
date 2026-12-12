@@ -17,21 +17,22 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
-// Fix JVM target compatibility for all Flutter plugin subprojects
+// Some plugins still target Java 8. Match their Java and Kotlin bytecode.
 subprojects {
-    afterEvaluate {
-        // Configure Java compile options
-        extensions.findByType<com.android.build.gradle.BaseExtension>()?.apply {
-            compileOptions {
-                sourceCompatibility = JavaVersion.VERSION_17
-                targetCompatibility = JavaVersion.VERSION_17
+    pluginManager.withPlugin("com.android.library") {
+        extensions.getByType<com.android.build.api.variant.LibraryAndroidComponentsExtension>()
+            .finalizeDsl { library ->
+                // file_picker still declares API 34 but its lifecycle dependency needs 36+.
+                if ((library.compileSdk ?: 0) < 37 && library.compileSdkPreview == null) {
+                    library.compileSdk {
+                        version = release(37) { minorApiLevel = 2 }
+                    }
+                }
+                library.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+                library.compileOptions.targetCompatibility = JavaVersion.VERSION_17
             }
-        }
-        // Configure Kotlin JVM target
-        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-            kotlinOptions {
-                jvmTarget = "17"
-            }
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
+            compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
 }

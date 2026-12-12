@@ -3,8 +3,6 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -28,6 +26,7 @@ val flutterTargetPlatforms = providers
     .map { it.trim() }
     .filter { it.isNotEmpty() }
 val arm64OnlyFlutterTarget = flutterTargetPlatforms == listOf("android-arm64")
+val x64OnlyFlutterTarget = flutterTargetPlatforms == listOf("android-x64")
 
 if (mnnArm64Only && !flutterTargetPlatforms.contains("android-arm64")) {
     val mnnFlutterRunWarning = """
@@ -52,7 +51,9 @@ if (mnnArm64Only && !flutterTargetPlatforms.contains("android-arm64")) {
 
 android {
     namespace = "com.acautomaton.receipt.tamer"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -60,46 +61,41 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.acautomaton.receipt.tamer"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdk = 24
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        if (arm64OnlyFlutterTarget) {
-            // NDK配置 - 只支持arm64-v8a (避免armeabi-v7a的FP16指令兼容问题)
-            ndk {
-                abiFilters += listOf("arm64-v8a")
+        ndk {
+            when {
+                arm64OnlyFlutterTarget -> abiFilters += "arm64-v8a"
+                x64OnlyFlutterTarget -> abiFilters += "x86_64"
             }
         }
 
-        // 外部native构建配置
-        externalNativeBuild {
-            cmake {
-                // 只为arm64-v8a构建
-                abiFilters += listOf("arm64-v8a")
+        if ("android-arm64" in flutterTargetPlatforms) {
+            externalNativeBuild {
+                cmake {
+                    abiFilters += "arm64-v8a"
+                }
             }
         }
     }
 
     // MNN LLM NDK编译配置
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.18.1"
+    if ("android-arm64" in flutterTargetPlatforms) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.18.1"
+            }
         }
     }
 
     // 不压缩模型文件，允许通过fd直接访问
-    aaptOptions {
+    androidResources {
         noCompress += listOf("mnn", "json", "txt", "weight")
     }
 
@@ -109,7 +105,10 @@ android {
             // once during installation to reduce the distributed APK size.
             useLegacyPackaging = true
 
-            if (mnnArm64Only && arm64OnlyFlutterTarget) {
+            if (x64OnlyFlutterTarget) {
+                // Avoid selecting an incomplete translated ABI on x86_64 emulators.
+                excludes += listOf("lib/arm64-v8a/**", "lib/armeabi-v7a/**", "lib/x86/**")
+            } else if (mnnArm64Only && arm64OnlyFlutterTarget) {
                 // MNN LLM runtime is arm64-only. If x86_64 libraries remain in an
                 // arm64-target APK, Android may start a translated AVD process as x86_64
                 // and fail to load the arm64 MNN libraries.
@@ -138,9 +137,14 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 dependencies {
-    // Paddle-Lite OCR - 使用本地AAR文件 (RapidOcrAndroidOnnx 1.3.0)
-    // 从GitHub Release下载: https://github.com/RapidAI/RapidOcrAndroidOnnx/releases
+    // RapidOCR 1.3.0 with 16 KB builds of the two 64-bit native runtimes.
     implementation(files("libs/OcrLibrary-1.3.0-release.aar"))
 
     // 图片处理

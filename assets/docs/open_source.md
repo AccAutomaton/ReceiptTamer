@@ -18,6 +18,14 @@ Licensed under the BSD 3-Clause License.
 
 ---
 
+## material_ui / cupertino_ui
+
+Copyright 2013 The Flutter Authors.
+
+Licensed under the BSD 3-Clause License.
+
+---
+
 ## cupertino_icons
 
 Copyright 2014 The Flutter Authors. All rights reserved.
@@ -259,9 +267,17 @@ Licensed under the BSD 3-Clause License.
 
 ---
 
-## pdfrx
+## pdfrx / pdfrx_engine
 
-Copyright 2024 Ryoichi Takeshita.
+Copyright (c) 2018 @espresso3389 (Takashi Kawasaki).
+
+Licensed under the MIT License.
+
+---
+
+## pdfium_dart
+
+Copyright (c) 2025 @espresso3389 (Takashi Kawasaki).
 
 Licensed under the MIT License.
 
@@ -323,7 +339,7 @@ Licensed under the MIT License.
 
 ---
 
-## RapidOcrAndroidOnnx
+## RapidOcrAndroidOnnx 1.3.0
 
 Copyright 2022 RapidAI.
 
@@ -331,9 +347,43 @@ Licensed under the Apache License 2.0.
 
 ---
 
-## MNN (Mobile Neural Network)
+## ONNX Runtime 1.23.2 (Android 64-bit)
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## MNN (Mobile Neural Network) 3.4.1
 
 Copyright 2018 Alibaba Group.
+
+Licensed under the Apache License 2.0.
+
+---
+
+## KleidiAI 1.14.0
+
+Copyright 2024-2025 Arm Limited and/or its affiliates.
 
 Licensed under the Apache License 2.0.
 
