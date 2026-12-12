@@ -10,9 +10,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('未配置识别时保留手工、本地和云端的操作选择', (
-    tester,
-  ) async {
+  testWidgets('未配置识别时保留手工、本地和云端的操作选择', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -35,6 +33,37 @@ void main() {
     expect(find.textContaining('不调用模型'), findsOneWidget);
     expect(find.textContaining('全程在本机处理'), findsOneWidget);
     expect(find.textContaining('可能产生服务商费用'), findsOneWidget);
+  });
+
+  testWidgets('自定义模型上传前明确显示所选服务地址与模型', (tester) async {
+    const config = LlmBackendConfig(
+      connectionId: 'other-service',
+      backendType: LlmBackendType.openAiCompatible,
+      cloud: OpenAiCompatibleConfig(
+        endpoint: 'https://models.example.com/openai/v1',
+        modelName: 'custom-vision',
+        isMultimodal: true,
+      ),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: _CloudConsentProbe(config: config)),
+      ),
+    );
+    await tester.tap(find.text('开始上传'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(config.cloud.endpoint), findsOneWidget);
+    expect(find.textContaining(config.cloud.modelName), findsOneWidget);
+    expect(find.textContaining('deepseek.com'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(
+      await AiUseDisclosureService().hasRecognitionConsent(
+        'other-service',
+        image: true,
+      ),
+      isFalse,
+    );
   });
 
   testWidgets('单独确认传图，旧域名、另一连接和文字识别不共享授权', (tester) async {

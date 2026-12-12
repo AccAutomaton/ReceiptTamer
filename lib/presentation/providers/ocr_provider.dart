@@ -124,6 +124,7 @@ class OcrNotifier extends Notifier<OcrState> {
     String imagePath,
     OcrType type,
     int operationId,
+    LlmBackendConfig approvedConfig,
   ) async {
     final file = File(imagePath);
     if (!await file.exists()) {
@@ -144,6 +145,7 @@ class OcrNotifier extends Notifier<OcrState> {
     }
     final result = await (_service.llmService ?? LlmService())
         .extractStructuredDataFromImage(
+          approvedConfig: approvedConfig,
           imageBytes: imageBytes,
           mimeType: _mimeTypeForPath(imagePath),
           type: type,
@@ -284,7 +286,12 @@ class OcrNotifier extends Notifier<OcrState> {
           _watchModelLoading();
         }
       } catch (e) {
-        logService.e(LogConfig.moduleOcr, '监听初始化状态出错', e);
+        logService.e(
+          LogConfig.moduleOcr,
+          '监听初始化状态出错',
+          e.runtimeType,
+          StackTrace.current,
+        );
         state = state.copyWith(
           isInitialized: false,
           isModelAvailable: false,
@@ -337,7 +344,12 @@ class OcrNotifier extends Notifier<OcrState> {
           '最终状态: isModelLoading=${state.isModelLoading}, isModelAvailable=${state.isModelAvailable}',
         );
       } catch (e) {
-        logService.e(LogConfig.moduleOcr, '监听LLM加载出错', e);
+        logService.e(
+          LogConfig.moduleOcr,
+          '监听LLM加载出错',
+          e.runtimeType,
+          StackTrace.current,
+        );
         state = state.copyWith(
           isModelLoading: false,
           errorMessage: '模型加载失败: ${e.toString()}',
@@ -383,14 +395,16 @@ class OcrNotifier extends Notifier<OcrState> {
   }
 
   /// Recognize text from an order image path with progress
-  Future<OcrResult?> recognizeOrderWithProgress(String imagePath) async {
+  Future<OcrResult?> recognizeOrderWithProgress(
+    String imagePath, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
     final operationId = _beginRecognition();
     final totalStopwatch = Stopwatch()..start();
     logService.i(
       LogConfig.moduleOcr,
       '========== OCR Pipeline 开始 (Order) ==========',
     );
-    logService.diag(LogConfig.moduleOcr, 'ImagePath', imagePath);
 
     state = state.copyWith(
       isLoading: true,
@@ -401,7 +415,7 @@ class OcrNotifier extends Notifier<OcrState> {
     );
 
     try {
-      final backendConfig = await _loadBackendConfig();
+      final backendConfig = approvedConfig ?? await _loadBackendConfig();
       if (!_isCurrentRecognition(operationId)) return null;
       if (backendConfig.backendType == LlmBackendType.unset) {
         final failure = _backendUnsetFailure(OcrType.order);
@@ -420,6 +434,7 @@ class OcrNotifier extends Notifier<OcrState> {
           imagePath,
           OcrType.order,
           operationId,
+          backendConfig,
         );
         if (!_isCurrentRecognition(operationId)) return null;
         state = state.copyWith(
@@ -482,7 +497,7 @@ class OcrNotifier extends Notifier<OcrState> {
       final file = File(imagePath);
       if (!await file.exists()) {
         if (!_isCurrentRecognition(operationId)) return null;
-        logService.w(LogConfig.moduleOcr, '图片文件不存在: $imagePath');
+        logService.w(LogConfig.moduleOcr, '图片文件不存在');
         state = state.copyWith(
           isLoading: false,
           isModelLoading: false,
@@ -525,10 +540,7 @@ class OcrNotifier extends Notifier<OcrState> {
       _stopProgressAnimation(operationId);
 
       if (!rawResult.success) {
-        logService.w(
-          LogConfig.moduleOcr,
-          'OCR 识别失败: ${rawResult.errorMessage}',
-        );
+        logService.w(LogConfig.moduleOcr, 'OCR 未能识别文本');
         state = state.copyWith(
           isLoading: false,
           isModelLoading: false,
@@ -554,6 +566,7 @@ class OcrNotifier extends Notifier<OcrState> {
         final llmResult = await llmService.extractStructuredData(
           rawResult,
           OcrType.order,
+          approvedConfig: backendConfig,
         );
         if (!_isCurrentRecognition(operationId)) return null;
         llmStopwatch.stop();
@@ -598,10 +611,15 @@ class OcrNotifier extends Notifier<OcrState> {
           type: OcrType.order,
         );
       }
-    } catch (e, stackTrace) {
+    } catch (e) {
       _stopProgressAnimation(operationId);
       if (!_isCurrentRecognition(operationId)) return null;
-      logService.e(LogConfig.moduleOcr, 'OCR Pipeline 异常', e, stackTrace);
+      logService.e(
+        LogConfig.moduleOcr,
+        'OCR Pipeline 异常',
+        e.runtimeType,
+        StackTrace.current,
+      );
       state = state.copyWith(
         isLoading: false,
         isModelLoading: false,
@@ -621,14 +639,16 @@ class OcrNotifier extends Notifier<OcrState> {
   }
 
   /// Recognize text from an invoice image path with progress
-  Future<OcrResult?> recognizeInvoiceWithProgress(String imagePath) async {
+  Future<OcrResult?> recognizeInvoiceWithProgress(
+    String imagePath, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
     final operationId = _beginRecognition();
     final totalStopwatch = Stopwatch()..start();
     logService.i(
       LogConfig.moduleOcr,
       '========== OCR Pipeline 开始 (Invoice) ==========',
     );
-    logService.diag(LogConfig.moduleOcr, 'ImagePath', imagePath);
 
     state = state.copyWith(
       isLoading: true,
@@ -639,7 +659,7 @@ class OcrNotifier extends Notifier<OcrState> {
     );
 
     try {
-      final backendConfig = await _loadBackendConfig();
+      final backendConfig = approvedConfig ?? await _loadBackendConfig();
       if (!_isCurrentRecognition(operationId)) return null;
       if (backendConfig.backendType == LlmBackendType.unset) {
         final failure = _backendUnsetFailure(OcrType.invoice);
@@ -658,6 +678,7 @@ class OcrNotifier extends Notifier<OcrState> {
           imagePath,
           OcrType.invoice,
           operationId,
+          backendConfig,
         );
         if (!_isCurrentRecognition(operationId)) return null;
         state = state.copyWith(
@@ -723,7 +744,7 @@ class OcrNotifier extends Notifier<OcrState> {
       final file = File(imagePath);
       if (!await file.exists()) {
         if (!_isCurrentRecognition(operationId)) return null;
-        logService.w(LogConfig.moduleOcr, '图片文件不存在: $imagePath');
+        logService.w(LogConfig.moduleOcr, '图片文件不存在');
         state = state.copyWith(
           isLoading: false,
           isModelLoading: false,
@@ -769,10 +790,7 @@ class OcrNotifier extends Notifier<OcrState> {
       _stopProgressAnimation(operationId);
 
       if (!rawResult.success) {
-        logService.w(
-          LogConfig.moduleOcr,
-          'OCR 识别失败: ${rawResult.errorMessage}',
-        );
+        logService.w(LogConfig.moduleOcr, 'OCR 未能识别文本');
         state = state.copyWith(
           isLoading: false,
           isModelLoading: false,
@@ -798,6 +816,7 @@ class OcrNotifier extends Notifier<OcrState> {
         final llmResult = await llmService.extractStructuredData(
           rawResult,
           OcrType.invoice,
+          approvedConfig: backendConfig,
         );
         if (!_isCurrentRecognition(operationId)) return null;
         llmStopwatch.stop();
@@ -842,10 +861,15 @@ class OcrNotifier extends Notifier<OcrState> {
           type: OcrType.invoice,
         );
       }
-    } catch (e, stackTrace) {
+    } catch (e) {
       _stopProgressAnimation(operationId);
       if (!_isCurrentRecognition(operationId)) return null;
-      logService.e(LogConfig.moduleOcr, 'OCR Pipeline 异常', e, stackTrace);
+      logService.e(
+        LogConfig.moduleOcr,
+        'OCR Pipeline 异常',
+        e.runtimeType,
+        StackTrace.current,
+      );
       state = state.copyWith(
         isLoading: false,
         isModelLoading: false,
@@ -867,7 +891,10 @@ class OcrNotifier extends Notifier<OcrState> {
   /// Recognize invoice from PDF file with progress
   /// For text-based PDF: extract text and call LLM directly
   /// For image-based PDF: not supported (syncfusion_flutter_pdf doesn't support image extraction)
-  Future<OcrResult?> recognizeInvoiceFromPdf(String pdfPath) async {
+  Future<OcrResult?> recognizeInvoiceFromPdf(
+    String pdfPath, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
     final operationId = _beginRecognition();
     state = state.copyWith(
       isLoading: true,
@@ -878,7 +905,7 @@ class OcrNotifier extends Notifier<OcrState> {
     );
 
     try {
-      final backendConfig = await _loadBackendConfig();
+      final backendConfig = approvedConfig ?? await _loadBackendConfig();
       if (!_isCurrentRecognition(operationId)) return null;
       if (backendConfig.backendType == LlmBackendType.unset) {
         final failure = _backendUnsetFailure(OcrType.invoice);
@@ -1023,9 +1050,10 @@ class OcrNotifier extends Notifier<OcrState> {
         );
       }
 
-      logService.d(
+      logService.diag(
         LogConfig.moduleOcr,
-        'PDF 提取文本: ${rawResult.fullText.substring(0, rawResult.fullText.length > 200 ? 200 : rawResult.fullText.length)}',
+        'PDF text length',
+        rawResult.fullText.length,
       );
 
       // Phase 2: LLM parsing
@@ -1038,6 +1066,7 @@ class OcrNotifier extends Notifier<OcrState> {
       final llmResult = await llmService.extractStructuredData(
         rawResult,
         OcrType.invoice,
+        approvedConfig: backendConfig,
       );
       if (!_isCurrentRecognition(operationId)) return null;
 
@@ -1054,7 +1083,12 @@ class OcrNotifier extends Notifier<OcrState> {
     } catch (e) {
       _stopProgressAnimation(operationId);
       if (!_isCurrentRecognition(operationId)) return null;
-      logService.e(LogConfig.moduleOcr, 'PDF 识别错误', e);
+      logService.e(
+        LogConfig.moduleOcr,
+        'PDF 识别错误',
+        e.runtimeType,
+        StackTrace.current,
+      );
       state = state.copyWith(
         isLoading: false,
         isModelLoading: false,
@@ -1094,6 +1128,8 @@ class OcrNotifier extends Notifier<OcrState> {
   /// Recognize text from an image file
   Future<void> recognizeFromFile(File imageFile, OcrType type) async {
     final operationId = _beginRecognition();
+    final approvedConfig = await _loadBackendConfig();
+    if (!_isCurrentRecognition(operationId)) return;
     if (!await imageFile.exists()) {
       if (!_isCurrentRecognition(operationId)) return;
       state = state.copyWith(
@@ -1109,7 +1145,11 @@ class OcrNotifier extends Notifier<OcrState> {
     try {
       final bytes = await imageFile.readAsBytes();
       if (!_isCurrentRecognition(operationId)) return;
-      final result = await _service.recognizeFromBytes(bytes, type);
+      final result = await _service.recognizeFromBytes(
+        bytes,
+        type,
+        approvedConfig: approvedConfig,
+      );
       if (!_isCurrentRecognition(operationId)) return;
       state = state.copyWith(
         result: result,

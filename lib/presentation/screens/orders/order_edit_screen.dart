@@ -189,8 +189,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           _imagePath = imageFile.path;
         });
       }
-    } on PlatformException catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUi, '选择订单图片失败', e, stackTrace);
+    } on PlatformException catch (e) {
+      logService.e(
+        LogConfig.moduleUi,
+        '选择订单图片失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       if (mounted) {
         final isCamera = source == ImageSource.camera;
         final isPermissionError =
@@ -206,8 +211,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
               : '选择图片失败，请重试',
         );
       }
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUi, '选择订单图片失败', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleUi,
+        '选择订单图片失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       if (mounted) {
         AppNotice.error(context, '选择图片失败，请重试');
       }
@@ -215,7 +225,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _handleOCR() async {
-    if (_imagePath == null || _imagePath!.isEmpty) {
+    final imagePath = _imagePath;
+    if (imagePath == null || imagePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片');
       return;
     }
@@ -232,7 +243,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           ? CloudUploadContent.orderImage
           : CloudUploadContent.orderText,
     );
-    if (!uploadAllowed || !mounted) return;
+    if (!uploadAllowed || !mounted || _imagePath != imagePath) return;
 
     // Show progress dialog
     if (mounted) {
@@ -242,7 +253,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         builder: (_) => PopScope(
           canPop: false,
           child: _OcrProgressDialog(
-            imagePath: _imagePath!,
+            imagePath: imagePath,
+            approvedConfig: backendConfig,
             onResult: (ocrResult) {
               if (ocrResult?.success == true) {
                 setState(() {
@@ -303,7 +315,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
     await context.push(
       choice == AiAnalysisChoice.cloud
-          ? '/settings/model-management?section=deepseek'
+          ? '/settings/model-management?section=provider'
           : '/settings/model-management',
     );
     if (!mounted) return null;
@@ -859,9 +871,14 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 /// OCR progress dialog widget
 class _OcrProgressDialog extends ConsumerStatefulWidget {
   final String imagePath;
+  final LlmBackendConfig approvedConfig;
   final void Function(OcrResult?) onResult;
 
-  const _OcrProgressDialog({required this.imagePath, required this.onResult});
+  const _OcrProgressDialog({
+    required this.imagePath,
+    required this.approvedConfig,
+    required this.onResult,
+  });
 
   @override
   ConsumerState<_OcrProgressDialog> createState() => _OcrProgressDialogState();
@@ -886,7 +903,10 @@ class _OcrProgressDialogState extends ConsumerState<_OcrProgressDialog> {
 
     final result = await ref
         .read(ocrProvider.notifier)
-        .recognizeOrderWithProgress(widget.imagePath);
+        .recognizeOrderWithProgress(
+          widget.imagePath,
+          approvedConfig: widget.approvedConfig,
+        );
 
     if (_cancelled) {
       if (mounted) {

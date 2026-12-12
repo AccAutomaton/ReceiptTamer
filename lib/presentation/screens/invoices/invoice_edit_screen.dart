@@ -255,8 +255,13 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           });
         }
       }
-    } on PlatformException catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUi, '选择发票附件失败', e, stackTrace);
+    } on PlatformException catch (e) {
+      logService.e(
+        LogConfig.moduleUi,
+        '选择发票附件失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       if (mounted) {
         final source = result?.imageSource;
         final isPermissionError =
@@ -272,8 +277,13 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
               : '选择附件失败，请重试',
         );
       }
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUi, '选择发票附件失败', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleUi,
+        '选择发票附件失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       if (mounted) {
         AppNotice.error(context, '选择附件失败，请重试');
       }
@@ -281,7 +291,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _handleOCR() async {
-    if (_filePath == null || _filePath!.isEmpty) {
+    final filePath = _filePath;
+    if (filePath == null || filePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片或PDF');
       return;
     }
@@ -291,7 +302,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     final backendConfig = await _ensureAiBackendConfigured();
     if (backendConfig == null || !mounted) return;
 
-    final sendsImage = !_isPdf && backendConfig.cloud.isMultimodal;
+    final isPdf = _isPdf;
+    final sendsImage = !isPdf && backendConfig.cloud.isMultimodal;
     final uploadAllowed = await confirmCloudUploadIfNeeded(
       context,
       config: backendConfig,
@@ -299,7 +311,12 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           ? CloudUploadContent.invoiceImage
           : CloudUploadContent.invoiceText,
     );
-    if (!uploadAllowed || !mounted) return;
+    if (!uploadAllowed ||
+        !mounted ||
+        _filePath != filePath ||
+        _isPdf != isPdf) {
+      return;
+    }
 
     // Show progress dialog (handles both image and PDF)
     if (mounted) {
@@ -309,8 +326,9 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         builder: (_) => PopScope(
           canPop: false,
           child: _InvoiceOcrProgressDialog(
-            filePath: _filePath!,
-            isPdf: _isPdf,
+            filePath: filePath,
+            approvedConfig: backendConfig,
+            isPdf: isPdf,
             onResult: (ocrResult) {
               if (ocrResult?.success == true) {
                 setState(() {
@@ -361,7 +379,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
 
     await context.push(
       choice == AiAnalysisChoice.cloud
-          ? '/settings/model-management?section=deepseek'
+          ? '/settings/model-management?section=provider'
           : '/settings/model-management',
     );
     if (!mounted) return null;
@@ -1041,11 +1059,13 @@ class _FilePickResult {
 class _InvoiceOcrProgressDialog extends ConsumerStatefulWidget {
   final String filePath;
   final bool isPdf;
+  final LlmBackendConfig approvedConfig;
   final void Function(OcrResult?) onResult;
 
   const _InvoiceOcrProgressDialog({
     required this.filePath,
     required this.isPdf,
+    required this.approvedConfig,
     required this.onResult,
   });
 
@@ -1077,12 +1097,18 @@ class _InvoiceOcrProgressDialogState
       // PDF file: use PDF recognition
       result = await ref
           .read(ocrProvider.notifier)
-          .recognizeInvoiceFromPdf(widget.filePath);
+          .recognizeInvoiceFromPdf(
+            widget.filePath,
+            approvedConfig: widget.approvedConfig,
+          );
     } else {
       // Image file: use image recognition
       result = await ref
           .read(ocrProvider.notifier)
-          .recognizeInvoiceWithProgress(widget.filePath);
+          .recognizeInvoiceWithProgress(
+            widget.filePath,
+            approvedConfig: widget.approvedConfig,
+          );
     }
 
     if (_cancelled) {

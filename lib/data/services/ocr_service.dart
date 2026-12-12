@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../models/llm_backend.dart';
 import '../models/ocr_result.dart';
 import '../models/ocr_text_block.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
+import 'llm_config_service.dart';
 import 'llm_service.dart';
 
 /// OCR service for text recognition using Paddle-Lite (RapidOcrAndroidOnnx)
@@ -78,14 +80,24 @@ class OcrService {
 
         _initCompleter!.complete(_isModelAvailable);
         _isLoading = false;
-      } on PlatformException catch (e, stackTrace) {
-        logService.e(LogConfig.moduleOcr, 'OCR初始化失败', e, stackTrace);
+      } on PlatformException catch (e) {
+        logService.e(
+          LogConfig.moduleOcr,
+          'OCR初始化失败',
+          e.runtimeType,
+          StackTrace.current,
+        );
         _isInitialized = true;
         _isModelAvailable = false;
         _initCompleter!.complete(false);
         _isLoading = false;
-      } catch (e, stackTrace) {
-        logService.e(LogConfig.moduleOcr, 'OCR初始化异常', e, stackTrace);
+      } catch (e) {
+        logService.e(
+          LogConfig.moduleOcr,
+          'OCR初始化异常',
+          e.runtimeType,
+          StackTrace.current,
+        );
         _isInitialized = true;
         _isModelAvailable = false;
         _initCompleter!.complete(false);
@@ -123,6 +135,7 @@ class OcrService {
 
   /// Recognize text from an order image
   Future<OcrResult> recognizeOrder(String imagePath) async {
+    final approvedConfig = await LlmConfigService().load();
     // Wait for initialization if still loading
     if (_isLoading) {
       logService.i(LogConfig.moduleOcr, '等待OCR模型加载完成...');
@@ -150,12 +163,12 @@ class OcrService {
     try {
       final file = File(imagePath);
       if (!await file.exists()) {
-        logService.w(LogConfig.moduleOcr, '图片文件不存在: $imagePath');
+        logService.w(LogConfig.moduleOcr, '图片文件不存在');
         return OcrResult.failure(errorMessage: '图片文件不存在', type: OcrType.order);
       }
 
       final bytes = await file.readAsBytes();
-      return await _recognizeFromBytes(bytes, OcrType.order);
+      return await _recognizeFromBytes(bytes, OcrType.order, approvedConfig);
     } catch (e) {
       return OcrResult.failure(
         errorMessage: 'OCR识别失败: ${e.toString()}',
@@ -166,6 +179,7 @@ class OcrService {
 
   /// Recognize text from an invoice image
   Future<OcrResult> recognizeInvoice(String imagePath) async {
+    final approvedConfig = await LlmConfigService().load();
     // Wait for initialization if still loading
     if (_isLoading) {
       logService.i(LogConfig.moduleOcr, '等待OCR模型加载完成...');
@@ -193,7 +207,7 @@ class OcrService {
     try {
       final file = File(imagePath);
       if (!await file.exists()) {
-        logService.w(LogConfig.moduleOcr, '图片文件不存在: $imagePath');
+        logService.w(LogConfig.moduleOcr, '图片文件不存在');
         return OcrResult.failure(
           errorMessage: '图片文件不存在',
           type: OcrType.invoice,
@@ -201,7 +215,7 @@ class OcrService {
       }
 
       final bytes = await file.readAsBytes();
-      return await _recognizeFromBytes(bytes, OcrType.invoice);
+      return await _recognizeFromBytes(bytes, OcrType.invoice, approvedConfig);
     } catch (e) {
       return OcrResult.failure(
         errorMessage: 'OCR识别失败: ${e.toString()}',
@@ -213,8 +227,10 @@ class OcrService {
   /// Recognize text from image bytes
   Future<OcrResult> recognizeFromBytes(
     Uint8List imageBytes,
-    OcrType type,
-  ) async {
+    OcrType type, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
+    final backendConfig = approvedConfig ?? await LlmConfigService().load();
     logService.d(
       LogConfig.moduleOcr,
       'recognizeFromBytes: type=${type == OcrType.order ? "Order" : "Invoice"}, size=${imageBytes.length} bytes',
@@ -243,7 +259,7 @@ class OcrService {
       return OcrResult.failure(errorMessage: 'OCR模型未加载', type: type);
     }
 
-    return await _recognizeFromBytes(imageBytes, type);
+    return await _recognizeFromBytes(imageBytes, type, backendConfig);
   }
 
   /// Get raw OCR result (text blocks with positions)
@@ -274,17 +290,31 @@ class OcrService {
           errorMessage: result?['error'] as String? ?? 'OCR识别失败',
         );
       }
-    } on PlatformException catch (e, stackTrace) {
-      logService.e(LogConfig.moduleOcr, 'Platform Channel调用失败', e, stackTrace);
+    } on PlatformException catch (e) {
+      logService.e(
+        LogConfig.moduleOcr,
+        'Platform Channel调用失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrRawResultFactory.failure(errorMessage: 'OCR调用失败: ${e.message}');
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleOcr, 'OCR识别异常', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleOcr,
+        'OCR识别异常',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrRawResultFactory.failure(errorMessage: 'OCR识别异常: $e');
     }
   }
 
   /// 执行OCR识别并使用LLM提取结构化数据
-  Future<OcrResult> _recognizeFromBytes(Uint8List bytes, OcrType type) async {
+  Future<OcrResult> _recognizeFromBytes(
+    Uint8List bytes,
+    OcrType type,
+    LlmBackendConfig approvedConfig,
+  ) async {
     final totalStopwatch = Stopwatch()..start();
 
     logService.i(LogConfig.moduleOcr, '========== OCR Pipeline 开始 ==========');
@@ -318,10 +348,7 @@ class OcrService {
       );
 
       if (!rawResult.success) {
-        logService.w(
-          LogConfig.moduleOcr,
-          'OCR 识别失败: ${rawResult.errorMessage}',
-        );
+        logService.w(LogConfig.moduleOcr, 'OCR 未能识别文本');
         return OcrResult.failure(
           errorMessage: rawResult.errorMessage ?? 'OCR识别失败',
           type: type,
@@ -335,6 +362,7 @@ class OcrService {
         final llmResult = await _llmService!.extractStructuredData(
           rawResult,
           type,
+          approvedConfig: approvedConfig,
         );
         llmStopwatch.stop();
 
@@ -354,10 +382,7 @@ class OcrService {
           logService.i(LogConfig.moduleOcr, 'Pipeline 执行成功');
           return llmResult;
         }
-        logService.w(
-          LogConfig.moduleOcr,
-          'LLM 提取失败: ${llmResult.errorMessage}',
-        );
+        logService.w(LogConfig.moduleOcr, 'LLM 未能提取结构化数据');
       } else {
         logService.w(
           LogConfig.moduleOcr,
@@ -370,14 +395,24 @@ class OcrService {
         errorMessage: 'LLM提取失败，请检查 AI 分析设置或模型状态',
         type: type,
       );
-    } on PlatformException catch (e, stackTrace) {
-      logService.e(LogConfig.moduleOcr, 'Platform 异常', e, stackTrace);
+    } on PlatformException catch (e) {
+      logService.e(
+        LogConfig.moduleOcr,
+        'Platform 异常',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrResult.failure(
         errorMessage: 'OCR调用失败: ${e.message}',
         type: type,
       );
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleOcr, 'OCR Pipeline 异常', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleOcr,
+        'OCR Pipeline 异常',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrResult.failure(errorMessage: 'OCR识别异常: $e', type: type);
     }
   }
@@ -389,7 +424,10 @@ class OcrService {
       await _channel.invokeMethod('dispose');
       logService.i(LogConfig.moduleOcr, 'Native OCR 资源已释放');
     } catch (e) {
-      logService.w(LogConfig.moduleOcr, '释放 Native OCR 资源时出错: $e');
+      logService.w(
+        LogConfig.moduleOcr,
+        '释放 Native OCR 资源时出错: ${e.runtimeType}',
+      );
     }
 
     await _llmService?.dispose();

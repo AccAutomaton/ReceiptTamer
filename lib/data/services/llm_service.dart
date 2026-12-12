@@ -95,12 +95,17 @@ class LlmService {
         if (_isModelLoading) {
           await _pollForLoadingComplete(generation);
         }
-      } catch (e, stackTrace) {
+      } catch (e) {
         if (!_isCurrentLoad(generation)) {
           await _disposeStaleNativeLoad();
           return;
         }
-        logService.e(LogConfig.moduleLlm, '本地 LLM 初始化失败', e, stackTrace);
+        logService.e(
+          LogConfig.moduleLlm,
+          '本地 LLM 初始化失败',
+          e.runtimeType,
+          StackTrace.current,
+        );
         _loadError = e.toString();
         _isLoading = false;
         _isModelLoading = false;
@@ -178,23 +183,33 @@ class LlmService {
       final status = Map<String, dynamic>.from(result ?? {});
       if (apply) _applyStatus(status);
       return status;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleLlm, '获取 LLM 状态失败', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleLlm,
+        '获取 LLM 状态失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return {};
     }
   }
 
   Future<OcrResult> extractStructuredData(
     OcrRawResult ocrResult,
-    OcrType type,
-  ) async {
+    OcrType type, {
+    required LlmBackendConfig approvedConfig,
+  }) async {
     if (!ocrResult.success) {
       return OcrResult.failure(
         errorMessage: ocrResult.errorMessage ?? 'OCR 识别失败',
         type: type,
       );
     }
-    return extractStructuredDataFromText(ocrResult.fullText, type);
+    return extractStructuredDataFromText(
+      ocrResult.fullText,
+      type,
+      approvedConfig: approvedConfig,
+    );
   }
 
   /// A one-shot on-device request stays local even if the selected backend
@@ -205,11 +220,32 @@ class LlmService {
     return LlmResultParser.parse(completion.text, type);
   }
 
+  // OCR, PDF parsing and image reads may finish after a settings change.
+  // Never substitute another backend for the one approved at the start.
+  Future<LlmBackendConfig?> _validatedConfig(LlmBackendConfig? approved) async {
+    final current = await _configService.load();
+    if (approved == null) return current;
+    if (current.backendType != approved.backendType) return null;
+    if (approved.backendType == LlmBackendType.openAiCompatible &&
+        (current.connectionId != approved.connectionId ||
+            current.cloud.endpoint != approved.cloud.endpoint ||
+            current.cloud.modelName != approved.cloud.modelName ||
+            current.cloud.isMultimodal != approved.cloud.isMultimodal)) {
+      return null;
+    }
+    return approved;
+  }
+
+  OcrResult _settingsChanged(OcrType type) =>
+      OcrResult.failure(errorMessage: 'AI 识别设置已变更，请重新确认后再识别', type: type);
+
   Future<OcrResult> extractStructuredDataFromText(
     String text,
-    OcrType type,
-  ) async {
-    final config = await _configService.load();
+    OcrType type, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
+    final config = await _validatedConfig(approvedConfig);
+    if (config == null) return _settingsChanged(type);
     if (!config.isConfigured) {
       return OcrResult.failure(errorMessage: '请先在设置中选择 AI 分析方式', type: type);
     }
@@ -227,8 +263,13 @@ class LlmService {
         LlmBackendType.unset => throw StateError('LLM backend is unset'),
       };
       return LlmResultParser.parse(completion.text, type);
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleLlm, 'LLM 提取失败', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleLlm,
+        'LLM 提取失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrResult.failure(errorMessage: 'LLM 提取失败: $e', type: type);
     }
   }
@@ -237,8 +278,10 @@ class LlmService {
     required Uint8List imageBytes,
     required String mimeType,
     required OcrType type,
+    LlmBackendConfig? approvedConfig,
   }) async {
-    final config = await _configService.load();
+    final config = await _validatedConfig(approvedConfig);
+    if (config == null) return _settingsChanged(type);
     if (config.backendType != LlmBackendType.openAiCompatible ||
         !config.cloud.isConfigured ||
         !config.cloud.isMultimodal) {
@@ -255,8 +298,13 @@ class LlmService {
         ),
       );
       return LlmResultParser.parse(response, type);
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleLlm, '多模态云端提取失败', e, stackTrace);
+    } catch (e) {
+      logService.e(
+        LogConfig.moduleLlm,
+        '多模态云端提取失败',
+        e.runtimeType,
+        StackTrace.current,
+      );
       return OcrResult.failure(errorMessage: '云端图片识别失败: $e', type: type);
     }
   }
@@ -306,7 +354,10 @@ class LlmService {
     try {
       await _channel.invokeMethod('disposeLlm');
     } catch (e) {
-      logService.w(LogConfig.moduleLlm, '释放 Native LLM 资源时出错: $e');
+      logService.w(
+        LogConfig.moduleLlm,
+        '释放 Native LLM 资源时出错: ${e.runtimeType}',
+      );
     }
   }
 

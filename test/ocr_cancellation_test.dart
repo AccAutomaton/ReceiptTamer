@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/ocr_service.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
@@ -64,7 +65,11 @@ class _DelayedOcrService extends OcrService {
   final List<Completer<OcrResult>> _requests = [];
 
   @override
-  Future<OcrResult> recognizeFromBytes(Uint8List imageBytes, OcrType type) {
+  Future<OcrResult> recognizeFromBytes(
+    Uint8List imageBytes,
+    OcrType type, {
+    LlmBackendConfig? approvedConfig,
+  }) {
     final request = Completer<OcrResult>();
     _requests.add(request);
     return request.future;

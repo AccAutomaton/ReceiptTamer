@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/llm_backend.dart';
 import '../../data/services/ai_use_disclosure_service.dart';
-import '../../data/services/deepseek_adapter.dart';
 import '../widgets/common/app_notice.dart';
 import '../widgets/common/glass_alert_dialog.dart';
 
@@ -56,15 +55,22 @@ Future<bool> confirmCloudUploadIfNeeded(
   if (config.backendType != LlmBackendType.openAiCompatible) return true;
 
   final id = config.connectionId;
-  const host = DeepSeekAdapter.host;
+  final endpoint = config.cloud.endpoint;
+  final destination = Uri.tryParse(endpoint);
   final image =
       content == CloudUploadContent.orderImage ||
       content == CloudUploadContent.invoiceImage;
   if (id == null ||
       id.isEmpty ||
-      config.cloud.endpoint != 'https://$host' ||
+      !config.cloud.isConfigured ||
+      destination == null ||
+      destination.scheme != 'https' ||
+      destination.host.isEmpty ||
+      destination.userInfo.isNotEmpty ||
+      destination.hasQuery ||
+      destination.hasFragment ||
       (image && !config.cloud.isMultimodal)) {
-    AppNotice.warning(context, '请在模型管理中重新确认 DeepSeek 连接和上传设置。');
+    AppNotice.warning(context, '请在模型管理中重新确认供应商和上传设置。');
     return false;
   }
 
@@ -83,8 +89,8 @@ Future<bool> confirmCloudUploadIfNeeded(
       title: const Text('确认云端上传'),
       scrollable: true,
       content: Text(
-        '本次会把${_contentDescription(content)}发送到：\n\n'
-        '$host\n\n'
+        '本次会把${_contentDescription(content)}发送到\n\n'
+        '$endpoint\n${config.cloud.modelName}\n\n'
         '${_privacyDescription(content)}可能产生费用。\n\n'
         '确认后，当前连接可继续识别订单和发票的${image ? "图片" : "文字"}。可在模型管理中撤销授权。',
       ),
