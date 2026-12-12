@@ -18,6 +18,7 @@ import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/image_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
@@ -65,6 +66,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       DuplicateDetectionService();
 
   Order? _loadedOrder;
+  final _generation = LedgerCoordinator.generation;
   bool _isLoading = false;
   bool _saveInProgress = false;
   bool _hasOcrResult = false; // 是否有 OCR 识别结果
@@ -476,6 +478,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         _isLoading = true;
       });
 
+      final revision = LedgerCoordinator.revision;
       final duplicateReport = await _duplicateDetectionService.checkOrder(
         attachmentPath: _imagePath!,
         merchant: _shopNameController.text,
@@ -498,10 +501,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
       final existingOrder = widget.orderId == null
           ? null
-          : _loadedOrder ??
-                await ref
-                    .read(orderProvider.notifier)
-                    .getOrderById(widget.orderId!);
+          : await ref
+                .read(orderProvider.notifier)
+                .getOrderById(widget.orderId!);
       if (widget.orderId != null && existingOrder == null) {
         if (mounted) {
           AppNotice.error(context, '订单已不存在，请返回后刷新');
@@ -509,44 +511,53 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         return;
       }
 
-      // Save image to app directory if not already saved
-      final savedImagePath = await _imageService.saveImage(File(_imagePath!));
+      final success = await LedgerCoordinator.run(
+        () async {
+          if (!mounted) return false;
+          if (_loadedOrder != null && existingOrder != _loadedOrder) {
+            throw const LedgerChanged();
+          }
+          // Keep file placement and its database reference together.
+          final savedImagePath = await _imageService.saveImage(
+            File(_imagePath!),
+          );
 
-      final orderDateStr = DateFormatter.formatStorage(_orderDate!);
-      final mealTimeStr = _mealTime!.name;
+          final orderDateStr = DateFormatter.formatStorage(_orderDate!);
+          final mealTimeStr = _mealTime!.name;
 
-      final order = widget.orderId != null
-          ? Order(
-              id: widget.orderId,
-              imagePath: savedImagePath,
-              shopName: _shopNameController.text.trim(),
-              amount: amount,
-              orderDate: orderDateStr,
-              mealTime: mealTimeStr,
-              orderNumber: _orderNumberController.text.trim(),
-              createdAt: existingOrder!.createdAt,
-              updatedAt: DateTime.now().toIso8601String(),
-              hasInvoice: existingOrder.hasInvoice,
-            )
-          : Order.create(
-              imagePath: savedImagePath,
-              shopName: _shopNameController.text.trim(),
-              amount: amount,
-              orderDate: orderDateStr,
-              mealTime: mealTimeStr,
-              orderNumber: _orderNumberController.text.trim(),
-            );
+          final order = widget.orderId != null
+              ? Order(
+                  id: widget.orderId,
+                  imagePath: savedImagePath,
+                  shopName: _shopNameController.text.trim(),
+                  amount: amount,
+                  orderDate: orderDateStr,
+                  mealTime: mealTimeStr,
+                  orderNumber: _orderNumberController.text.trim(),
+                  createdAt: existingOrder!.createdAt,
+                  updatedAt: DateTime.now().toIso8601String(),
+                  hasInvoice: existingOrder.hasInvoice,
+                )
+              : Order.create(
+                  imagePath: savedImagePath,
+                  shopName: _shopNameController.text.trim(),
+                  amount: amount,
+                  orderDate: orderDateStr,
+                  mealTime: mealTimeStr,
+                  orderNumber: _orderNumberController.text.trim(),
+                );
 
-      final success = widget.orderId != null
-          ? await ref.read(orderProvider.notifier).updateOrder(order)
-          : await ref.read(orderProvider.notifier).createOrder(order);
+          return widget.orderId != null
+              ? await ref.read(orderProvider.notifier).updateOrder(order)
+              : await ref.read(orderProvider.notifier).createOrder(order);
+        },
+        generation: _generation,
+        revision: revision,
+      );
 
       if (mounted) {
         if (success) {
-          logService.i(
-            LogConfig.moduleUi,
-            '订单保存成功: id=${widget.orderId ?? order.id}',
-          );
+          logService.i(LogConfig.moduleUi, '订单保存成功');
           // Clean up temp file after successful save
           if (_imagePath != null) {
             _fileService.deleteTempFile(_imagePath!);
@@ -584,6 +595,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           AppNotice.error(context, AppConstants.errorSavingData);
         }
       }
+    } on LedgerChanged catch (error) {
+      if (mounted) AppNotice.warning(context, error.toString());
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUi, '保存订单失败', e, stackTrace);
       if (mounted) {

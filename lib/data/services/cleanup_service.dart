@@ -11,6 +11,7 @@ import '../datasources/database/database_helper.dart';
 import '../datasources/database/invoice_order_relation_table.dart';
 import 'image_service.dart';
 import 'file_service.dart';
+import 'ledger_coordinator.dart';
 
 /// Result of a cleanup operation
 class CleanupResult {
@@ -89,7 +90,7 @@ class CleanupService {
   Future<Set<int>> calculateCascadeOrders({
     required Set<int> selectedOrderIds,
     bool deleteInvoices = false,
-  }) async {
+  }) => LedgerCoordinator.run(() async {
     if (!deleteInvoices) return {};
 
     Set<int> cascadeOrders = {};
@@ -115,14 +116,14 @@ class CleanupService {
     }
 
     return cascadeOrders;
-  }
+  });
 
   /// Calculate cascade invoice IDs when deleting invoices with orders
   /// Returns invoices that would be affected when deleting orders
   Future<Set<int>> calculateCascadeInvoices({
     required Set<int> selectedInvoiceIds,
     bool deleteOrders = false,
-  }) async {
+  }) => LedgerCoordinator.run(() async {
     if (!deleteOrders) return {};
 
     Set<int> cascadeInvoices = {};
@@ -148,13 +149,21 @@ class CleanupService {
     }
 
     return cascadeInvoices;
-  }
+  });
 
   /// Delete orders with their files and optionally related invoices
   Future<CleanupResult> deleteOrders({
     required Set<int> orderIds,
     bool deleteInvoices = false,
-  }) async {
+  }) => LedgerCoordinator.run(
+    () => _deleteOrders(orderIds, deleteInvoices),
+    generation: LedgerCoordinator.generation,
+  );
+
+  Future<CleanupResult> _deleteOrders(
+    Set<int> orderIds,
+    bool deleteInvoices,
+  ) async {
     logService.i(
       LogConfig.moduleFile,
       '开始清理订单数据: orderIds=$orderIds, deleteInvoices=$deleteInvoices',
@@ -243,6 +252,9 @@ class CleanupService {
     // failed database transaction therefore cannot strand live records with
     // missing files. Post-commit file failures are warnings, not a rollback
     // claim: leaving an unreferenced file is the safe failure mode.
+    if (committed.ordersDeleted > 0 || committed.invoicesDeleted > 0) {
+      LedgerCoordinator.didChange();
+    }
     final fileCleanup = await _deleteAttachments(committed.attachmentPaths);
 
     logService.i(
@@ -268,7 +280,15 @@ class CleanupService {
   Future<CleanupResult> deleteInvoices({
     required Set<int> invoiceIds,
     bool deleteOrders = false,
-  }) async {
+  }) => LedgerCoordinator.run(
+    () => _deleteInvoices(invoiceIds, deleteOrders),
+    generation: LedgerCoordinator.generation,
+  );
+
+  Future<CleanupResult> _deleteInvoices(
+    Set<int> invoiceIds,
+    bool deleteOrders,
+  ) async {
     logService.i(
       LogConfig.moduleFile,
       '开始清理发票数据: invoiceIds=$invoiceIds, deleteOrders=$deleteOrders',
@@ -341,6 +361,9 @@ class CleanupService {
       rethrow;
     }
 
+    if (committed.ordersDeleted > 0 || committed.invoicesDeleted > 0) {
+      LedgerCoordinator.didChange();
+    }
     final fileCleanup = await _deleteAttachments(committed.attachmentPaths);
 
     logService.i(
@@ -574,16 +597,18 @@ class CleanupService {
   }
 
   /// Get related invoice IDs for an order
-  Future<List<int>> getInvoiceIdsForOrder(int orderId) async {
-    final relationTable = await _relationTable;
-    return await relationTable.getInvoiceIdsForOrder(orderId);
-  }
+  Future<List<int>> getInvoiceIdsForOrder(int orderId) =>
+      LedgerCoordinator.run(() async {
+        final relationTable = await _relationTable;
+        return await relationTable.getInvoiceIdsForOrder(orderId);
+      });
 
   /// Get related order IDs for an invoice
-  Future<List<int>> getOrderIdsForInvoice(int invoiceId) async {
-    final relationTable = await _relationTable;
-    return await relationTable.getOrderIdsForInvoice(invoiceId);
-  }
+  Future<List<int>> getOrderIdsForInvoice(int invoiceId) =>
+      LedgerCoordinator.run(() async {
+        final relationTable = await _relationTable;
+        return await relationTable.getOrderIdsForInvoice(invoiceId);
+      });
 
   /// Get order with its invoice relation info
   Future<Order?> getOrderById(int orderId) async {

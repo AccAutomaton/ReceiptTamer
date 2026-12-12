@@ -78,13 +78,14 @@ class InvoiceOrderRelationTable {
 
   /// Atomically replace all order relations for one invoice.
   ///
-  /// The unique order index and REPLACE conflict policy move an order away
-  /// from any previous invoice before linking it to [invoiceId].
+  /// The manual flow confirms transfers before calling this method. Delete
+  /// the previous ownership explicitly so both invoices' version triggers run
+  /// even when SQLite's recursive triggers are disabled.
   Future<void> replaceRelationsForInvoice(
     int invoiceId,
     List<int> orderIds,
   ) async {
-    final uniqueOrderIds = orderIds.toSet().toList(growable: false);
+    final uniqueOrderIds = orderIds.toSet();
 
     try {
       final executor = database;
@@ -117,22 +118,39 @@ class InvoiceOrderRelationTable {
   Future<void> _replaceRelations(
     DatabaseExecutor executor,
     int invoiceId,
-    List<int> orderIds,
+    Set<int> requested,
   ) async {
-    await executor.delete(
+    final rows = await executor.query(
       AppConstants.invoiceOrderRelationsTable,
+      columns: [AppConstants.colOrderId],
       where: '${AppConstants.colInvoiceId} = ?',
       whereArgs: [invoiceId],
     );
-
-    if (orderIds.isEmpty) return;
-
+    final current = {
+      for (final row in rows) row[AppConstants.colOrderId] as int,
+    };
+    final removed = current.difference(requested);
+    final added = requested.difference(current);
+    if (removed.isEmpty && added.isEmpty) return;
     final batch = executor.batch();
-    for (final orderId in orderIds) {
+    for (final orderId in removed) {
+      batch.delete(
+        AppConstants.invoiceOrderRelationsTable,
+        where:
+            '${AppConstants.colInvoiceId} = ? AND ${AppConstants.colOrderId} = ?',
+        whereArgs: [invoiceId, orderId],
+      );
+    }
+    for (final orderId in added) {
+      batch.delete(
+        AppConstants.invoiceOrderRelationsTable,
+        where: '${AppConstants.colOrderId} = ?',
+        whereArgs: [orderId],
+      );
       batch.insert(
         AppConstants.invoiceOrderRelationsTable,
         InvoiceOrderRelation(invoiceId: invoiceId, orderId: orderId).toJson(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        conflictAlgorithm: ConflictAlgorithm.abort,
       );
     }
     await batch.commit(noResult: true);

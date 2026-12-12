@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
+import 'package:uuid/uuid.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/log_config.dart';
@@ -17,7 +18,9 @@ class ImageService {
   /// Get the application documents directory
   Future<Directory> _getAppDirectory() async {
     final appDir = await getApplicationDocumentsDirectory();
-    final imagesDir = Directory(path.join(appDir.path, AppConstants.imagesFolder));
+    final imagesDir = Directory(
+      path.join(appDir.path, AppConstants.imagesFolder),
+    );
 
     if (!await imagesDir.exists()) {
       await imagesDir.create(recursive: true);
@@ -63,9 +66,8 @@ class ImageService {
   Future<String> saveImage(File imageFile) async {
     try {
       final imagesDir = await _getAppDirectory();
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
       final extension = path.extension(imageFile.path);
-      final filename = 'img_$timestamp$extension';
+      final filename = 'img_${const Uuid().v4()}$extension';
       final savedPath = path.join(imagesDir.path, filename);
 
       final savedFile = await imageFile.copy(savedPath);
@@ -81,13 +83,16 @@ class ImageService {
   Future<String> saveImageBytes(Uint8List imageBytes, String extension) async {
     try {
       final imagesDir = await _getAppDirectory();
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final filename = 'img_$timestamp$extension';
+      final filename = 'img_${const Uuid().v4()}$extension';
       final savedPath = path.join(imagesDir.path, filename);
 
       final file = File(savedPath);
       await file.writeAsBytes(imageBytes);
-      logService.diag(LogConfig.moduleFile, '图片大小', '${imageBytes.length} bytes');
+      logService.diag(
+        LogConfig.moduleFile,
+        '图片大小',
+        '${imageBytes.length} bytes',
+      );
       logService.i(LogConfig.moduleFile, '图片字节已保存: $savedPath');
       return savedPath;
     } catch (e, stackTrace) {

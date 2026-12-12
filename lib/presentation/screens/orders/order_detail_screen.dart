@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -28,6 +29,7 @@ class OrderDetailScreen extends ConsumerStatefulWidget {
 
 class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   Order? _order;
+  final _generation = LedgerCoordinator.generation;
   bool _isLoading = true;
   String? _loadError;
 
@@ -75,6 +77,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   }
 
   Future<void> _handleDelete() async {
+    final revision = LedgerCoordinator.revision;
+    final selected = _order;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => GlassAlertDialog(
@@ -96,10 +100,31 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ),
     );
 
-    if (confirmed == true) {
-      final success = await ref
-          .read(orderProvider.notifier)
-          .deleteOrder(widget.orderId);
+    if (confirmed == true && mounted) {
+      final bool success;
+      try {
+        success = await LedgerCoordinator.run(
+          () async {
+            if (!mounted) return false;
+            final current = await ref
+                .read(orderRepositoryProvider)
+                .getById(widget.orderId);
+            if (current == null || current != selected) {
+              throw const LedgerChanged();
+            }
+            if (!mounted) return false;
+            return ref.read(orderProvider.notifier).deleteOrder(widget.orderId);
+          },
+          generation: _generation,
+          revision: revision,
+        );
+      } on LedgerChanged catch (error) {
+        if (mounted) AppNotice.warning(context, error.toString());
+        return;
+      } catch (_) {
+        if (mounted) AppNotice.error(context, AppConstants.errorDeletingData);
+        return;
+      }
       if (mounted) {
         if (success) {
           logService.i(LogConfig.moduleUi, '订单已删除: id=${widget.orderId}');

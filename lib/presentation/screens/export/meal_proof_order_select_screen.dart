@@ -12,6 +12,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
@@ -42,6 +43,7 @@ class MealProofOrderSelectScreen extends ConsumerStatefulWidget {
 
 class _MealProofOrderSelectScreenState
     extends ConsumerState<MealProofOrderSelectScreen> {
+  final _generation = LedgerCoordinator.generation;
   final PersistentSelection<Order> _selection = PersistentSelection<Order>(
     (order) => order.id,
   );
@@ -251,68 +253,14 @@ class _MealProofOrderSelectScreenState
     }
 
     setState(() => _isExporting = true);
-    String? tempPath;
-
     try {
-      // Resolve by ID so a filter cannot silently remove an already selected
-      // order from the generated document.
-      final selectedOrders = await _resolveSelectedOrders();
-      if (selectedOrders.length != _selection.length) {
-        throw StateError('部分已选订单已不存在，请返回后重新选择');
-      }
-
-      // Prepare meal proof items
-      final items =
-          await MealProofExportService.prepareMealProofItemsFromOrders(
-            orders: selectedOrders,
-            getInvoiceIdsForOrder: (orderId) =>
-                ref.read(orderProvider.notifier).getInvoiceIdsForOrder(orderId),
-            getInvoiceById: (invoiceId) =>
-                ref.read(invoiceProvider.notifier).getInvoiceById(invoiceId),
-            getOrderIdsForInvoice: (invoiceId) => ref
-                .read(invoiceProvider.notifier)
-                .getOrderIdsForInvoice(invoiceId),
-            getOrderById: (orderId) =>
-                ref.read(orderProvider.notifier).getOrderById(orderId),
-          );
-
-      if (!mounted) return;
-
-      if (items.isEmpty) {
-        AppNotice.warning(
-          context,
-          '没有可导出的用餐证明',
-          duration: const Duration(seconds: 4),
-        );
-        setState(() => _isExporting = false);
-        return;
-      }
-
-      // Generate PDF to temp directory
-      final now = DateTime.now();
-      final tempDir = await getTemporaryDirectory();
-      final timestamp = DateFormatter.formatStorageWithTime(now);
-      final workingPath = '${tempDir.path}/用餐证明_$timestamp.pdf';
-      tempPath = workingPath;
-
-      await MealProofExportService.generatePdf(
-        items: items,
-        outputPath: workingPath,
-        getImagePath: (path) => path,
-        remark: _addRemark ? _remarkContent : null, // 新增参数
+      final result = await LedgerCoordinator.run(
+        _savePdf,
+        generation: _generation,
+        revision: LedgerCoordinator.revision,
       );
-
-      // Copy to download directory
-      final dateDir =
-          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-      final fileService = FileService();
-      final savedPath = await fileService.copyToDownloadDirectory(
-        workingPath,
-        subDir: 'materials/$dateDir',
-      );
-
-      logService.i(LogConfig.moduleFile, '用餐证明PDF已保存: $savedPath');
-
+      if (result == null) return;
+      final (:savedPath, :dateDir) = result;
       if (mounted) {
         setState(() => _isExporting = false);
 
@@ -344,6 +292,74 @@ class _MealProofOrderSelectScreenState
           duration: const Duration(seconds: 4),
         );
       }
+    }
+  }
+
+  Future<({String? savedPath, String dateDir})?> _savePdf() async {
+    if (!mounted) return null;
+    String? tempPath;
+
+    try {
+      // Resolve by ID so a filter cannot silently remove an already selected
+      // order from the generated document.
+      final selectedOrders = await _resolveSelectedOrders();
+      if (selectedOrders.length != _selection.length) {
+        throw StateError('部分已选订单已不存在，请返回后重新选择');
+      }
+
+      // Prepare meal proof items
+      final items =
+          await MealProofExportService.prepareMealProofItemsFromOrders(
+            orders: selectedOrders,
+            getInvoiceIdsForOrder: (orderId) =>
+                ref.read(orderProvider.notifier).getInvoiceIdsForOrder(orderId),
+            getInvoiceById: (invoiceId) =>
+                ref.read(invoiceProvider.notifier).getInvoiceById(invoiceId),
+            getOrderIdsForInvoice: (invoiceId) => ref
+                .read(invoiceProvider.notifier)
+                .getOrderIdsForInvoice(invoiceId),
+            getOrderById: (orderId) =>
+                ref.read(orderProvider.notifier).getOrderById(orderId),
+          );
+
+      if (!mounted) return null;
+
+      if (items.isEmpty) {
+        AppNotice.warning(
+          context,
+          '没有可导出的用餐证明',
+          duration: const Duration(seconds: 4),
+        );
+        setState(() => _isExporting = false);
+        return null;
+      }
+
+      // Generate PDF to temp directory
+      final now = DateTime.now();
+      final tempDir = await getTemporaryDirectory();
+      final timestamp = DateFormatter.formatStorageWithTime(now);
+      final workingPath = '${tempDir.path}/用餐证明_$timestamp.pdf';
+      tempPath = workingPath;
+
+      await MealProofExportService.generatePdf(
+        items: items,
+        outputPath: workingPath,
+        getImagePath: (path) => path,
+        remark: _addRemark ? _remarkContent : null, // 新增参数
+      );
+
+      // Copy to download directory
+      final dateDir =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      final fileService = FileService();
+      final savedPath = await fileService.copyToDownloadDirectory(
+        workingPath,
+        subDir: 'materials/$dateDir',
+      );
+
+      logService.i(LogConfig.moduleFile, '用餐证明PDF已保存: $savedPath');
+
+      return (savedPath: savedPath, dateDir: dateDir);
     } finally {
       final workingPath = tempPath;
       if (workingPath != null) {

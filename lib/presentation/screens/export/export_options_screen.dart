@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
@@ -57,6 +58,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   // Meal details export options
   bool _skipEmptyDays = true; // Skip days without meal records
 
+  final _revision = LedgerCoordinator.revision;
   bool _isExporting = false;
 
   @override
@@ -753,31 +755,39 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         '${tempRoot.path}${Platform.pathSeparator}'
         'receipt_tamer_export_${now.microsecondsSinceEpoch}',
       ).create(recursive: true);
-      final invoices = await _getSelectedInvoices(snapshot.invoiceIds);
-      final results = <ExportMaterialResult>[];
-      for (final type in ExportMaterialType.values) {
-        if (!snapshot.isSelected(type)) {
+      final directory = sessionDirectory;
+      final results = await LedgerCoordinator.run(() async {
+        final invoices = await _getSelectedInvoices(snapshot.invoiceIds);
+        if (invoices.length != snapshot.invoiceIds.length) {
+          throw const LedgerChanged();
+        }
+        final results = <ExportMaterialResult>[];
+        for (final type in ExportMaterialType.values) {
+          if (!snapshot.isSelected(type)) {
+            results.add(
+              ExportMaterialResult(
+                type: type,
+                status: ExportMaterialStatus.notSelected,
+                message: '本次没有选择生成',
+              ),
+            );
+            continue;
+          }
           results.add(
-            ExportMaterialResult(
+            await _exportMaterial(
               type: type,
-              status: ExportMaterialStatus.notSelected,
-              message: '本次没有选择生成',
+              snapshot: snapshot,
+              invoices: invoices,
+              fileService: fileService,
+              sessionDirectory: directory,
+              subDir: subDir,
+              timestamp: timestamp,
             ),
           );
-          continue;
         }
-        results.add(
-          await _exportMaterial(
-            type: type,
-            snapshot: snapshot,
-            invoices: invoices,
-            fileService: fileService,
-            sessionDirectory: sessionDirectory,
-            subDir: subDir,
-            timestamp: timestamp,
-          ),
-        );
-      }
+
+        return results;
+      }, revision: _revision);
 
       if (!mounted) {
         await sessionDirectory.delete(recursive: true);
@@ -807,7 +817,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         logService.e(LogConfig.moduleUi, '导出失败', e, stackTrace);
         AppNotice.error(
           context,
-          '导出失败，请重试',
+          e is LedgerChanged ? e.toString() : '导出失败，请重试',
           duration: const Duration(seconds: 4),
         );
       }
@@ -840,15 +850,24 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       type: type,
       status: ExportMaterialStatus.failure,
       message: message,
-      retry: () => _exportMaterial(
-        type: type,
-        snapshot: snapshot,
-        invoices: invoices,
-        fileService: fileService,
-        sessionDirectory: sessionDirectory,
-        subDir: subDir,
-        timestamp: timestamp,
-      ),
+      retry: () => LedgerCoordinator.run(() async {
+        if (_revision != LedgerCoordinator.revision) {
+          return ExportMaterialResult(
+            type: type,
+            status: ExportMaterialStatus.failure,
+            message: '账本已变化，请返回重新生成整组材料',
+          );
+        }
+        return _exportMaterial(
+          type: type,
+          snapshot: snapshot,
+          invoices: invoices,
+          fileService: fileService,
+          sessionDirectory: sessionDirectory,
+          subDir: subDir,
+          timestamp: timestamp,
+        );
+      }),
     );
     Future<List<int>> getOrderIdsForInvoice(int invoiceId) =>
         ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId);

@@ -10,7 +10,7 @@ import '../../../core/models/ledger_month_summary.dart';
 /// Order table data access object
 /// Handles all CRUD operations for the orders table
 class OrderTable {
-  final Database database;
+  final DatabaseExecutor database;
 
   OrderTable({required this.database});
 

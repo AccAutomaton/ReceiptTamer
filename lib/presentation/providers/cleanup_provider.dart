@@ -6,6 +6,7 @@ import '../../data/services/cleanup_service.dart';
 import '../../data/repositories/order_repository.dart';
 import '../../data/repositories/invoice_repository.dart';
 import 'invoice_provider.dart' as invoice_providers;
+import '../../data/services/ledger_coordinator.dart';
 import 'ledger_data_revision_provider.dart';
 import 'order_provider.dart' as order_providers;
 
@@ -152,6 +153,7 @@ class CleanupState {
 /// Cleanup state notifier
 class CleanupNotifier extends Notifier<CleanupState> {
   int _loadRequest = 0;
+  int _previewRevision = LedgerCoordinator.revision;
   int _cascadeRequest = 0;
 
   @override
@@ -235,6 +237,7 @@ class CleanupNotifier extends Notifier<CleanupState> {
 
   Future<void> _loadAvailableItems() async {
     final request = ++_loadRequest;
+    final revision = LedgerCoordinator.revision;
     _cascadeRequest++;
     final mode = state.mode;
     final startDate = state.startDate;
@@ -270,7 +273,7 @@ class CleanupNotifier extends Notifier<CleanupState> {
         }
 
         if (request != _loadRequest || state.mode != mode) return;
-
+        _previewRevision = revision;
         state = state.copyWith(
           availableOrders: orders,
           orderInvoiceCount: orderInvoiceCount,
@@ -303,7 +306,7 @@ class CleanupNotifier extends Notifier<CleanupState> {
         }
 
         if (request != _loadRequest || state.mode != mode) return;
-
+        _previewRevision = revision;
         state = state.copyWith(
           availableInvoices: invoices,
           invoiceOrderCount: invoiceOrderCount,
@@ -609,17 +612,20 @@ class CleanupNotifier extends Notifier<CleanupState> {
 
     late final CleanupResult result;
     try {
-      if (state.mode == CleanupMode.orders) {
-        result = await _cleanupService.deleteOrders(
-          orderIds: selectedIds,
-          deleteInvoices: state.deleteRelatedItems,
-        );
-      } else {
-        result = await _cleanupService.deleteInvoices(
-          invoiceIds: selectedIds,
-          deleteOrders: state.deleteRelatedItems,
-        );
-      }
+      final removeOrders = state.mode == CleanupMode.orders;
+      final related = state.deleteRelatedItems;
+      result = await LedgerCoordinator.run(
+        () => removeOrders
+            ? _cleanupService.deleteOrders(
+                orderIds: selectedIds,
+                deleteInvoices: related,
+              )
+            : _cleanupService.deleteInvoices(
+                invoiceIds: selectedIds,
+                deleteOrders: related,
+              ),
+        revision: _previewRevision,
+      );
     } catch (e) {
       state = state.copyWith(isDeleting: false, errorMessage: e.toString());
       return null;

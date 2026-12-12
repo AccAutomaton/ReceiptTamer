@@ -17,6 +17,7 @@ import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/image_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -84,6 +85,9 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       DuplicateDetectionService();
 
   Invoice? _loadedInvoice;
+  Set<int> _initialOrderIds = {};
+  int? _approvalRevision;
+  final _generation = LedgerCoordinator.generation;
   bool _isLoading = false;
   bool _saveInProgress = false;
   bool _hasOcrResult = false; // 是否有 OCR 识别结果
@@ -126,6 +130,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     // 重置状态
     setState(() {
       _loadedInvoice = null;
+      _initialOrderIds = {};
       _invoiceDate = null;
       _selectedOrderIds = widget.effectiveInitialOrderIds;
       _approvedTransferOrderIds.clear();
@@ -171,6 +176,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
             .getOrderIdsForInvoice(widget.invoiceId!);
         setState(() {
           _loadedInvoice = invoice;
+          _initialOrderIds = orderIds.toSet();
           _invoiceNumberController.text = invoice.invoiceNumber;
           _amountController.text = invoice.totalAmount.toStringAsFixed(2);
           _sellerNameController.text = invoice.sellerName;
@@ -377,11 +383,14 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       },
     );
 
+    final revision = LedgerCoordinator.revision;
     final result = await context.push<OrderSelectorResult>(uri.toString());
 
     if (result != null) {
       setState(() {
         _selectedOrderIds = result.selectedOrderIds;
+        if (_approvalRevision != revision) _approvedTransferOrderIds.clear();
+        _approvalRevision = revision;
         _approvedTransferOrderIds
           ..removeWhere((orderId) => !_selectedOrderIds.contains(orderId))
           ..addAll(result.approvedTransferOrderIds);
@@ -490,6 +499,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         _isLoading = true;
       });
 
+      final revision = LedgerCoordinator.revision;
       final duplicateReport = await _duplicateDetectionService.checkInvoice(
         attachmentPath: _filePath!,
         sellerName: _sellerNameController.text,
@@ -512,10 +522,9 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
 
       final existingInvoice = widget.invoiceId == null
           ? null
-          : _loadedInvoice ??
-                await ref
-                    .read(invoiceProvider.notifier)
-                    .getInvoiceById(widget.invoiceId!);
+          : await ref
+                .read(invoiceProvider.notifier)
+                .getInvoiceById(widget.invoiceId!);
       if (widget.invoiceId != null && existingInvoice == null) {
         if (mounted) {
           AppNotice.error(context, '发票已不存在，请返回后刷新');
@@ -523,50 +532,68 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         return;
       }
 
+      if (_approvalRevision != revision) _approvedTransferOrderIds.clear();
+      _approvalRevision = revision;
       if (!await _confirmPendingRelationTransfers()) return;
       if (!mounted) return;
 
-      // Save file to app directory if not already saved
-      String savedPath;
-      if (_isPdf) {
-        savedPath = await _fileService.savePdf(File(_filePath!));
-      } else {
-        savedPath = await _imageService.saveImage(File(_filePath!));
-      }
-
-      final invoice = widget.invoiceId != null
-          ? Invoice(
-              id: widget.invoiceId,
-              imagePath: savedPath,
-              invoiceNumber: _invoiceNumberController.text.trim(),
-              invoiceDate: _invoiceDate?.toIso8601String(),
-              totalAmount: amount,
-              sellerName: _sellerNameController.text.trim(),
-              createdAt: existingInvoice!.createdAt,
-              updatedAt: DateTime.now().toIso8601String(),
-            )
-          : Invoice.create(
-              imagePath: savedPath,
-              invoiceNumber: _invoiceNumberController.text.trim(),
-              invoiceDate: _invoiceDate?.toIso8601String(),
-              totalAmount: amount,
-              sellerName: _sellerNameController.text.trim(),
-            );
-
-      final success = widget.invoiceId != null
-          ? await ref
+      final success = await LedgerCoordinator.run(
+        () async {
+          if (!mounted) return false;
+          if (_loadedInvoice != null && existingInvoice != _loadedInvoice) {
+            throw const LedgerChanged();
+          }
+          if (widget.invoiceId != null) {
+            final linked = await ref
                 .read(invoiceProvider.notifier)
-                .updateInvoice(invoice, orderIds: _selectedOrderIds)
-          : await ref
-                .read(invoiceProvider.notifier)
-                .createInvoice(invoice, orderIds: _selectedOrderIds);
+                .getOrderIdsForInvoice(widget.invoiceId!);
+            if (linked.length != _initialOrderIds.length ||
+                !_initialOrderIds.containsAll(linked)) {
+              throw const LedgerChanged();
+            }
+          }
+          // Keep file placement and its database reference together.
+          String savedPath;
+          if (_isPdf) {
+            savedPath = await _fileService.savePdf(File(_filePath!));
+          } else {
+            savedPath = await _imageService.saveImage(File(_filePath!));
+          }
+
+          final invoice = widget.invoiceId != null
+              ? Invoice(
+                  id: widget.invoiceId,
+                  imagePath: savedPath,
+                  invoiceNumber: _invoiceNumberController.text.trim(),
+                  invoiceDate: _invoiceDate?.toIso8601String(),
+                  totalAmount: amount,
+                  sellerName: _sellerNameController.text.trim(),
+                  createdAt: existingInvoice!.createdAt,
+                  updatedAt: DateTime.now().toIso8601String(),
+                )
+              : Invoice.create(
+                  imagePath: savedPath,
+                  invoiceNumber: _invoiceNumberController.text.trim(),
+                  invoiceDate: _invoiceDate?.toIso8601String(),
+                  totalAmount: amount,
+                  sellerName: _sellerNameController.text.trim(),
+                );
+
+          return widget.invoiceId != null
+              ? await ref
+                    .read(invoiceProvider.notifier)
+                    .updateInvoice(invoice, orderIds: _selectedOrderIds)
+              : await ref
+                    .read(invoiceProvider.notifier)
+                    .createInvoice(invoice, orderIds: _selectedOrderIds);
+        },
+        generation: _generation,
+        revision: revision,
+      );
 
       if (mounted) {
         if (success) {
-          logService.i(
-            LogConfig.moduleUi,
-            '发票保存成功: id=${widget.invoiceId ?? invoice.id}',
-          );
+          logService.i(LogConfig.moduleUi, '发票保存成功');
           // Clean up temp file after successful save
           if (_filePath != null) {
             _fileService.deleteTempFile(_filePath!);
@@ -598,6 +625,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           AppNotice.error(context, AppConstants.errorSavingData);
         }
       }
+    } on LedgerChanged catch (error) {
+      if (mounted) AppNotice.warning(context, error.toString());
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUi, '保存发票失败', e, stackTrace);
       if (mounted) {

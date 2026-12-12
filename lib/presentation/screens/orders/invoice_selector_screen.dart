@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:receipt_tamer/core/services/log_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
@@ -57,6 +58,7 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
   DateTime? _startDate;
   DateTime? _endDate;
   String _searchKeyword = '';
+  final _generation = LedgerCoordinator.generation;
   final _searchController = TextEditingController();
 
   @override
@@ -147,6 +149,7 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
   }
 
   Future<void> _selectInvoice(Invoice invoice) async {
+    final revision = LedgerCoordinator.revision;
     final targetInvoiceId = invoice.id;
     if (_isUpdating || targetInvoiceId == null) return;
     setState(() => _isUpdating = true);
@@ -185,26 +188,29 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
         if (!confirmed || !mounted) return;
       }
 
-      // Get current order IDs for this invoice
-      final currentOrderIds = await ref
-          .read(invoiceProvider.notifier)
-          .getOrderIdsForInvoice(targetInvoiceId);
-
-      // Add the new order ID if not already present
-      if (!currentOrderIds.contains(widget.orderId)) {
-        currentOrderIds.add(widget.orderId);
-      }
-
-      // Update the invoice's order relations
-      await ref
-          .read(invoiceProvider.notifier)
-          .updateOrderRelations(targetInvoiceId, currentOrderIds);
+      await LedgerCoordinator.run(
+        () async {
+          if (!mounted) return;
+          final notifier = ref.read(invoiceProvider.notifier);
+          final ids = await notifier.getOrderIdsForInvoice(targetInvoiceId);
+          if (!ids.contains(widget.orderId)) {
+            await notifier.updateOrderRelations(targetInvoiceId, [
+              ...ids,
+              widget.orderId,
+            ]);
+          }
+        },
+        generation: _generation,
+        revision: revision,
+      );
 
       if (mounted) {
         Navigator.of(
           context,
         ).pop(InvoiceSelectorResult(selectedInvoiceId: targetInvoiceId));
       }
+    } on LedgerChanged catch (error) {
+      if (mounted) AppNotice.warning(context, error.toString());
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUi, '更新订单发票关联失败', e, stackTrace);
       if (mounted) {

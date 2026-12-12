@@ -12,6 +12,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
@@ -43,6 +44,7 @@ class InvoiceQuickSelectScreen extends ConsumerStatefulWidget {
 
 class _InvoiceQuickSelectScreenState
     extends ConsumerState<InvoiceQuickSelectScreen> {
+  final _generation = LedgerCoordinator.generation;
   final PersistentSelection<Invoice> _selection = PersistentSelection<Invoice>(
     (invoice) => invoice.id,
   );
@@ -274,74 +276,14 @@ class _InvoiceQuickSelectScreenState
     }
 
     setState(() => _isExporting = true);
-    String? tempPath;
-
     try {
-      // Resolve by ID instead of intersecting with the currently visible
-      // filter. Hidden selections remain part of the export.
-      final selectedInvoices = await _resolveSelectedInvoices();
-      if (selectedInvoices.length != _selection.length) {
-        throw StateError('部分已选发票已不存在，请返回后重新选择');
-      }
-
-      // Prepare invoice export items
-      final items = await InvoiceExportService.prepareInvoiceExportItems(
-        invoices: selectedInvoices,
-        getOrderIdsForInvoice: (invoiceId) =>
-            ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId),
-        getOrderById: (orderId) =>
-            ref.read(orderProvider.notifier).getOrderById(orderId),
-        remark: _addRemark ? _remarkContent : null,
+      final result = await LedgerCoordinator.run(
+        _savePdf,
+        generation: _generation,
+        revision: LedgerCoordinator.revision,
       );
-
-      final validation = await InvoiceExportService.validateAttachments(
-        items: items,
-        getFilePath: (path) => path,
-      );
-      if (validation.hasUnavailableItems) {
-        throw InvoiceAttachmentUnavailableException(
-          validation.unavailableItems.map((item) => item.invoice).toList(),
-        );
-      }
-
-      if (!mounted) return;
-
-      if (items.isEmpty) {
-        AppNotice.warning(
-          context,
-          '没有可导出的发票',
-          duration: const Duration(seconds: 4),
-        );
-        setState(() => _isExporting = false);
-        return;
-      }
-
-      // Generate PDF to temp directory
-      final now = DateTime.now();
-      final tempDir = await getTemporaryDirectory();
-      final timestamp = DateFormatter.formatStorageWithTime(now);
-      final workingPath = '${tempDir.path}/发票_$timestamp.pdf';
-      tempPath = workingPath;
-
-      await InvoiceExportService.generateInvoicePdf(
-        items: items,
-        outputPath: workingPath,
-        getFilePath: (path) => path,
-        showTimeLabel: _showTimeLabel,
-        showRemark: _addRemark,
-      );
-
-      // Copy to download directory
-      final dateDir =
-          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-      final fileService = FileService();
-      final savedPath = await fileService.copyToDownloadDirectory(
-        workingPath,
-        subDir: 'materials/$dateDir',
-      );
-
-      logService.i(LogConfig.moduleFile, '发票PDF已保存: $savedPath');
-
+      if (result == null) return;
+      final (:savedPath, :dateDir) = result;
       if (mounted) {
         setState(() => _isExporting = false);
 
@@ -373,6 +315,80 @@ class _InvoiceQuickSelectScreenState
           duration: const Duration(seconds: 4),
         );
       }
+    }
+  }
+
+  Future<({String? savedPath, String dateDir})?> _savePdf() async {
+    if (!mounted) return null;
+    String? tempPath;
+
+    try {
+      // Resolve by ID instead of intersecting with the currently visible
+      // filter. Hidden selections remain part of the export.
+      final selectedInvoices = await _resolveSelectedInvoices();
+      if (selectedInvoices.length != _selection.length) {
+        throw StateError('部分已选发票已不存在，请返回后重新选择');
+      }
+
+      // Prepare invoice export items
+      final items = await InvoiceExportService.prepareInvoiceExportItems(
+        invoices: selectedInvoices,
+        getOrderIdsForInvoice: (invoiceId) =>
+            ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId),
+        getOrderById: (orderId) =>
+            ref.read(orderProvider.notifier).getOrderById(orderId),
+        remark: _addRemark ? _remarkContent : null,
+      );
+
+      final validation = await InvoiceExportService.validateAttachments(
+        items: items,
+        getFilePath: (path) => path,
+      );
+      if (validation.hasUnavailableItems) {
+        throw InvoiceAttachmentUnavailableException(
+          validation.unavailableItems.map((item) => item.invoice).toList(),
+        );
+      }
+
+      if (!mounted) return null;
+
+      if (items.isEmpty) {
+        AppNotice.warning(
+          context,
+          '没有可导出的发票',
+          duration: const Duration(seconds: 4),
+        );
+        setState(() => _isExporting = false);
+        return null;
+      }
+
+      // Generate PDF to temp directory
+      final now = DateTime.now();
+      final tempDir = await getTemporaryDirectory();
+      final timestamp = DateFormatter.formatStorageWithTime(now);
+      final workingPath = '${tempDir.path}/发票_$timestamp.pdf';
+      tempPath = workingPath;
+
+      await InvoiceExportService.generateInvoicePdf(
+        items: items,
+        outputPath: workingPath,
+        getFilePath: (path) => path,
+        showTimeLabel: _showTimeLabel,
+        showRemark: _addRemark,
+      );
+
+      // Copy to download directory
+      final dateDir =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      final fileService = FileService();
+      final savedPath = await fileService.copyToDownloadDirectory(
+        workingPath,
+        subDir: 'materials/$dateDir',
+      );
+
+      logService.i(LogConfig.moduleFile, '发票PDF已保存: $savedPath');
+
+      return (savedPath: savedPath, dateDir: dateDir);
     } finally {
       final workingPath = tempPath;
       if (workingPath != null) {

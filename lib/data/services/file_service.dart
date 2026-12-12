@@ -5,10 +5,12 @@ import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
+import 'ledger_coordinator.dart';
 
 class DownloadedFileReference {
   final String path;
@@ -83,14 +85,12 @@ class FileService {
     String subDir = '',
   }) async {
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'copyToDownloadDirectory',
-        {
-          'sourcePath': sourcePath,
-          'customFileName': customFileName,
-          'subDir': subDir,
-        },
-      );
+      final result = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('copyToDownloadDirectory', {
+            'sourcePath': sourcePath,
+            'customFileName': customFileName,
+            'subDir': subDir,
+          });
 
       if (result != null && result['success'] == true) {
         final savedPath = result['path'] as String?;
@@ -505,7 +505,7 @@ class FileService {
 
   /// Clean up temporary files
   /// Includes: temp directory, file_picker cache, backup temp files
-  Future<int> cleanTempFiles() async {
+  Future<int> cleanTempFiles() => LedgerCoordinator.run(() async {
     int deletedCount = 0;
 
     try {
@@ -530,7 +530,7 @@ class FileService {
     }
 
     return deletedCount;
-  }
+  });
 
   /// Clean a directory recursively, including all subdirectories
   Future<int> _cleanDirectoryRecursively(Directory dir) async {
@@ -690,8 +690,7 @@ class FileService {
   Future<String> savePdf(File pdfFile) async {
     try {
       final pdfsDir = await getPdfsDirectory();
-      final fileName =
-          '${DateTime.now().millisecondsSinceEpoch}${path.extension(pdfFile.path)}';
+      final fileName = '${const Uuid().v4()}${path.extension(pdfFile.path)}';
       final savedPath = path.join(pdfsDir.path, fileName);
 
       // Copy the file to the app's PDFs directory
