@@ -1,3 +1,5 @@
+import 'package:go_router/go_router.dart';
+import '../../widgets/common/app_notice.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -24,9 +26,9 @@ class AssistantWelcome extends StatelessWidget {
         onTap: () => onPrompt('帮我给外卖商家写一段简短、礼貌的催票消息。'),
       ),
       (
-        icon: Icons.price_change_outlined,
-        title: '实付和票面金额不同？',
-        onTap: () => onPrompt('外卖实付比发票金额高，可能有哪些原因？我需要核对什么？'),
+        icon: Icons.manage_search_rounded,
+        title: '本月未关联订单',
+        onTap: () => onPrompt('本月未关联的有哪些'),
       ),
     ];
     return LayoutBuilder(
@@ -206,7 +208,11 @@ class AssistantExchange extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'DeepSeek',
+                  turn.local
+                      ? '本机查询'
+                      : turn.usesLedger
+                      ? 'DeepSeek · 只读查询'
+                      : 'DeepSeek',
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: theme.colorScheme.primary,
                   ),
@@ -218,6 +224,25 @@ class AssistantExchange extends StatelessWidget {
           // Render model output inertly. Remote images, links and HTML must
           // never trigger another request or navigate on the user's behalf.
           SelectableText(turn.answer, style: theme.textTheme.bodyLarge),
+          for (final link in turn.links)
+            TextButton.icon(
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: Text(link.label),
+              onPressed: () async {
+                String? path;
+                try {
+                  path = await link.route();
+                } catch (_) {
+                  path = null;
+                }
+                if (!context.mounted) return;
+                if (path == null) {
+                  AppNotice.warning(context, '这条记录已发生变化，请重新查询。');
+                  return;
+                }
+                await context.push(path);
+              },
+            ),
         ],
       ),
     );

@@ -12,6 +12,7 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.d
 
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
+import 'review_desk.dart';
 
 /// The shell retains this branch. Drafts and chat do not enter preferences,
 /// the business database, the file archive or backups.
@@ -120,8 +121,36 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_asking || _session.pending != null) return;
     _inputFocus.unfocus();
     final text = _draft.text.trim();
-    if (text.isEmpty) {
-      if (_files.isNotEmpty) await _open(_files.first);
+    if (_files.isNotEmpty &&
+        (text.isEmpty ||
+            RegExp('只查重|查重|识别|预览|入库|保存|配对|匹配|整理附件|先看看|关联订单').hasMatch(text))) {
+      _asking = true;
+      try {
+        final files = List<AssistantAttachment>.of(_files);
+        final manual = <String>{};
+        await Navigator.of(context, rootNavigator: true).push<void>(
+          MaterialPageRoute(
+            builder: (_) =>
+                ReviewDesk(files: files, request: text, onConsumed: manual.add),
+          ),
+        );
+        if (mounted && manual.isNotEmpty) {
+          setState(() => _files.removeWhere((f) => manual.contains(f.path)));
+        }
+      } finally {
+        _asking = false;
+      }
+      return;
+    }
+    if (text.isEmpty) return;
+    _asking = true;
+    final previous = _session.turns.length;
+    final answered = await _session.answerLocally(text);
+    _asking = false;
+    if (!mounted || text != _draft.text.trim()) return;
+    if (answered) {
+      if (_session.turns.length > previous) _draft.clear();
+      _toLatest();
       return;
     }
     final connection = _session.connectionId;
@@ -137,15 +166,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
       isScrollControlled: true,
       builder: (sheet) => _DecisionSheet(
         title: '发给 DeepSeek？',
-        description: '将向 ${DeepSeekAdapter.host} 发送聊天文字，可能产生费用。附件和账本不会发送。',
+        description:
+            '聊天只发送所选文字。选择只读查账后，${DeepSeekAdapter.host} 还会收到本轮查询的日期、金额、数量和匿名引用，最多请求 4 次，可能产生费用。附件不会发送。',
         primary: '仅发送本条',
         onPrimary: () => Navigator.pop(sheet, _TextScope.current),
-        extra: count == 0
-            ? null
-            : TextButton(
+        extra: Column(
+          children: [
+            if (count > 0)
+              TextButton(
                 onPressed: () => Navigator.pop(sheet, _TextScope.recent),
                 child: Text('同时发送最近 $count 轮对话'),
               ),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(sheet, _TextScope.ledger),
+              icon: const Icon(Icons.manage_search_rounded),
+              label: const Text('仅本轮允许只读查账'),
+            ),
+          ],
+        ),
       ),
     );
     _asking = false;
@@ -155,6 +193,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       approvedConnection: connection,
       text: text,
       includeContext: choice == _TextScope.recent,
+      withTools: choice == _TextScope.ledger,
     );
     if (!mounted) return;
     if (received && text == _draft.text.trim()) _draft.clear();
@@ -307,7 +346,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 enableIMEPersonalizedLearning: false,
                 autocorrect: false,
                 decoration: InputDecoration(
-                  hintText: _files.isEmpty ? '输入你的问题' : '仅发送文字',
+                  hintText: _files.isEmpty ? '输入你的问题' : '可直接识别或输入问题',
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   enabledBorder: InputBorder.none,
@@ -323,11 +362,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 final enabled = hasText || _files.isNotEmpty;
                 final (label, icon) = switch ((busy, hasText, enabled)) {
                   (true, _, _) => ('停止等待', Icons.stop_rounded),
-                  (_, false, true) => ('处理第一份附件', Icons.open_in_new_rounded),
-                  _ => (
-                    hasText && _session.connectionId == null ? '连接后发送' : '发送文字',
-                    Icons.arrow_upward_rounded,
+                  (_, false, true) => (
+                    '识别并预览附件',
+                    Icons.document_scanner_outlined,
                   ),
+                  _ => ('发送文字', Icons.arrow_upward_rounded),
                 };
                 return IconButton.filled(
                   tooltip: label,
@@ -384,7 +423,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 }
 
-enum _TextScope { current, recent }
+enum _TextScope { current, recent, ledger }
 
 class _DecisionSheet extends StatelessWidget {
   const _DecisionSheet({

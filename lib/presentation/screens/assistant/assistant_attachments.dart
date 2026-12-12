@@ -115,7 +115,7 @@ class AssistantAttachments extends StatelessWidget {
         Text('本机附件 · ${items.length} 份', style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
         Text(
-          '点开预览或手工录入。聊天只发送文字。',
+          '直接识别并查重，或点开手工录入。',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

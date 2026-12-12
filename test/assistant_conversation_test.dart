@@ -143,6 +143,22 @@ void main() {
     expect(find.text('添加发票'), findsOneWidget);
   });
 
+  testWidgets('本机追问无需密钥，原始问题与结果不会附带在普通聊天里', (tester) async {
+    await open(tester);
+    await tester.enterText(input, '打开第二笔');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机查询'), findsOneWidget);
+    expect(chat.requests, isEmpty);
+    await send(tester, '发票怎么整理？');
+    expect(find.textContaining('同时发送最近'), findsNothing);
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    expect(chat.requests.single, hasLength(2));
+    expect(chat.requests.single.toString(), isNot(contains('第二笔')));
+  });
+
   testWidgets('连接切换使确认窗口失效，不能向新账户发送旧授权文字', (tester) async {
     await open(tester);
     await send(tester, '草稿不丢失');
