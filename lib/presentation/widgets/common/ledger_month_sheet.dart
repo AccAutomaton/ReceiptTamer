@@ -622,6 +622,8 @@ class LedgerEntryRow extends StatelessWidget {
       button: onTap != null,
       selected: selected,
       label: semanticsLabel,
+      onTap: onTap,
+      onLongPress: onLongPress,
       child: ExcludeSemantics(
         child: Material(
           color: selected

@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
@@ -78,6 +80,11 @@ void main() {
     expect(find.byType(Card), findsNothing);
     expect(find.byType(LedgerEntryRow), findsNWidgets(2));
 
+    final semantics = tester
+        .getSemantics(find.byKey(const ValueKey('first-entry')))
+        .getSemanticsData();
+    expect(semantics.hasAction(SemanticsAction.tap), isTrue);
+    expect(semantics.hasAction(SemanticsAction.longPress), isTrue);
     await tester.tap(find.byKey(const ValueKey('first-entry')));
     await tester.longPress(find.byKey(const ValueKey('first-entry')));
 

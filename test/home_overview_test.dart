@@ -120,7 +120,7 @@ void main() {
   );
 
   testWidgets(
-    'home keeps one scroll, even statistics and ten orders extending behind the dock',
+    'home keeps one scroll, actionable totals and ten orders extending behind the dock',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -165,16 +165,21 @@ void main() {
         findsNWidgets(10),
       );
 
-      final stats = ['order', 'invoice', 'uninvoiced']
+      final stats = ['order', 'invoice']
           .map(
             (name) =>
                 tester.getRect(find.byKey(ValueKey('home-$name-stat-column'))),
           )
           .toList();
       expect(stats[1].width, closeTo(stats[0].width, 0.1));
-      expect(stats[2].width, closeTo(stats[0].width, 0.1));
+      expect(find.text('订单总数'), findsOneWidget);
+      expect(find.text('发票总数'), findsOneWidget);
+      expect(find.text('2 家店铺'), findsOneWidget);
+      expect(find.text('PDF'), findsNWidgets(2));
+      expect(find.bySemanticsLabel('待关联订单，2 家店铺，3 笔订单'), findsOneWidget);
+      expect(find.text('选择订单生成 PDF'), findsNothing);
+      expect(find.text('选择发票生成 PDF'), findsNothing);
       expect(stats[0].right, lessThanOrEqualTo(stats[1].left));
-      expect(stats[1].right, lessThanOrEqualTo(stats[2].left));
       expect(find.byType(VerticalDivider), findsNothing);
       final assistant = find.byKey(
         const ValueKey('home-invoice-assistant-action'),
@@ -254,7 +259,10 @@ void main() {
     await tester.pumpAndSettle();
 
     const targets = <(ValueKey<String>, String)>[
+      (ValueKey('home-order-stat-column'), '/orders'),
+      (ValueKey('home-invoice-stat-column'), '/invoices'),
       (ValueKey('home-recent-orders-more'), '/orders'),
+      (ValueKey('recent-order-1'), '/orders/1'),
       (ValueKey('home-meal-proof-action'), '/export/meal-proof'),
       (ValueKey('home-invoice-assistant-action'), '/invoice-assistant'),
       (ValueKey('home-invoice-export-action'), '/export/invoice'),
@@ -333,14 +341,7 @@ void main() {
     for (final scale in [1.3, 2.0]) {
       await tester.pumpWidget(_testApp(router: router, textScale: scale));
       await tester.pumpAndSettle();
-      for (final label in [
-        '首页',
-        '未关联订单',
-        '待关联订单',
-        '查看未关联订单',
-        '用餐证明导出',
-        '发票导出',
-      ]) {
+      for (final label in ['首页', '订单总数', '发票总数', '待关联订单', '用餐证明导出', '发票导出']) {
         final text = tester.renderObject<RenderParagraph>(find.text(label));
         final boxes = text.getBoxesForSelection(
           TextSelection(baseOffset: 0, extentOffset: label.length),
@@ -410,6 +411,7 @@ GoRouter _router() {
       GoRoute(path: '/export/invoice', builder: destination),
       GoRoute(path: '/orders', builder: destination),
       GoRoute(path: '/orders/:id', builder: destination),
+      GoRoute(path: '/invoices', builder: destination),
       GoRoute(path: '/invoices/:id', builder: destination),
     ],
   );
