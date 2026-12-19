@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import 'glass_surface.dart';
@@ -358,8 +359,26 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(action),
           );
+    final width = media.size.width - viewPadding.horizontal;
+    final panelWidth = (width - 2 * AppSpacing.page).clamp(1.0, 360.0);
+    final measure = TextPainter(
+      text: TextSpan(text: widget.message, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: media.textScaler,
+    )..layout(maxWidth: (panelWidth - 72).clamp(1, double.infinity));
+    final messageHeight = measure.height;
+    final noticeWidth = button == null ? measure.width + 72 : panelWidth;
+    measure.dispose();
+    // Leave room on either side for the back button or a pair of tools.
+    // Longer messages move below the bar, keeping its controls visible.
+    const tools = AppSpacing.page + 48 * 2 + 6 + 6;
+    final below = width - noticeWidth < 2 * tools;
+    final top =
+        viewPadding.top +
+        6 +
+        (below ? const HyperBar().preferredSize.height : 0);
     return Positioned(
-      top: viewPadding.top + 6,
+      top: top,
       left: viewPadding.left + AppSpacing.page,
       right: viewPadding.right + AppSpacing.page,
       child: FadeTransition(
@@ -369,23 +388,13 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: 360,
+                maxWidth: panelWidth,
                 maxHeight: media.size.height * .54,
               ),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  // Most notices let taps through. Let long messages receive
-                  // drags when the available screen height requires scrolling.
-                  final measure =
-                      TextPainter(
-                        text: TextSpan(text: widget.message, style: style),
-                        textDirection: Directionality.of(context),
-                        textScaler: media.textScaler,
-                      )..layout(
-                        maxWidth: (box.maxWidth - 72).clamp(1, double.infinity),
-                      );
-                  final scroll = measure.height + 26 >= box.maxHeight;
-                  measure.dispose();
+                  // Only scrollable notices and actions need to consume taps.
+                  final scroll = messageHeight + 26 >= box.maxHeight;
                   final stack =
                       button != null &&
                       (media.textScaler.scale(15) > 19 ||

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
@@ -45,6 +46,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(count, 1);
     expect(find.text(message), findsNothing);
+  });
+
+  testWidgets('窄屏长通知在顶栏下方，返回和保存仍可见且可点击', (tester) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var presses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          appBar: HyperBar(
+            title: const Text('编辑发票'),
+            leading: HyperBack(onPressed: () => presses++),
+            actions: [
+              HyperIconAction(
+                tooltip: '保存',
+                onPressed: () => presses++,
+                icon: const HyperIcon(Icons.check),
+              ),
+            ],
+          ),
+          body: const Text('内容'),
+        ),
+      ),
+    );
+    AppNotice.error(tester.element(find.text('内容')), '无法读取 PDF，请检查文件或重新选择');
+    await tester.pumpAndSettle();
+    final notice = find.byKey(const ValueKey('app-notice'));
+    expect(
+      tester.getTopLeft(notice).dy,
+      greaterThan(tester.getBottomLeft(find.byType(HyperBar)).dy),
+    );
+    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.byTooltip('保存'));
+    expect(presses, 2);
   });
 
   testWidgets('通知使用局部玻璃面板并固定显示在顶部', (tester) async {
