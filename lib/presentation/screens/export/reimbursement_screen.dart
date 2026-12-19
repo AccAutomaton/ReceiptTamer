@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
@@ -373,83 +374,132 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         ),
         const SizedBox(width: 6),
       ],
-      content: (context, top) => Padding(
-        padding: EdgeInsets.only(top: top),
-        child: FloatingOverlayLayout(
-          wrapTopInSurface: false,
-          wrapBottomInSurface: false,
-          fadeTop: false,
-          topMargin: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-          topSpacing: 8,
-          navigationGap: GlassNavigationBar.gap,
-          bottomMargin: EdgeInsets.fromLTRB(
-            14,
-            0,
-            14,
-            GlassNavigationBar.overlayMargin(context),
+      content: (context, top) {
+        final controls = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HyperSegments<_ReimbursementExportBasis>(
+              key: const ValueKey('reimbursement-export-basis'),
+              options: {
+                for (final option in _ReimbursementExportBasis.values)
+                  option: option.label,
+              },
+              selected: _basis,
+              onChanged: _changeBasis,
+            ),
+            const SizedBox(height: 4),
+            _SelectionControls(
+              basis: _basis,
+              orderState: orderState,
+              invoiceState: invoiceState,
+              onSelectAllOrders: _selectAllOrders,
+              onInvertOrders: _invertOrders,
+              onSelectAllInvoices: () =>
+                  ref.read(invoiceExportProvider.notifier).selectAll(),
+              onInvertInvoices: () =>
+                  ref.read(invoiceExportProvider.notifier).invertSelection(),
+              onChooseDate: _chooseDateRange,
+              onClearDate: _clearDateRange,
+              onClearSelection: _clearSelection,
+            ),
+          ],
+        );
+        final bar = _SelectionBar(
+          basis: _basis,
+          orderState: orderState,
+          invoiceState: invoiceState,
+          onContinue: _continueToOptions,
+        );
+        Widget ledger(double clearance, {Widget? header}) => LedgerViewportClip(
+          child: AnimatedSwitcher(
+            duration: AppMotion.adaptive(context, AppMotion.standard),
+            child: _basis == _ReimbursementExportBasis.orders
+                ? _OrderSelectionLedger(
+                    key: const ValueKey('reimbursement-order-ledger'),
+                    bottomClearance: clearance,
+                    header: header,
+                    state: orderState,
+                    onRefresh: _refresh,
+                    onClearDate: _clearDateRange,
+                    onToggle: _toggleOrder,
+                  )
+                : _InvoiceSelectionLedger(
+                    key: const ValueKey('reimbursement-invoice-ledger'),
+                    bottomClearance: clearance,
+                    header: header,
+                    state: invoiceState,
+                    onRefresh: _refresh,
+                    onClearDate: _clearDateRange,
+                    onToggle: _toggleInvoice,
+                  ),
           ),
-          top: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HyperSegments<_ReimbursementExportBasis>(
-                key: const ValueKey('reimbursement-export-basis'),
-                options: {
-                  for (final option in _ReimbursementExportBasis.values)
-                    option: option.label,
-                },
-                selected: _basis,
-                onChanged: _changeBasis,
-              ),
-              const SizedBox(height: 4),
-              _SelectionControls(
-                basis: _basis,
-                orderState: orderState,
-                invoiceState: invoiceState,
-                onSelectAllOrders: _selectAllOrders,
-                onInvertOrders: _invertOrders,
-                onSelectAllInvoices: () =>
-                    ref.read(invoiceExportProvider.notifier).selectAll(),
-                onInvertInvoices: () =>
-                    ref.read(invoiceExportProvider.notifier).invertSelection(),
-                onChooseDate: _chooseDateRange,
-                onClearDate: _clearDateRange,
-                onClearSelection: _clearSelection,
-              ),
-            ],
-          ),
-          bottom: _SelectionBar(
-            basis: _basis,
-            orderState: orderState,
-            invoiceState: invoiceState,
-            onContinue: _continueToOptions,
-          ),
-          bodyBuilder: (context, contentPadding) {
-            return Padding(
-              padding: EdgeInsets.only(top: contentPadding.top),
-              child: AnimatedSwitcher(
-                duration: AppMotion.adaptive(context, AppMotion.standard),
-                child: _basis == _ReimbursementExportBasis.orders
-                    ? _OrderSelectionLedger(
-                        key: const ValueKey('reimbursement-order-ledger'),
-                        bottomClearance: contentPadding.bottom,
-                        state: orderState,
-                        onRefresh: _refresh,
-                        onClearDate: _clearDateRange,
-                        onToggle: _toggleOrder,
-                      )
-                    : _InvoiceSelectionLedger(
-                        key: const ValueKey('reimbursement-invoice-ledger'),
-                        bottomClearance: contentPadding.bottom,
-                        state: invoiceState,
-                        onRefresh: _refresh,
-                        onClearDate: _clearDateRange,
-                        onToggle: _toggleInvoice,
+        );
+        final size = MediaQuery.sizeOf(context);
+        final clearance = GlassNavigationBar.scrollClearance(context);
+        final short =
+            size.height <
+            620 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 8;
+        final split = short && size.width >= 650;
+        final header = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          child: controls,
+        );
+        // 矮屏将筛选和合计移到侧栏，窄屏则让筛选随账页滚走。
+        return Padding(
+          padding: EdgeInsets.only(top: top),
+          child: split
+              ? Row(
+                  children: [
+                    SizedBox(
+                      width: (size.width * .43).clamp(324.0, 420.0),
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: clearance),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                primary: false,
+                                child: header,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: bar,
+                            ),
+                          ],
+                        ),
                       ),
-              ),
-            );
-          },
-        ),
-      ),
+                    ),
+                    Expanded(child: ledger(clearance)),
+                  ],
+                )
+              : FloatingOverlayLayout(
+                  wrapTopInSurface: false,
+                  wrapBottomInSurface: false,
+                  fadeTop: false,
+                  topMargin: EdgeInsets.zero,
+                  topSpacing: 0,
+                  navigationGap: GlassNavigationBar.gap,
+                  bottomMargin: EdgeInsets.fromLTRB(
+                    14,
+                    0,
+                    14,
+                    GlassNavigationBar.overlayMargin(context),
+                  ),
+                  top: short ? null : header,
+                  bottom: bar,
+                  bodyBuilder: (context, padding) => Padding(
+                    padding: EdgeInsets.only(top: padding.top),
+                    child: ledger(
+                      padding.bottom,
+                      header: short ? header : null,
+                    ),
+                  ),
+                ),
+        );
+      },
     );
   }
 }
@@ -524,9 +574,10 @@ class _SelectionControls extends StatelessWidget {
     final countLabel = isOrderBasis
         ? '$totalCount 笔订单 · $selectableCount 笔可选'
         : '$totalCount 张发票 · $selectableCount 张可选';
+    final unit = isOrderBasis ? '笔' : '张';
     final summary = hiddenSelectedCount == 0
-        ? '已选 $selectedCount 笔'
-        : '已选 $selectedCount 笔，其中 $hiddenSelectedCount 笔不在当前筛选范围内';
+        ? '已选 $selectedCount $unit'
+        : '已选 $selectedCount $unit，其中 $hiddenSelectedCount $unit不在当前筛选范围内';
     final labelStyle = theme.textTheme.bodySmall?.copyWith(
       fontFeatures: AppTypography.tabularFigures,
       color: theme.colorScheme.onSurfaceVariant,
@@ -539,48 +590,75 @@ class _SelectionControls extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  LedgerFilterChip(
-                    label: '全选 $selectableCount',
-                    icon: Icons.done_all_rounded,
-                    selected: allSelected,
-                    onPressed: isOrderBasis
-                        ? onSelectAllOrders
-                        : onSelectAllInvoices,
-                  ),
-                  LedgerFilterChip(
-                    label: '反选',
-                    icon: Icons.swap_horiz_rounded,
-                    onPressed: isOrderBasis ? onInvertOrders : onInvertInvoices,
-                  ),
-                  LedgerFilterChip(
-                    label: hasDate
-                        ? _dateRangeFilterLabel(startDate!, endDate!)
-                        : '日期',
-                    icon: Icons.calendar_month,
-                    selected: hasDate,
-                    onPressed: onChooseDate,
-                  ),
-                  if (hasDate)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final scale = MediaQuery.textScalerOf(context).scale(13);
+                final compact = constraints.maxWidth < 4 * (50 + 2.1 * scale);
+                return Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     LedgerFilterChip(
-                      key: const ValueKey('clear-reimbursement-date-filter'),
-                      label: '清除日期',
-                      icon: Icons.close_rounded,
-                      onPressed: onClearDate,
+                      label: '全选',
+                      compact: compact,
+                      icon: compact ? null : Icons.done_all_rounded,
+                      selected: allSelected,
+                      onPressed: selectableCount == 0
+                          ? null
+                          : isOrderBasis
+                          ? onSelectAllOrders
+                          : onSelectAllInvoices,
                     ),
-                  if (selectedCount > 0)
+                    LedgerFilterChip(
+                      label: '反选',
+                      compact: compact,
+                      icon: compact ? null : Icons.swap_horiz_rounded,
+                      onPressed: selectableCount == 0
+                          ? null
+                          : isOrderBasis
+                          ? onInvertOrders
+                          : onInvertInvoices,
+                    ),
                     LedgerFilterChip(
                       key: const ValueKey('clear-reimbursement-selection'),
                       label: '清空',
                       semanticLabel: '清空选择',
-                      icon: Icons.clear_rounded,
-                      onPressed: onClearSelection,
+                      compact: compact,
+                      icon: compact ? null : Icons.clear_rounded,
+                      onPressed: selectedCount == 0 ? null : onClearSelection,
                     ),
-                ],
-              ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: LedgerFilterChip(
+                            label: hasDate
+                                ? _dateRangeFilterLabel(startDate!, endDate!)
+                                : '日期',
+                            compact: compact,
+                            icon: !hasDate && compact
+                                ? null
+                                : Icons.calendar_month,
+                            selected: hasDate,
+                            onPressed: onChooseDate,
+                          ),
+                        ),
+                        if (hasDate)
+                          HyperIconAction(
+                            key: const ValueKey(
+                              'clear-reimbursement-date-filter',
+                            ),
+                            tooltip: '清除日期筛选',
+                            icon: const HyperIcon(
+                              Icons.close_rounded,
+                              size: 18,
+                            ),
+                            onPressed: onClearDate,
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 9),
@@ -650,26 +728,35 @@ class _SelectionBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isOrderBasis
-                      ? '$selectedPrimaryCount 笔订单 · $selectedRelatedCount 张发票'
-                      : '$selectedPrimaryCount 张发票 · $selectedRelatedCount 笔订单',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppPalette.textSecondaryFor(context),
-                    fontFeatures: AppTypography.tabularFigures,
+                FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    isOrderBasis
+                        ? '$selectedPrimaryCount 笔订单 · $selectedRelatedCount 张发票'
+                        : '$selectedPrimaryCount 张发票 · $selectedRelatedCount 笔订单',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppPalette.textSecondaryFor(context),
+                      fontFeatures: AppTypography.tabularFigures,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  '合计 ${DateFormatter.formatAmount(total)}',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontFeatures: AppTypography.tabularFigures,
+                FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '合计 ${DateFormatter.formatAmount(total)}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontFeatures: AppTypography.tabularFigures,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+
+          const SizedBox(width: 6),
           AppButton(
             key: const ValueKey('reimbursement-export-next'),
             text: '下一步',
@@ -694,6 +781,7 @@ class _SelectionBar extends StatelessWidget {
 class _OrderSelectionLedger extends StatelessWidget {
   const _OrderSelectionLedger({
     super.key,
+    required this.header,
     required this.bottomClearance,
     required this.state,
     required this.onRefresh,
@@ -702,6 +790,7 @@ class _OrderSelectionLedger extends StatelessWidget {
   });
 
   final ExportState state;
+  final Widget? header;
   final double bottomClearance;
   final Future<void> Function() onRefresh;
   final VoidCallback onClearDate;
@@ -711,6 +800,7 @@ class _OrderSelectionLedger extends StatelessWidget {
   Widget build(BuildContext context) {
     if (state.isLoading && state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const HyperProgress(),
@@ -718,6 +808,7 @@ class _OrderSelectionLedger extends StatelessWidget {
     }
     if (state.errorMessage != null && state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
@@ -731,6 +822,7 @@ class _OrderSelectionLedger extends StatelessWidget {
     }
     if (state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
@@ -760,6 +852,7 @@ class _OrderSelectionLedger extends StatelessWidget {
         key: const PageStorageKey('reimbursement-order-scroll'),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (header != null) SliverToBoxAdapter(child: header),
           for (final group in groups)
             LedgerMonthSheetSliver(
               bottomClearance: bottomClearance,
@@ -832,6 +925,7 @@ class _OrderSelectionLedger extends StatelessWidget {
 class _InvoiceSelectionLedger extends StatelessWidget {
   const _InvoiceSelectionLedger({
     super.key,
+    required this.header,
     required this.bottomClearance,
     required this.state,
     required this.onRefresh,
@@ -840,6 +934,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
   });
 
   final InvoiceExportState state;
+  final Widget? header;
   final double bottomClearance;
   final Future<void> Function() onRefresh;
   final VoidCallback onClearDate;
@@ -849,6 +944,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
   Widget build(BuildContext context) {
     if (state.isLoading && state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const HyperProgress(),
@@ -856,6 +952,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     }
     if (state.errorMessage != null && state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
@@ -869,6 +966,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     }
     if (state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        header: header,
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
@@ -898,6 +996,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         key: const PageStorageKey('reimbursement-invoice-scroll'),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (header != null) SliverToBoxAdapter(child: header),
           for (final group in groups)
             LedgerMonthSheetSliver(
               bottomClearance: bottomClearance,
@@ -998,11 +1097,13 @@ class _SelectionIndicator extends StatelessWidget {
 
 class _ScrollableStatus extends StatelessWidget {
   const _ScrollableStatus({
+    required this.header,
     required this.bottomClearance,
     required this.onRefresh,
     required this.child,
   });
 
+  final Widget? header;
   final double bottomClearance;
   final Future<void> Function() onRefresh;
   final Widget child;
@@ -1014,6 +1115,7 @@ class _ScrollableStatus extends StatelessWidget {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (header != null) SliverToBoxAdapter(child: header),
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(

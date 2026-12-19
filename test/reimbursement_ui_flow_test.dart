@@ -409,7 +409,7 @@ void main() {
         .setDateRange(DateTime(2026, 6, 1), DateTime(2026, 6, 30));
     await tester.pumpAndSettle();
 
-    expect(find.text('已选 1 笔，其中 1 笔不在当前筛选范围内'), findsOneWidget);
+    expect(find.text('已选 1 张，其中 1 张不在当前筛选范围内'), findsOneWidget);
     final clearSelection = find.byKey(
       const ValueKey('clear-reimbursement-selection'),
     );
@@ -417,11 +417,50 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(clearSelection);
     await tester.pumpAndSettle();
-    expect(find.text('已选 0 笔'), findsOneWidget);
+    expect(find.text('已选 0 张'), findsOneWidget);
     expect(
       fixture.container.read(invoiceExportProvider).selectedInvoiceIds,
       isEmpty,
     );
+  });
+
+  testWidgets('低高度与窄屏大字下可选中首笔订单、切换依据并清空选择', (tester) async {
+    _usePhoneViewport(tester);
+    tester.view.physicalSize = const Size(800, 360);
+    final fixture = _Fixture(
+      orders: [_order(1, '2026-07-10')],
+      invoices: [_invoice(101, '2026-07-10')],
+      invoiceIdsByOrder: const {
+        1: {101},
+      },
+      orderIdsByInvoice: const {
+        101: {1},
+      },
+    );
+    await _openReimbursement(tester, fixture);
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('reimbursement-order-1'));
+    await tester.ensureVisible(first);
+    await tester.pumpAndSettle();
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 1);
+    final clear = find.byKey(const ValueKey('clear-reimbursement-selection'));
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    expect(clear.hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 0);
+    await tester.tap(find.text('按发票导出'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 张'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('报销规则末项和导出目录覆盖主导航，返回后保留导出依据', (tester) async {

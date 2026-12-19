@@ -59,11 +59,15 @@ class _HyperFlowState extends State<HyperFlow> {
     final large = system.scale(34).clamp(30.0, 44.0);
     final small = system.scale(19).clamp(17.0, 24.0);
     const line = 1.29;
+    final compact =
+        widget.pinContent && MediaQuery.sizeOf(context).height < 590;
     final top =
         MediaQuery.paddingOf(context).top +
-        MiuixTopAppBarDefaults.collapsedHeight +
-        large * line +
-        MiuixTopAppBarDefaults.largeTitleBottomPadding;
+        (compact
+            ? MiuixTopAppBarDefaults.smallTopAppBarCenterHeight
+            : MiuixTopAppBarDefaults.collapsedHeight +
+                  large * line +
+                  MiuixTopAppBarDefaults.largeTitleBottomPadding);
     final solid = MediaQuery.highContrastOf(context);
 
     // Miuix measures top-bar text without a scaler. Apply the platform scale
@@ -82,26 +86,35 @@ class _HyperFlowState extends State<HyperFlow> {
             ),
           ),
         ),
-        child: MiuixGlassTopAppBar(
-          title: widget.title,
-          scrollBehavior: _behavior,
-          navigationIcon: widget.leading,
-          actions: widget.actions,
-          buttonSize: 48,
-          bandBlurRadius: solid ? 0 : 10,
-          largeTitleBlurRadius: MediaQuery.disableAnimationsOf(context) ? 0 : 6,
-          bandOverhang: 14,
-          bandBrush: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const [0, .72, 1],
-            colors: [
-              mi.colors.background.withValues(alpha: solid ? 1 : .94),
-              mi.colors.background.withValues(alpha: solid ? 1 : .84),
-              mi.colors.background.withValues(alpha: 0),
-            ],
-          ),
-        ),
+        child: compact
+            ? MiuixSmallTopAppBar(
+                title: widget.title,
+                color: Colors.transparent,
+                navigationIcon: widget.leading,
+                actions: widget.actions,
+              )
+            : MiuixGlassTopAppBar(
+                title: widget.title,
+                scrollBehavior: _behavior,
+                navigationIcon: widget.leading,
+                actions: widget.actions,
+                buttonSize: 48,
+                bandBlurRadius: solid ? 0 : 10,
+                largeTitleBlurRadius: MediaQuery.disableAnimationsOf(context)
+                    ? 0
+                    : 6,
+                bandOverhang: 14,
+                bandBrush: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0, .72, 1],
+                  colors: [
+                    mi.colors.background.withValues(alpha: solid ? 1 : .94),
+                    mi.colors.background.withValues(alpha: solid ? 1 : .84),
+                    mi.colors.background.withValues(alpha: 0),
+                  ],
+                ),
+              ),
       ),
     );
     return Material(

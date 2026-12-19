@@ -119,7 +119,8 @@ class LedgerFilterChip extends StatelessWidget {
   final String? semanticLabel;
   final IconData? icon;
   final bool selected;
-  final VoidCallback onPressed;
+  final bool compact;
+  final VoidCallback? onPressed;
 
   const LedgerFilterChip({
     super.key,
@@ -128,13 +129,16 @@ class LedgerFilterChip extends StatelessWidget {
     this.semanticLabel,
     this.icon,
     this.selected = false,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final solid = MediaQuery.highContrastOf(context);
-    final foreground = selected
+    final foreground = onPressed == null
+        ? scheme.onSurfaceVariant.withValues(alpha: .55)
+        : selected
         ? (solid ? scheme.onPrimary : scheme.primary)
         : scheme.onSurface;
     final delete = icon == Icons.close || icon == Icons.close_rounded;
@@ -142,6 +146,7 @@ class LedgerFilterChip extends StatelessWidget {
       label: semanticLabel ?? label,
       button: true,
       selected: selected,
+      enabled: onPressed != null,
       onTap: onPressed,
       excludeSemantics: true,
       child: HyperPress(
@@ -151,12 +156,16 @@ class LedgerFilterChip extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
           child: Center(
+            widthFactor: 1,
             child: AnimatedContainer(
               duration: AppMotion.adaptive(context, AppMotion.standard),
               curve: AppMotion.curve,
               constraints: const BoxConstraints(minHeight: 40),
               margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 5 : 10,
+                vertical: 6,
+              ),
               decoration: ShapeDecoration(
                 color: selected
                     ? solid
@@ -176,12 +185,16 @@ class LedgerFilterChip extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  Text(
-                    label,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontSize: 13,
-                      color: foreground,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontSize: 13,
+                        color: foreground,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
                     ),
                   ),
                   if (delete) ...[
@@ -348,13 +361,11 @@ double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   final usesStackedLayout = _stackMonth(estimatedSheetWidth - 31, scaler);
 
   if (usesStackedLayout) {
-    // At compact widths the scaled year/month label wraps to a second line.
-    // Include that line in the fixed sliver extent instead of clipping it.
-    final wrappedMonthLine = estimatedSheetWidth <= 360 ? 23.4 * scale : 0;
-    return (82 * scale +
-            21 +
+    // 两行各放一对字段。按实际字号计算两个大字行的高度，兼容非线性缩放。
+    return (scaler.scale(18) * 1.3 +
+            scaler.scale(20) * 1.15 +
+            6 +
             ledgerMonthFadeSafeTop * 2 +
-            wrappedMonthLine +
             fontMetricSafety)
         .ceilToDouble();
   }
@@ -475,68 +486,51 @@ class _LedgerMonthHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final scaler = MediaQuery.textScalerOf(context);
 
-    Widget buildMonthCopy({required bool allowWrap}) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            monthLabel,
-            maxLines: allowWrap ? null : 1,
-            softWrap: allowWrap,
-            overflow: allowWrap ? TextOverflow.clip : TextOverflow.fade,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontSize: 18,
-              height: 1.3,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            summary,
-            maxLines: allowWrap ? null : 1,
-            softWrap: allowWrap,
-            overflow: allowWrap ? TextOverflow.clip : TextOverflow.fade,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 11,
-              height: 1.45,
-              color: AppPalette.textSecondaryFor(context),
-            ),
-          ),
-        ],
-      );
-    }
+    final month = Text(
+      monthLabel,
+      maxLines: 1,
+      softWrap: false,
 
-    final totalCopy = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(
-          totalLabel,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 11,
-            height: 1.4,
-            color: AppPalette.textSecondaryFor(context),
-          ),
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontSize: 18,
+        height: 1.3,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final caption = Text(
+      summary,
+      maxLines: 1,
+      softWrap: false,
+
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: 11,
+        height: 1.45,
+        color: AppPalette.textSecondaryFor(context),
+      ),
+    );
+    final label = Text(
+      totalLabel,
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: 11,
+        height: 1.4,
+        color: AppPalette.textSecondaryFor(context),
+      ),
+    );
+    final amount = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        totalAmount,
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleLarge?.copyWith(
+          fontSize: 20,
+          height: 1.15,
+          fontWeight: FontWeight.w500,
+          color: AppPalette.amountFor(context),
+          fontFeatures: AppTypography.tabularFigures,
         ),
-        const SizedBox(height: 5),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: Text(
-            totalAmount,
-            maxLines: 1,
-            softWrap: false,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontSize: 20,
-              height: 1.15,
-              fontWeight: FontWeight.w500,
-              color: AppPalette.amountFor(context),
-              fontFeatures: AppTypography.tabularFigures,
-            ),
-          ),
-        ),
-      ],
+      ),
     );
 
     return Semantics(
@@ -574,9 +568,35 @@ class _LedgerMonthHeader extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    buildMonthCopy(allowWrap: true),
-                    const SizedBox(height: 10),
-                    Align(alignment: Alignment.centerRight, child: totalCopy),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FittedBox(
+                            alignment: Alignment.centerLeft,
+                            fit: BoxFit.scaleDown,
+                            child: month,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * .43,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: caption,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        label,
+                        const SizedBox(width: 8),
+                        Expanded(child: amount),
+                      ],
+                    ),
                   ],
                 );
               }
@@ -587,7 +607,11 @@ class _LedgerMonthHeader extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: buildMonthCopy(allowWrap: false),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [month, const SizedBox(height: 4), caption],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -595,7 +619,11 @@ class _LedgerMonthHeader extends StatelessWidget {
                     constraints: BoxConstraints(
                       maxWidth: (constraints.maxWidth - 12) / 2,
                     ),
-                    child: totalCopy,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [label, const SizedBox(height: 5), amount],
+                    ),
                   ),
                 ],
               );
