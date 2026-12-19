@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
@@ -76,6 +78,17 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
         hint: widget.hint,
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => _submit(),
+        onChanged: (_) => setState(() {}),
+        suffixIcon: _controller.text.isEmpty
+            ? null
+            : HyperIconAction(
+                tooltip: '清空搜索',
+                icon: const HyperIcon(Icons.cancel),
+                onPressed: () {
+                  setState(_controller.clear);
+                  _focusNode.requestFocus();
+                },
+              ),
       ),
       actions: [
         AppButton(

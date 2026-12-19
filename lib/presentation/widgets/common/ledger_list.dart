@@ -1,0 +1,278 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/ledger_page.dart';
+import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.dart';
+
+import 'empty_state.dart';
+import 'glass_navigation_bar.dart';
+import 'ledger_filters.dart';
+import 'ledger_month_sheet.dart';
+import 'scroll_edge_fog.dart';
+
+/// A query belongs to one visible ledger. Writes and other screens can refresh
+/// shared providers without overwriting its search or list of matches.
+class LedgerList<T> extends ConsumerStatefulWidget {
+  const LedgerList({
+    super.key,
+    required this.source,
+    required this.invoice,
+    required this.title,
+    required this.onAdd,
+    required this.load,
+    required this.date,
+    required this.amount,
+    required this.linked,
+    required this.row,
+    this.scoped = false,
+  });
+
+  final Object source;
+  final bool invoice;
+  final String title;
+  final VoidCallback onAdd;
+  final Future<List<T>> Function(LedgerFilter filter) load;
+  final DateTime? Function(T) date;
+  final double Function(T) amount;
+  final bool Function(T) linked;
+  final Widget Function(BuildContext, T) row;
+  final bool scoped;
+
+  @override
+  ConsumerState<LedgerList<T>> createState() => _LedgerListState<T>();
+}
+
+class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
+  final _scroll = ScrollController();
+  final _anchors = <DateTime?, GlobalKey>{};
+  Map<DateTime?, List<T>> _groups = {};
+  LedgerFilter _filter = const LedgerFilter.all();
+  LedgerCounts? _counts;
+  int? _countsRevision;
+  int _loadId = 0;
+  int _jumpId = 0;
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(ledgerDataRevisionProvider, (_, _) => _reload());
+    _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant LedgerList<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _countsRevision = null;
+      _reload();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload({LedgerFilter? next}) async {
+    final id = ++_loadId;
+    ++_jumpId;
+    final filter = next ?? _filter;
+    final all = filter.kind == LedgerFilterKind.all;
+    if (next != null && _scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      _filter = filter;
+      _loading = true;
+      _failed = false;
+      if (next != null) _groups = {};
+    });
+    try {
+      // Refresh global counts on ledger changes and pull-to-refresh. A simple
+      // filter switch can reuse the counts from the same ledger revision.
+      final revision = ref.read(ledgerDataRevisionProvider);
+      var counts = revision == _countsRevision ? _counts : null;
+      List<T>? rows;
+      if (all || counts == null || next == null) {
+        final full = await widget.load(const LedgerFilter.all());
+        if (!mounted || id != _loadId) return;
+        counts = (total: full.length, linked: full.where(widget.linked).length);
+        if (all) rows = full;
+      }
+      rows ??= await widget.load(filter);
+      if (!mounted || id != _loadId) return;
+      final groups = _byMonth(rows);
+      setState(() {
+        _counts = counts;
+        _countsRevision = revision;
+        _loading = false;
+        _groups = groups;
+        _anchors.removeWhere((month, _) => !groups.containsKey(month));
+      });
+    } catch (error, stackTrace) {
+      if (!mounted || id != _loadId) return;
+      logService.e(
+        LogConfig.moduleUi,
+        widget.invoice ? '加载发票列表失败' : '加载订单列表失败',
+        error.runtimeType,
+        stackTrace,
+      );
+      setState(() {
+        _loading = false;
+        _failed = true;
+        _groups = {};
+      });
+    }
+  }
+
+  Map<DateTime?, List<T>> _byMonth(List<T> rows) {
+    final dated = [for (final row in rows) (date: widget.date(row), row: row)];
+    // Keep repository order for ties and never hide an undated legacy entry.
+    final sorted = dated.indexed.toList()
+      ..sort((a, b) {
+        final first = a.$2.date;
+        final second = b.$2.date;
+        if (first == second) return a.$1.compareTo(b.$1);
+        if (first == null) return 1;
+        if (second == null) return -1;
+        return second.compareTo(first);
+      });
+    final groups = <DateTime?, List<T>>{};
+    for (final (_, item) in sorted) {
+      final date = item.date;
+      final key = date == null ? null : DateTime(date.year, date.month);
+      (groups[key] ??= []).add(item.row);
+    }
+    return groups;
+  }
+
+  Future<void> _jump(int index) async {
+    final request = ++_jumpId;
+    await revealMonthAnchor(
+      controller: _scroll,
+      targetIndex: index,
+      anchors: [
+        for (final month in _groups.keys)
+          _anchors.putIfAbsent(month, GlobalKey.new),
+      ],
+      itemCounts: [for (final rows in _groups.values) rows.length],
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 300),
+      isCurrent: () => mounted && request == _jumpId,
+    );
+  }
+
+  void _apply(LedgerFilter filter) => _reload(next: filter);
+
+  @override
+  Widget build(BuildContext context) {
+    final filters = LedgerFilters(
+      invoice: widget.invoice,
+      counts: _counts,
+      filter: _filter,
+      onChanged: _apply,
+    );
+    final showStrip =
+        !widget.scoped &&
+        (_filter.kind != LedgerFilterKind.all || (_counts?.total ?? 0) > 0);
+    return LedgerPage(
+      title: widget.title,
+      invoice: widget.invoice,
+      scoped: widget.scoped,
+      onSearch: () => filters.search(context),
+      onFilter: () => filters.open(context),
+      child: Column(
+        children: [
+          if (showStrip)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: filters,
+            ),
+          Expanded(child: _body()),
+        ],
+      ),
+    );
+  }
+
+  Widget _body() {
+    final type = widget.invoice ? '发票' : '订单';
+    if (_failed) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: '$type加载失败',
+        actionLabel: '重试',
+        onAction: _reload,
+      );
+    }
+    if (_groups.isEmpty) {
+      if (_loading) return const Center(child: HyperProgress());
+      if (_filter.kind == LedgerFilterKind.all) {
+        return widget.invoice
+            ? EmptyInvoices(onAdd: widget.onAdd)
+            : EmptyOrders(onAdd: widget.onAdd);
+      }
+    }
+    final clearance = GlassNavigationBar.scrollClearance(context);
+    final months = _groups.keys.whereType<DateTime>().toList();
+    final list = CustomScrollView(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: ClampingScrollPhysics(),
+      ),
+      slivers: [
+        if (widget.scoped)
+          const SliverPadding(padding: EdgeInsets.only(top: 28)),
+        for (final group in _groups.entries)
+          _month(group.key, group.value, clearance),
+        if (_groups.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: EmptyState(icon: Icons.filter_alt_off, title: '无匹配$type'),
+          ),
+        SliverPadding(padding: EdgeInsets.only(bottom: clearance)),
+      ],
+    );
+    return HyperRefresh(
+      onRefresh: _reload,
+      child: MonthFastScrollLayout(
+        items: [
+          for (final month in months)
+            MonthScrollItem(year: month.year, month: month.month),
+        ],
+        onJumpToIndex: _jump,
+        bottomInset: clearance,
+        listRightInset: months.length > 1
+            ? monthFastScrollBarListRightInset
+            : 0,
+        child: ScrollEdgeFog(
+          fadeTopToTransparent: true,
+          topHeight: ledgerMonthFadeSafeTop,
+          showBottom: false,
+          child: widget.scoped ? list : LedgerViewportClip(child: list),
+        ),
+      ),
+    );
+  }
+
+  Widget _month(DateTime? date, List<T> rows, double clearance) {
+    return LedgerMonthSheetSliver(
+      key: _anchors.putIfAbsent(date, GlobalKey.new),
+      bottomClearance: clearance,
+      monthLabel: date == null ? '日期不详' : '${date.year} 年 ${date.month} 月',
+      summary: '${rows.length} ${widget.invoice ? '张' : '笔'}',
+      totalLabel: '合计',
+      totalAmount: DateFormatter.formatAmount(
+        rows.fold<double>(0, (sum, row) => sum + widget.amount(row)),
+      ),
+      entries: [for (final row in rows) widget.row(context, row)],
+    );
+  }
+}

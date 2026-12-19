@@ -9,6 +9,7 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/orders/orders_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -16,6 +17,47 @@ import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dar
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 void main() {
+  testWidgets('筛选期间删除订单同步更新计数，延迟返回的上次查询不能覆盖最新结果', (tester) async {
+    _setViewport(tester);
+    final repo = _ChangingOrders([..._orders]);
+    await _pumpOrdersScreen(tester, repo);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(OrdersScreen)),
+    );
+    await tester.tap(find.text('未关联 2'));
+    await tester.pump();
+    repo.orders.removeAt(0);
+    container.read(ledgerDataRevisionProvider.notifier).markChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('未关联 1'), findsOneWidget);
+    expect(find.text('全部 1'), findsOneWidget);
+    expect(find.text('2026 年 6 月'), findsOneWidget);
+    repo.pending.complete(_orders);
+    await tester.pumpAndSettle();
+    expect(find.text('2026 年 7 月'), findsNothing);
+    expect(find.bySemanticsLabel('清除筛选：未关联'), findsOneWidget);
+    expect(repo.requestedRelations, [false, false]);
+  });
+
+  testWidgets('已提交的关键词可继续修改，清空并重新搜索恢复全部', (tester) async {
+    _setViewport(tester);
+    await _pumpOrdersScreen(tester, _SearchOrderRepository(_orders));
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(MiuixTextField), 'ticket-2026');
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('ticket-2026'), findsOneWidget);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配订单'), findsNothing);
+    expect(find.text('2026 年 7 月'), findsOneWidget);
+  });
+
   testWidgets('订单筛选条固定在滚动账页之外', (tester) async {
     _setViewport(tester);
     await _pumpOrdersScreen(tester, _OrderRepository(_manyOrders));
@@ -364,4 +406,29 @@ class _PendingOrderRepository extends OrderRepository {
 
   @override
   Future<List<Order>> getAll({int? limit, int? offset}) => _orders.future;
+}
+
+class _ChangingOrders extends _OrderRepository {
+  _ChangingOrders(super.orders);
+
+  final requestedRelations = <bool?>[];
+  int requests = 0;
+  final pending = Completer<List<Order>>();
+
+  @override
+  Future<List<Order>> search({
+    String? shopName,
+    String? orderNumber,
+    double? minAmount,
+    double? maxAmount,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? hasLinkedInvoice,
+    int? limit,
+    int? offset,
+  }) async {
+    requestedRelations.add(hasLinkedInvoice);
+    if (++requests == 1) return pending.future;
+    return orders;
+  }
 }

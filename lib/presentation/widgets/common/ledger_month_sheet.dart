@@ -82,9 +82,60 @@ class _LedgerViewportClipper extends CustomClipper<Path> {
 }
 
 class LedgerFilterStrip extends StatelessWidget {
-  final List<Widget> children;
+  final List<LedgerFilterChip> children;
+  final VoidCallback? onMore;
 
-  const LedgerFilterStrip({super.key, required this.children});
+  const LedgerFilterStrip({super.key, required this.children, this.onMore});
+
+  Widget _layout(BuildContext context, BoxConstraints box) {
+    // Keep complete counts and the active filter visible. A clipped number
+    // at a scroll edge can look like a different, valid count.
+    final widths = [for (final item in children) item.naturalWidth(context)];
+    final total = widths.fold<double>(0, (a, b) => a + b);
+    if (total <= box.maxWidth) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: children,
+      );
+    }
+    final compact = [for (final item in children) item._compact()];
+    final sizes = [for (final item in compact) item.naturalWidth(context)];
+    if (sizes.fold<double>(0, (a, b) => a + b) <= box.maxWidth) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: compact,
+      );
+    }
+    if (onMore == null) return Wrap(children: compact);
+    final active = compact.indexWhere((item) => item.selected);
+    final first = active < 0 ? 0 : active;
+    final visible = {first};
+    var width = sizes[first] + 48;
+    for (final i in Iterable<int>.generate(compact.length)) {
+      if (i != first && width + sizes[i] <= box.maxWidth) {
+        width += sizes[i];
+        visible.add(i);
+      }
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final i in Iterable<int>.generate(compact.length))
+          if (visible.contains(i))
+            if (sizes[i] > box.maxWidth - 48)
+              Expanded(child: compact[i])
+            else
+              compact[i],
+        LedgerFilterChip(
+          label: '',
+          semanticLabel: '更多筛选',
+          icon: Icons.more_horiz,
+          compact: true,
+          onPressed: onMore,
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,20 +147,7 @@ class LedgerFilterStrip extends StatelessWidget {
       fill: AppEntityTokens.fillFor(context),
       stroke: MiuixGlassStrokes.small(dark),
       shading: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: constraints.hasBoundedWidth ? constraints.maxWidth : 0,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: children,
-            ),
-          ),
-        ),
-      ),
+      child: LayoutBuilder(builder: _layout),
     );
   }
 }
@@ -131,6 +169,40 @@ class LedgerFilterChip extends StatelessWidget {
     this.selected = false,
     this.compact = false,
   });
+
+  LedgerFilterChip _compact() => LedgerFilterChip(
+    key: key,
+    label: label,
+    semanticLabel: semanticLabel,
+    icon: icon,
+    selected: selected,
+    compact: true,
+    onPressed: onPressed,
+  );
+
+  TextStyle? _style(BuildContext context) =>
+      Theme.of(context).textTheme.labelMedium?.copyWith(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+      );
+
+  double naturalWidth(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: _style(context)),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final textWidth = painter.width.ceilToDouble();
+    painter.dispose();
+    final iconWidth = icon == null
+        ? 0
+        : (icon == Icons.close || icon == Icons.close_rounded)
+        ? 19
+        : 21;
+    final width = textWidth + iconWidth + (compact ? 16 : 26);
+    return width < 48 ? 48 : width;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +230,7 @@ class LedgerFilterChip extends StatelessWidget {
           child: Center(
             widthFactor: 1,
             child: AnimatedContainer(
+              key: ValueKey(compact),
               duration: AppMotion.adaptive(context, AppMotion.standard),
               curve: AppMotion.curve,
               constraints: const BoxConstraints(minHeight: 40),
@@ -183,20 +256,17 @@ class LedgerFilterChip extends StatelessWidget {
                       size: label.isEmpty ? 20 : 17,
                       color: foreground,
                     ),
-                    const SizedBox(width: 4),
+                    if (label.isNotEmpty) const SizedBox(width: 4),
                   ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        fontSize: 13,
-                        color: foreground,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
+                  if (label.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _style(context)?.copyWith(color: foreground),
                       ),
                     ),
-                  ),
                   if (delete) ...[
                     const SizedBox(width: 5),
                     MiuixIcon(

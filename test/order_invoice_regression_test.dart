@@ -533,7 +533,7 @@ void main() {
 
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
-    expect(find.text('输入销售方名称或发票号码'), findsOneWidget);
+    expect(find.text('销售方或发票号'), findsOneWidget);
 
     await tester.enterText(find.byType(MiuixTextField).last, 'FP-7788');
     await tester.tap(find.text('搜索'));

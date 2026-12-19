@@ -42,7 +42,7 @@ class InvoiceLedgerRow extends StatelessWidget {
       relationLabel: hasLinkedOrders ? '已关联 $orderCount 笔' : '未关联订单',
       relationTone: hasLinkedOrders
           ? LedgerRelationTone.linked
-          : LedgerRelationTone.action,
+          : LedgerRelationTone.neutral,
       onTap: onTap,
       onLongPress: onLongPress,
       selected: selected,

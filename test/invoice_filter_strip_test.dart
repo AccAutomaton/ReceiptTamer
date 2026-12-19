@@ -9,12 +9,45 @@ import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 void main() {
+  testWidgets('关系读取失败提供重试，账本变化后同步未关联筛选、总数与匹配项', (tester) async {
+    _setViewport(tester);
+    final repo = _ChangingInvoices();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [invoiceRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(home: InvoicesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('发票加载失败'), findsOneWidget);
+    expect(find.byType(EmptyInvoices), findsNothing);
+    repo.fail = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('未关联 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配发票'), findsOneWidget);
+    repo.unlinked = true;
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(InvoicesScreen)),
+    );
+    container.read(ledgerDataRevisionProvider.notifier).markChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配发票'), findsNothing);
+    expect(find.text('全部 1'), findsOneWidget);
+    expect(find.text('未关联 1'), findsOneWidget);
+    expect(find.text('已关联 0'), findsOneWidget);
+    expect(find.text('六月销售方'), findsOneWidget);
+    expect(find.bySemanticsLabel('清除筛选：未关联'), findsOneWidget);
+  });
+
   testWidgets('小屏大字下能滚动到末项并启用已关联筛选', (tester) async {
     _setViewport(tester);
     tester.view.physicalSize = const Size(340, 460);
@@ -369,4 +402,20 @@ class _DelayedEmptyInvoiceRepository extends InvoiceRepository {
   @override
   Future<List<Invoice>> getAll({int? limit, int? offset}) =>
       _initialLoad.future;
+}
+
+class _ChangingInvoices extends _InvoiceListRepository {
+  _ChangingInvoices() : super([_manyInvoices.last]);
+
+  bool fail = true;
+  bool unlinked = false;
+
+  @override
+  Future<Map<int, int>> getOrderCountsForInvoices(List<int> invoiceIds) async {
+    if (fail) throw StateError('offline');
+    return {for (final id in invoiceIds) id: unlinked ? 0 : 1};
+  }
+
+  @override
+  Future<List<Invoice>> getWithoutOrders() async => unlinked ? invoices : [];
 }
