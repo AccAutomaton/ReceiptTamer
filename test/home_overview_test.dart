@@ -27,6 +27,7 @@ void main() {
           amount: 10 + index.toDouble(),
           orderNumber: 'ORDER-${index + 1}',
           mealTime: 'lunch',
+          orderDate: index == 0 ? '2026-06-22' : null,
           createdAt:
               '2026-07-10T12:${(30 - index).toString().padLeft(2, '0')}:00',
         ),
@@ -77,6 +78,8 @@ void main() {
         10,
       ]);
       expect(overview.recentOrders.first.hasInvoice, isTrue);
+      expect(overview.recentOrders.first.orderDate, DateTime(2026, 6, 22));
+      expect(overview.recentOrders[1].orderDate, isNull);
       expect(overview.recentOrders[1].hasInvoice, isFalse);
     },
   );
@@ -143,6 +146,12 @@ void main() {
       expect(find.text('报销材料导出'), findsNothing);
       expect(find.text('最近订单'), findsOneWidget);
       expect(find.text('最近收录'), findsNothing);
+      expect(find.text('6月'), findsOneWidget);
+      expect(find.text('录入 7月'), findsNWidgets(9));
+      expect(
+        find.byTooltip('订单 2026年06月22日\n录入 2026年07月10日 00:00'),
+        findsOneWidget,
+      );
       expect(find.text('查看更多'), findsOneWidget);
       expect(find.text('10 条'), findsNothing);
       expect(
@@ -346,9 +355,45 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -480));
     await tester.pumpAndSettle();
     expect(glass(), isTrue);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 480));
+
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    expect(position.pixels, greaterThan(0));
+    position.jumpTo(0);
     await tester.pumpAndSettle();
     expect(glass(), isFalse);
+  });
+
+  testWidgets('首页账本读取失败时在横屏首屏提供重试操作', (tester) async {
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeOverviewProvider.overrideWithValue(
+            AsyncError(StateError('local ledger'), StackTrace.empty),
+          ),
+        ],
+        child: MaterialApp(
+          home: const HomeScreen(),
+          theme: AppTheme.lightTheme,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账本加载失败'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('重试')).dy, lessThan(240));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('首页新增在大字和横屏下可滚动到两个原有录入入口', (tester) async {
@@ -499,6 +544,7 @@ final _fixtureOverview = HomeOverview(
       (index) => RecentOrderItem(
         id: index + 1,
         collectedAt: DateTime(2026, 7, 10 - index),
+        orderDate: index == 0 ? DateTime(2026, 6, 22) : null,
         title: index.isEven ? '青禾餐食 · 测试店' : '云帆餐饮服务有限公司',
         amount: 20 + index.toDouble(),
         referenceNumber: 'ORDER-00$index',

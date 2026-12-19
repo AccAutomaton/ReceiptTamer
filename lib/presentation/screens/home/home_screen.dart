@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -20,6 +19,7 @@ import '../../hyper/hyper_canvas.dart';
 import '../../hyper/hyper_flow.dart';
 import '../../hyper/hyper_press.dart';
 import '../../providers/home_overview_provider.dart';
+import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
@@ -93,8 +93,12 @@ class HomeScreen extends ConsumerWidget {
   }
 
   Future<void> _refresh(WidgetRef ref) async {
-    ref.invalidate(homeOverviewProvider);
-    await ref.read(homeOverviewProvider.future);
+    try {
+      ref.invalidate(homeOverviewProvider);
+      await ref.read(homeOverviewProvider.future);
+    } catch (_) {
+      // The watched AsyncValue renders the retry action.
+    }
   }
 
   @override
@@ -142,9 +146,11 @@ class HomeScreen extends ConsumerWidget {
                 : null,
           ),
         ),
-        loading: () => const _HomeLoading(),
-        error: (error, stackTrace) =>
-            _HomeError(onRetry: () => ref.invalidate(homeOverviewProvider)),
+        loading: () => _HomeStatus(top: top),
+        error: (_, _) => _HomeStatus(
+          top: top,
+          onRetry: () => ref.invalidate(homeOverviewProvider),
+        ),
       ),
     );
   }
@@ -741,21 +747,39 @@ class _RecentOrderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = item.collectedAt;
-    return LedgerEntryRow(
-      mark: LedgerMark.forMeal(item.mealTime),
-      showMonth: true,
-      key: ValueKey('recent-order-${item.id ?? 'unknown'}'),
-      day: date?.day.toString().padLeft(2, '0') ?? '--',
-      dateCaption: date == null ? '未知' : '${date.month}月',
-      title: item.title,
-      subtitle: _metadata(item),
-      amount: DateFormatter.formatAmount(item.amount),
-      relationLabel: item.hasInvoice ? '已关联发票' : '未关联发票',
-      relationTone: item.hasInvoice
-          ? LedgerRelationTone.linked
-          : LedgerRelationTone.neutral,
-      onTap: item.id == null ? null : () => context.push('/orders/${item.id}'),
+    final date = item.orderDate ?? item.collectedAt;
+    final caption = switch (date) {
+      null => '日期不详',
+      _ when item.orderDate == null => '录入 ${date.month}月',
+      _ when item.collectedAt != null && date.year != item.collectedAt!.year =>
+        '${date.year}年${date.month}月',
+      _ => '${date.month}月',
+    };
+    final timestamps = [
+      if (item.orderDate != null)
+        '订单 ${DateFormatter.formatDisplay(item.orderDate)}',
+      if (item.collectedAt != null)
+        '录入 ${DateFormatter.formatDisplayWithTime(item.collectedAt)}',
+    ];
+    return HyperTooltip(
+      message: timestamps.join('\n'),
+      child: LedgerEntryRow(
+        mark: LedgerMark.forMeal(item.mealTime),
+        showMonth: true,
+        key: ValueKey('recent-order-${item.id ?? 'unknown'}'),
+        day: date?.day.toString().padLeft(2, '0') ?? '',
+        dateCaption: caption,
+        title: item.title,
+        subtitle: _metadata(item),
+        amount: DateFormatter.formatAmount(item.amount),
+        relationLabel: item.hasInvoice ? '已关联发票' : '未关联发票',
+        relationTone: item.hasInvoice
+            ? LedgerRelationTone.linked
+            : LedgerRelationTone.neutral,
+        onTap: item.id == null
+            ? null
+            : () => context.push('/orders/${item.id}'),
+      ),
     );
   }
 
@@ -775,59 +799,33 @@ class _RecentOrderRow extends StatelessWidget {
   }
 }
 
-class _HomeLoading extends StatelessWidget {
-  const _HomeLoading();
+class _HomeStatus extends StatelessWidget {
+  const _HomeStatus({required this.top, this.onRetry});
+
+  final double top;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return const CustomScrollView(
-      physics: AlwaysScrollableScrollPhysics(),
-      slivers: [
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: Center(child: HyperProgress()),
-        ),
-      ],
-    );
-  }
-}
-
-class _HomeError extends StatelessWidget {
-  const _HomeError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HyperIcon(
-                    Icons.cloud_off_outlined,
-                    size: 38,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  const SizedBox(height: 12),
-                  Text('加载失败', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 16),
-                  HyperAction(
-                    onPressed: onRetry,
-                    icon: const HyperIcon(Icons.refresh),
-                    child: const Text('重试'),
-                  ),
-                ],
-              ),
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: top,
+              bottom: GlassNavigationBar.scrollClearance(context),
             ),
+            child: onRetry == null
+                ? const Center(child: HyperProgress())
+                : EmptyState(
+                    icon: Icons.error_outline,
+                    title: '账本加载失败',
+                    actionLabel: '重试',
+                    actionIcon: Icons.refresh,
+                    onAction: onRetry,
+                  ),
           ),
         ),
       ],

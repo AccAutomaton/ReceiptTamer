@@ -194,6 +194,7 @@ HomeOverview _longFeed() {
         RecentOrderItem(
           id: i + 1,
           collectedAt: DateTime(2026, 7, 10 - i ~/ 2),
+          orderDate: DateTime(2026, 7, 10 - i ~/ 2),
           title: stores[i % stores.length],
           amount: [36.00, 28.50, 42.80, 26.00, 19.90][i % stores.length],
           referenceNumber: 'RT-FIX-${32109 - i * 23}',

@@ -11,6 +11,7 @@ class RecentOrderItem {
   const RecentOrderItem({
     required this.id,
     required this.collectedAt,
+    required this.orderDate,
     required this.title,
     required this.amount,
     required this.referenceNumber,
@@ -20,6 +21,7 @@ class RecentOrderItem {
 
   final int? id;
   final DateTime? collectedAt;
+  final DateTime? orderDate;
   final String title;
   final double amount;
   final String referenceNumber;
@@ -54,10 +56,9 @@ class HomeOverview {
 /// Loads the home overview without touching the state of either main ledger.
 class HomeOverviewLoader {
   const HomeOverviewLoader({
-    required OrderRepository orderRepository,
-    required InvoiceRepository invoiceRepository,
-  }) : _orderRepository = orderRepository,
-       _invoiceRepository = invoiceRepository;
+    required this._orderRepository,
+    required this._invoiceRepository,
+  });
 
   static const recentOrderLimit = 10;
 
@@ -65,24 +66,21 @@ class HomeOverviewLoader {
   final InvoiceRepository _invoiceRepository;
 
   Future<HomeOverview> load() async {
-    final orderCountFuture = _orderRepository.getCount();
-    final invoiceCountFuture = _invoiceRepository.getCount();
-    final shopSummariesFuture = _orderRepository.getUninvoicedShopSummaries();
-    final ordersFuture = _orderRepository.getRecentlyCreated(
-      limit: recentOrderLimit,
-    );
-
-    final orders = await ordersFuture;
+    // Attach handlers to all reads at once, including when more than one
+    // query fails before the recent-order query finishes.
+    final (orderCount, invoiceCount, shopSummaries, orders) = await (
+      _orderRepository.getCount(),
+      _invoiceRepository.getCount(),
+      _orderRepository.getUninvoicedShopSummaries(),
+      _orderRepository.getRecentlyCreated(limit: recentOrderLimit),
+    ).wait;
 
     final orderIds = orders
         .map((order) => order.id)
         .whereType<int>()
         .toList(growable: false);
-    final orderRelationCountsFuture = _orderRepository
+    final orderRelationCounts = await _orderRepository
         .getInvoiceCountsForOrders(orderIds);
-
-    final shopSummaries = await shopSummariesFuture;
-    final orderRelationCounts = await orderRelationCountsFuture;
 
     final recentOrders = <RecentOrderItem>[
       for (final order in orders)
@@ -90,8 +88,8 @@ class HomeOverviewLoader {
     ]..sort(_compareRecentOrders);
 
     return HomeOverview(
-      orderCount: await orderCountFuture,
-      invoiceCount: await invoiceCountFuture,
+      orderCount: orderCount,
+      invoiceCount: invoiceCount,
       uninvoicedOrderCount: shopSummaries.fold(
         0,
         (total, summary) => total + summary.orderCount,
@@ -105,6 +103,7 @@ class HomeOverviewLoader {
     return RecentOrderItem(
       id: order.id,
       collectedAt: _parseCollectionTime(order.createdAt),
+      orderDate: DateTime.tryParse(order.orderDate?.trim() ?? ''),
       title: order.shopName.trim().isEmpty ? '未命名店铺' : order.shopName.trim(),
       amount: order.amount,
       referenceNumber: order.orderNumber.trim(),

@@ -765,7 +765,7 @@ class LedgerEntryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = showMonth
-        ? '$dateCaption$day 日'
+        ? (day.isEmpty ? dateCaption : '$dateCaption$day 日')
         : '$day 日${dateCaption == '日' ? '' : '，$dateCaption'}';
     final theme = Theme.of(context);
     final scale = AppTypography.accessibilityScaleOf(context);
@@ -905,7 +905,10 @@ class LedgerEntryRow extends StatelessWidget {
 
   Widget _buildMetadata(BuildContext context, {required bool showReference}) {
     final first = showMonth
-        ? [Text(dateCaption), Text(day), const Text('日')]
+        ? [
+            Text(dateCaption),
+            if (day.isNotEmpty) ...[Text(day), const Text('日')],
+          ]
         : [
             Text(day),
             if (dateCaption == '日')
