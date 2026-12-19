@@ -1,8 +1,10 @@
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Map existing business icon identifiers to the OS4 vector set. File types
-/// and special states with no OS4 symbol keep their recognisable glyph.
+import 'hyper_symbols.dart';
+
+/// Existing icon identifiers are semantic keys. Use OS4 vectors, with local
+/// Miuix paths for document, assistant and navigation symbols missing upstream.
 class HyperIcon extends StatelessWidget {
   const HyperIcon(this.icon, {super.key, this.color, this.size});
   final IconData? icon;
@@ -122,6 +124,27 @@ class HyperIcon extends StatelessWidget {
       Icons.sync_problem => os.report,
       Icons.cloud_off ||
       Icons.cloud_off_outlined => os.insufficientCloudStorageSpace,
+      Icons.history => os.recent,
+      Icons.folder_open_outlined || Icons.folder_off_outlined => os.folder,
+      Icons.arrow_upward => os.forward,
+      Icons.android => os.update,
+      Icons.flip => os.replace,
+      Icons.filter_alt_off => os.filter,
+      Icons.search_off => os.search,
+      Icons.broken_image_outlined => os.image,
+      Icons.insert_drive_file_outlined => os.file,
+      Icons.link_off => os.link,
+      Icons.edit_outlined => os.edit,
+      Icons.storefront_outlined => os.store,
+      Icons.auto_awesome_outlined ||
+      Icons.auto_awesome_rounded => HyperSymbols.sparkle,
+      Icons.home_outlined => HyperSymbols.home,
+      Icons.stop_rounded => HyperSymbols.stop,
+      Icons.restaurant_rounded => HyperSymbols.meal,
+      Icons.circle_outlined => HyperSymbols.circle,
+      Icons.code_outlined => HyperSymbols.code,
+      Icons.phone_android => HyperSymbols.handset,
+      Icons.open_in_full => HyperSymbols.fullSize,
       _ => null,
     };
   }
@@ -132,13 +155,29 @@ class HyperIcon extends StatelessWidget {
     final side = size ?? inherited.size ?? 24;
     if (icon == null) return SizedBox.square(dimension: side);
     final vector = symbol(icon);
+    final tint =
+        color ?? inherited.color ?? Theme.of(context).colorScheme.onSurface;
     final glyph = MiuixIcon(
       vector: vector,
       icon: vector == null ? icon : null,
       size: side,
-      tint: color ?? inherited.color ?? Theme.of(context).colorScheme.onSurface,
+      tint: tint,
     );
+    if (icon == Icons.link_off ||
+        icon == Icons.filter_alt_off ||
+        icon == Icons.search_off ||
+        icon == Icons.folder_off_outlined ||
+        icon == Icons.broken_image_outlined) {
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          ClipPath(clipper: const HyperOffClipper(), child: glyph),
+          MiuixIcon(vector: HyperSymbols.slash, tint: tint, size: side),
+        ],
+      );
+    }
     final rotation = switch (icon) {
+      Icons.arrow_upward => 3,
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||

@@ -16,17 +16,6 @@ class _SparkPainter extends CustomPainter {
   const _SparkPainter(this.dark);
   final bool dark;
 
-  static Path _star(double x, double y, double r) {
-    final bend = r * 0.22;
-    return Path()
-      ..moveTo(x, y - r)
-      ..cubicTo(x + bend, y - bend, x + bend, y - bend, x + r, y)
-      ..cubicTo(x + bend, y + bend, x + bend, y + bend, x, y + r)
-      ..cubicTo(x - bend, y + bend, x - bend, y + bend, x - r, y)
-      ..cubicTo(x - bend, y - bend, x - bend, y - bend, x, y - r)
-      ..close();
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     const ink = [Color(0xFF0EBFF6), Color(0xFF126AFF), Color(0xFF8359FF)];
@@ -41,8 +30,8 @@ class _SparkPainter extends CustomPainter {
     );
     final paint = Paint()
       ..shader = gradient.createShader(const Rect.fromLTWH(4, 6, 18, 18));
-    final stars = _star(12.3, 15.7, 10.3)
-      ..addPath(_star(22, 5.8, 4.1), Offset.zero);
+    final stars = HyperSymbols.star(12.3, 15.7, 10.3)
+      ..addPath(HyperSymbols.star(22, 5.8, 4.1), Offset.zero);
     canvas.drawPath(stars, paint);
     canvas.drawPath(
       stars,
@@ -78,20 +67,7 @@ class _NavigationSymbol extends CustomPainter {
     final path = Path();
     switch (tab) {
       case MainDestination.home:
-        path
-          ..moveTo(3, 10.3)
-          ..quadraticBezierTo(3, 9, 4.4, 8)
-          ..lineTo(10.4, 3.3)
-          ..quadraticBezierTo(12, 2, 13.6, 3.3)
-          ..lineTo(19.6, 8)
-          ..quadraticBezierTo(21, 9, 21, 10.3)
-          ..lineTo(21, 17.6)
-          ..quadraticBezierTo(21, 21, 17.6, 21)
-          ..lineTo(6.4, 21)
-          ..quadraticBezierTo(3, 21, 3, 17.6)
-          ..close()
-          ..moveTo(9, 16.8)
-          ..lineTo(15, 16.8);
+        path.addPath(HyperSymbols.house(), Offset.zero);
       case MainDestination.orders:
         path
           ..moveTo(4.4, 20.7)
