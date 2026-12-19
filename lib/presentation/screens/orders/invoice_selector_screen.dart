@@ -3,21 +3,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
-import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
-import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
-import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/common/relation_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/order/invoice_selector_card.dart';
 
@@ -57,6 +51,7 @@ class InvoiceSelectorScreen extends ConsumerStatefulWidget {
 class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
   List<InvoiceWithCount> _invoicesWithCount = [];
   bool _isLoading = true;
+  int _requestId = 0;
   bool _isUpdating = false;
 
   // Filter state
@@ -80,14 +75,14 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
   }
 
   Future<void> _loadInvoices() async {
+    final request = ++_requestId;
     setState(() => _isLoading = true);
 
     try {
-      // Search invoices with filters
       final invoices = await ref
           .read(invoiceRepositoryProvider)
           .search(
-            sellerName: _searchKeyword.isNotEmpty ? _searchKeyword : null,
+            keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
             startDate: _startDate,
             endDate: _endDate,
             hasLinkedOrder: _relationFilter == OrderRelationFilter.withOrder
@@ -97,61 +92,31 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
                 : null,
           );
 
-      // Get order count for each invoice
-      final invoicesWithCount = <InvoiceWithCount>[];
-      for (final invoice in invoices) {
-        if (invoice.id != null) {
-          final count = await ref
-              .read(invoiceProvider.notifier)
-              .getOrderCountForInvoice(invoice.id!);
-          invoicesWithCount.add(
-            InvoiceWithCount(invoice: invoice, orderCount: count),
-          );
-        }
-      }
+      if (!mounted || request != _requestId) return;
+      final counts = await ref
+          .read(invoiceRepositoryProvider)
+          .getOrderCountsForInvoices([
+            for (final invoice in invoices) ?invoice.id,
+          ]);
+      final invoicesWithCount = [
+        for (final invoice in invoices)
+          if (invoice.id case final int id)
+            InvoiceWithCount(invoice: invoice, orderCount: counts[id] ?? 0),
+      ];
 
-      if (mounted) {
+      if (mounted && request == _requestId) {
         setState(() {
           _invoicesWithCount = invoicesWithCount;
           _isLoading = false;
         });
       }
     } catch (e, stackTrace) {
-      if (mounted) {
+      if (mounted && request == _requestId) {
         setState(() => _isLoading = false);
         logService.e(LogConfig.moduleUi, '加载发票失败', e, stackTrace);
         AppNotice.error(context, '加载发票失败: $e');
       }
     }
-  }
-
-  void _showDateRangePicker() async {
-    final result = await LedgerRangePicker.dates(
-      context,
-      initialStartDate: _startDate,
-      initialEndDate: _endDate,
-    );
-
-    if (result != null) {
-      setState(() {
-        _startDate = result.startDate;
-        _endDate = result.endDate;
-      });
-      _loadInvoices();
-    }
-  }
-
-  void _clearDateFilter() {
-    setState(() {
-      _startDate = null;
-      _endDate = null;
-    });
-    _loadInvoices();
-  }
-
-  void _onSearchChanged(String value) {
-    _searchKeyword = value;
-    _loadInvoices();
   }
 
   Future<void> _selectInvoice(Invoice invoice) async {
@@ -231,149 +196,56 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: HyperBar(title: const Text('选择发票')),
-      body: FloatingOverlayLayout(
-        top: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildFilterSection(context),
-            if (_startDate != null || _endDate != null)
-              _buildDateFilterChip(context),
-          ],
-        ),
-        bodyBuilder: (context, contentPadding) =>
-            _buildInvoiceList(context, contentPadding),
-      ),
-    );
-  }
-
-  Widget _buildFilterSection(BuildContext context) {
-    return Column(
-      children: [
-        // Search field
-        AppTextField(
-          controller: _searchController,
-          hint: '搜索销售方名称',
-          prefixIcon: const HyperIcon(Icons.search),
-          suffixIcon: _searchKeyword.isNotEmpty
-              ? HyperIconAction(
-                  tooltip: '清除搜索',
-                  icon: const HyperIcon(Icons.clear),
-                  onPressed: () {
-                    _searchController.clear();
-                    _searchKeyword = '';
-                    _loadInvoices();
-                  },
-                )
-              : null,
-
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
-          ),
-          onChanged: _onSearchChanged,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _loadInvoices(),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Filter chips row
-        Row(
-          children: [
-            // Order relation filter
-            Expanded(
-              child: HyperSegments<OrderRelationFilter>(
-                options: const {
-                  OrderRelationFilter.all: '全部',
-                  OrderRelationFilter.withoutOrder: '未关联',
-                  OrderRelationFilter.withOrder: '已关联',
-                },
-                selected: _relationFilter,
-                onChanged: (value) {
-                  setState(() => _relationFilter = value);
-                  _loadInvoices();
-                },
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // Date filter button
-            HyperIconAction(
-              tone: HyperToolTone.tonal,
-              onPressed: _showDateRangePicker,
-              icon: const HyperIcon(Icons.date_range),
-              tooltip: '日期筛选',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDateFilterChip(BuildContext context) {
-    final startStr = _startDate != null
-        ? DateFormatter.formatDisplay(_startDate!)
-        : '';
-    final endStr = _endDate != null
-        ? DateFormatter.formatDisplay(_endDate!)
-        : '';
-    final dateRangeStr = startStr == endStr ? startStr : '$startStr - $endStr';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: HyperDateTag(
-          label: Text(dateRangeStr),
-
-          onDeleted: _clearDateFilter,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInvoiceList(BuildContext context, EdgeInsets contentPadding) {
-    if (_isLoading) {
-      return Padding(
-        padding: contentPadding,
-        child: const Center(child: HyperProgress()),
-      );
-    }
-
-    if (_invoicesWithCount.isEmpty) {
-      return Padding(
-        padding: contentPadding,
-        child: EmptyState(
+    return GlassPageScaffold(
+      tint: const Color(0xFFFFBE95),
+      light: const Color(0xFFFFDEA8),
+      appBar: const HyperBar(title: Text('选择发票')),
+      body: RelationPicker<OrderRelationFilter>(
+        controller: _searchController,
+        searchHint: '搜索销售方或发票号',
+        onSearch: (value) {
+          _searchKeyword = value;
+          _loadInvoices();
+        },
+        options: const {
+          OrderRelationFilter.all: '全部',
+          OrderRelationFilter.withoutOrder: '未关联',
+          OrderRelationFilter.withOrder: '已关联',
+        },
+        selected: _relationFilter,
+        onChanged: (value) {
+          _relationFilter = value;
+          _loadInvoices();
+        },
+        start: _startDate,
+        end: _endDate,
+        onDates: (start, end) {
+          _startDate = start;
+          _endDate = end;
+          _loadInvoices();
+        },
+        loading: _isLoading,
+        empty: EmptyState(
           icon: Icons.description_outlined,
           title:
               _searchKeyword.isNotEmpty ||
                   _startDate != null ||
+                  _endDate != null ||
                   _relationFilter != OrderRelationFilter.all
               ? '没有找到符合条件的发票'
               : '暂无发票',
         ),
-      );
-    }
 
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        0,
-        contentPadding.top + 8,
-        0,
-        contentPadding.bottom + 8,
+        itemCount: _invoicesWithCount.length,
+        itemBuilder: (context, index) {
+          final item = _invoicesWithCount[index];
+          return InvoiceSelectorCard(
+            invoice: item.invoice,
+            orderCount: item.orderCount,
+            onTap: _isUpdating ? null : () => _selectInvoice(item.invoice),
+          );
+        },
       ),
-      itemCount: _invoicesWithCount.length,
-      itemBuilder: (context, index) {
-        final item = _invoicesWithCount[index];
-        return InvoiceSelectorCard(
-          invoice: item.invoice,
-          orderCount: item.orderCount,
-          onTap: _isUpdating ? null : () => _selectInvoice(item.invoice),
-        );
-      },
     );
   }
 }

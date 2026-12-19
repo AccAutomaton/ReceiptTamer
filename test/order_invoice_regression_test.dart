@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,90 @@ void main() {
       expect(find.text('合计: ¥42.00'), findsOneWidget);
       expect(find.text('Shop 1'), findsNothing);
       expect(find.text('Shop 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'narrow layout with an open keyboard keeps order checks and totals reachable',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 564);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final order = _order(id: 9, amount: 43.25).copyWith(
+        shopName: '滨江阿姨家常菜馆（火车站分店）',
+        orderNumber: 'ORDER-20260717123456781234',
+      );
+      final orders = _FakeOrderRepository(
+        records: {9: order},
+        visibleOrders: [order],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [orderRepositoryProvider.overrideWithValue(orders)],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const OrderSelectorScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 235);
+      await tester.pumpAndSettle();
+      final scroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byType(HyperCheck),
+        150,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(HyperCheck));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('合计: ¥43.25'),
+        -120,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已选择 1 个订单'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'invoice picker ignores older matches after a faster number search',
+    (tester) async {
+      final current = _invoice(id: 8, invoiceNumber: 'ID-8765');
+      final previous = _invoice(id: 7, invoiceNumber: 'ID-7712');
+      final repository = _FakeInvoiceRepository(
+        invoice: current,
+        searchResults: [current],
+      );
+      final wait = Completer<List<Invoice>>();
+      repository.pendingSearch['ID-'] = wait.future;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [invoiceRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(home: InvoiceSelectorScreen(orderId: 1)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(EditableText);
+      await tester.enterText(field, 'ID-');
+      await tester.pump();
+      expect(repository.lastKeywordSearch, 'ID-');
+      await tester.enterText(field, 'ID-8765');
+      await tester.pumpAndSettle();
+      expect(repository.lastKeywordSearch, 'ID-8765');
+      expect(find.text('ID-8765'), findsNWidgets(2));
+      wait.complete([previous]);
+      await tester.pumpAndSettle();
+      expect(find.text('ID-7712'), findsNothing);
+      expect(find.text('ID-8765'), findsNWidgets(2));
     },
   );
 
@@ -439,6 +525,7 @@ class _FakeInvoiceRepository extends InvoiceRepository {
   final Invoice? invoice;
   final List<int> orderIds;
   final List<Invoice> searchResults;
+  final pendingSearch = <String, Future<List<Invoice>>>{};
   final Map<int, List<int>> orderIdsByInvoice;
   String? lastKeywordSearch;
   int? updatedInvoiceId;
@@ -491,6 +578,7 @@ class _FakeInvoiceRepository extends InvoiceRepository {
     int? offset,
   }) async {
     lastKeywordSearch = keyword;
+    if (pendingSearch[keyword] case final future?) return future;
     return searchResults;
   }
 }

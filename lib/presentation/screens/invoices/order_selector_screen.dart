@@ -9,16 +9,12 @@ import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
-import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
-import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/common/relation_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/order_selector_card.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
 
@@ -68,6 +64,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   Invoice? _targetInvoice;
   List<Order> _orders = [];
   bool _isLoading = true;
+  int _requestId = 0;
 
   // Filter state
   InvoiceRelationFilter _relationFilter = InvoiceRelationFilter.withoutInvoice;
@@ -91,6 +88,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
   Future<void> _loadOrders() async {
     if (!mounted) return;
+    final request = ++_requestId;
     setState(() => _isLoading = true);
 
     try {
@@ -108,6 +106,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
             },
             excludeInvoiceId: widget.excludeInvoiceId,
           );
+      if (!mounted || request != _requestId) return;
       final selectedOrders = _selectedOrderIds.isEmpty
           ? const <Order>[]
           : await orderRepository.getByIds(_selectedOrderIds);
@@ -124,6 +123,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
       if (widget.excludeInvoiceId != null) {
         invoiceIds.add(widget.excludeInvoiceId!);
       }
+      if (!mounted || request != _requestId) return;
       final invoiceRepository = ref.read(invoiceRepositoryProvider);
       final invoices = await Future.wait(
         invoiceIds.map(invoiceRepository.getById),
@@ -133,7 +133,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
           if (invoice?.id != null) invoice!.id!: invoice,
       };
 
-      if (mounted) {
+      if (mounted && request == _requestId) {
         setState(() {
           _orders = orders;
           _selectedOrdersById = {
@@ -157,7 +157,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
         });
       }
     } catch (e, stackTrace) {
-      if (mounted) {
+      if (mounted && request == _requestId) {
         setState(() => _isLoading = false);
         logService.e(LogConfig.moduleUi, '加载订单失败', e, stackTrace);
         AppNotice.error(context, '加载订单失败，请重试');
@@ -223,35 +223,6 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     });
   }
 
-  void _showDateRangePicker() async {
-    final result = await LedgerRangePicker.dates(
-      context,
-      initialStartDate: _startDate,
-      initialEndDate: _endDate,
-    );
-
-    if (result != null) {
-      setState(() {
-        _startDate = result.startDate;
-        _endDate = result.endDate;
-      });
-      _loadOrders();
-    }
-  }
-
-  void _clearDateFilter() {
-    setState(() {
-      _startDate = null;
-      _endDate = null;
-    });
-    _loadOrders();
-  }
-
-  void _onSearchChanged(String value) {
-    _searchKeyword = value;
-    _loadOrders();
-  }
-
   void _confirmSelection() {
     Navigator.of(context).pop(
       OrderSelectorResult(
@@ -265,186 +236,86 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Scaffold(
+    return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('选择关联订单'),
-
         actions: [
           HyperAction(
             tone: HyperTone.text,
-            onPressed: _confirmSelection,
+            onPressed: _isLoading ? null : _confirmSelection,
             child: Text(
               _selectedOrderIds.isNotEmpty
                   ? '确认(${_selectedOrderIds.length})'
                   : '确认',
-              style: TextStyle(color: colorScheme.primary),
             ),
           ),
         ],
       ),
-      body: FloatingOverlayLayout(
-        top: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildFilterSection(context),
-            if (_startDate != null || _endDate != null)
-              _buildDateFilterChip(context),
-          ],
-        ),
-        bodyBuilder: (context, contentPadding) =>
-            _buildOrderList(context, contentPadding),
-        bottom: _buildBottomBar(context),
-      ),
-    );
-  }
-
-  Widget _buildFilterSection(BuildContext context) {
-    return Column(
-      children: [
-        // Search field
-        AppTextField(
-          controller: _searchController,
-          hint: '搜索店铺名称或订单号',
-          prefixIcon: const HyperIcon(Icons.search),
-          suffixIcon: _searchKeyword.isNotEmpty
-              ? HyperIconAction(
-                  tooltip: '清除搜索',
-                  icon: const HyperIcon(Icons.clear),
-                  onPressed: () {
-                    _searchController.clear();
-                    _searchKeyword = '';
-                    _loadOrders();
-                  },
-                )
-              : null,
-
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
-          ),
-          onChanged: _onSearchChanged,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _loadOrders(),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Filter chips row
-        Row(
-          children: [
-            // Invoice relation filter
-            Expanded(
-              child: HyperSegments<InvoiceRelationFilter>(
-                options: const {
-                  InvoiceRelationFilter.all: '全部',
-                  InvoiceRelationFilter.withoutInvoice: '未关联',
-                  InvoiceRelationFilter.withInvoice: '已关联',
-                },
-                selected: _relationFilter,
-                onChanged: (value) {
-                  setState(() => _relationFilter = value);
-                  _loadOrders();
-                },
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // Date filter button
-            HyperIconAction(
-              tone: HyperToolTone.tonal,
-              onPressed: _showDateRangePicker,
-              icon: const HyperIcon(Icons.date_range),
-              tooltip: '日期筛选',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDateFilterChip(BuildContext context) {
-    final startStr = _startDate != null
-        ? DateFormatter.formatDisplay(_startDate!)
-        : '';
-    final endStr = _endDate != null
-        ? DateFormatter.formatDisplay(_endDate!)
-        : '';
-    final dateRangeStr = startStr == endStr ? startStr : '$startStr - $endStr';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: HyperDateTag(
-          label: Text(dateRangeStr),
-
-          onDeleted: _clearDateFilter,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOrderList(BuildContext context, EdgeInsets contentPadding) {
-    if (_isLoading) {
-      return Padding(
-        padding: contentPadding,
-        child: const Center(child: HyperProgress()),
-      );
-    }
-
-    if (_orders.isEmpty) {
-      return Padding(
-        padding: contentPadding,
-        child: EmptyState(
+      body: RelationPicker<InvoiceRelationFilter>(
+        controller: _searchController,
+        searchHint: '搜索店铺名称或订单号',
+        onSearch: (value) {
+          _searchKeyword = value;
+          _loadOrders();
+        },
+        options: const {
+          InvoiceRelationFilter.all: '全部',
+          InvoiceRelationFilter.withoutInvoice: '未关联',
+          InvoiceRelationFilter.withInvoice: '已关联',
+        },
+        selected: _relationFilter,
+        onChanged: (value) {
+          _relationFilter = value;
+          _loadOrders();
+        },
+        start: _startDate,
+        end: _endDate,
+        onDates: (start, end) {
+          _startDate = start;
+          _endDate = end;
+          _loadOrders();
+        },
+        loading: _isLoading,
+        empty: EmptyState(
           icon: Icons.receipt_long,
           title:
               _searchKeyword.isNotEmpty ||
                   _startDate != null ||
+                  _endDate != null ||
                   _relationFilter != InvoiceRelationFilter.all
               ? '没有找到符合条件的订单'
               : '暂无订单',
         ),
-      );
-    }
+        selection: _buildBottomBar(context),
+        itemCount: _orders.length,
+        itemBuilder: (context, index) {
+          final order = _orders[index];
+          final orderId = order.id;
+          final isSelected =
+              orderId != null && _selectedOrderIds.contains(orderId);
+          final transferRequired =
+              orderId != null &&
+              _hasForeignInvoice(orderId) &&
+              !_approvedTransferOrderIds.contains(orderId);
+          final sourceInvoiceLabel = orderId == null
+              ? ''
+              : _sourceInvoicesFor(orderId).map(invoiceRelationLabel).join('、');
 
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        0,
-        contentPadding.top + 8,
-        0,
-        contentPadding.bottom + 8,
+          return OrderSelectorCard(
+            order: order,
+            isSelected: isSelected,
+            onTap: () => _showOrderDetail(order),
+            onCheckChanged: orderId != null && !transferRequired
+                ? (_) => _toggleSelection(order)
+                : null,
+            linkedInvoiceLabel:
+                transferRequired && sourceInvoiceLabel.isNotEmpty
+                ? sourceInvoiceLabel
+                : null,
+            onTransfer: transferRequired ? () => _requestTransfer(order) : null,
+          );
+        },
       ),
-      itemCount: _orders.length,
-      itemBuilder: (context, index) {
-        final order = _orders[index];
-        final orderId = order.id;
-        final isSelected =
-            orderId != null && _selectedOrderIds.contains(orderId);
-        final transferRequired =
-            orderId != null &&
-            _hasForeignInvoice(orderId) &&
-            !_approvedTransferOrderIds.contains(orderId);
-        final sourceInvoiceLabel = orderId == null
-            ? ''
-            : _sourceInvoicesFor(orderId).map(invoiceRelationLabel).join('、');
-
-        return OrderSelectorCard(
-          order: order,
-          isSelected: isSelected,
-          onTap: () => _showOrderDetail(order),
-          onCheckChanged: orderId != null && !transferRequired
-              ? (_) => _toggleSelection(order)
-              : null,
-          linkedInvoiceLabel: transferRequired && sourceInvoiceLabel.isNotEmpty
-              ? sourceInvoiceLabel
-              : null,
-          onTransfer: transferRequired ? () => _requestTransfer(order) : null,
-        );
-      },
     );
   }
 
@@ -460,32 +331,47 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
     final hasSelection = _selectedOrderIds.isNotEmpty;
 
-    return Row(
+    final summary = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                hasSelection ? '已选择 ${_selectedOrderIds.length} 个订单' : '未选择订单',
-                style: theme.textTheme.titleMedium,
-              ),
-              Text(
-                hasSelection
-                    ? '合计: ${DateFormatter.formatAmount(totalAmount)}'
-                    : '将取消所有订单关联',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: hasSelection
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+        Text(
+          hasSelection ? '已选择 ${_selectedOrderIds.length} 个订单' : '未选择订单',
+          style: theme.textTheme.titleMedium,
+        ),
+        Text(
+          hasSelection
+              ? '合计: ${DateFormatter.formatAmount(totalAmount)}'
+              : '将取消所有订单关联',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: hasSelection
+                ? colorScheme.primary
+                : colorScheme.onSurfaceVariant,
           ),
         ),
-        HyperAction(onPressed: _confirmSelection, child: const Text('确认')),
       ],
+    );
+    final confirm = HyperAction(
+      onPressed: _isLoading ? null : _confirmSelection,
+      child: const Text('确认'),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (bounds.maxWidth <
+            MediaQuery.textScalerOf(context).scale(16) * 14 + 32) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [summary, const SizedBox(height: 10), confirm],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: summary),
+            const SizedBox(width: 10),
+            confirm,
+          ],
+        );
+      },
     );
   }
 
