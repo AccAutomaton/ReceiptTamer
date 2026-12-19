@@ -557,12 +557,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 '助手',
                 maxLines: 1,
                 style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
           ),
         ),
+        const SizedBox(width: 8),
         Tooltip(
           message: caption,
           excludeFromSemantics: true,
@@ -570,13 +571,26 @@ class _AssistantScreenState extends State<AssistantScreen> {
             constraints: BoxConstraints(maxWidth: narrow ? 116 : 160),
             child: TextButton.icon(
               onPressed: _settings,
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.onSurface,
+                backgroundColor: AppEntityTokens.fillFor(context),
+                textStyle: theme.textTheme.labelMedium,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(48, 36),
+              ),
               icon: compact
                   ? null
                   : Icon(
                       connected
                           ? Icons.cloud_done_outlined
                           : Icons.cloud_outlined,
-                      size: 19,
+                      color: connected
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurface,
+                      size: 18,
                     ),
               label: const FittedBox(
                 fit: BoxFit.scaleDown,
@@ -593,7 +607,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         IconButton(
           tooltip: '新对话',
           onPressed: _session.pending == null ? _reset : null,
-          icon: const Icon(Icons.edit_square),
+          icon: const Icon(Icons.edit_square, size: 22),
         ),
       ],
     );
@@ -602,9 +616,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _composer(bool compact) {
     final busy = _session.pending != null;
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: AppEntityTokens.fillFor(context),
-      borderRadius: BorderRadius.circular(28),
+    return ListenableBuilder(
+      listenable: _inputFocus,
+      builder: (context, child) => AnimatedContainer(
+        duration: AppMotion.adaptive(context, AppMotion.standard),
+        curve: AppMotion.curve,
+        decoration: BoxDecoration(
+          color: AppEntityTokens.fillFor(context),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: _inputFocus.hasFocus
+                ? colors.primary.withValues(alpha: 0.52)
+                : colors.onSurface.withValues(alpha: 0.04),
+          ),
+          boxShadow: AppShadows.glass,
+        ),
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Row(
@@ -675,7 +703,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final inset = ime ? 8.0 : GlassNavigationBar.contentFadeInset(context);
+    final inset = ime ? 8.0 : GlassNavigationBar.contentFadeInset(context) + 4;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -685,7 +713,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, inset),
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, inset),
               child: LayoutBuilder(
                 builder: (context, constraints) => ListenableBuilder(
                   listenable: _updates,

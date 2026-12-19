@@ -7,6 +7,7 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/share_handler_service.dart';
 import '../../providers/home_overview_provider.dart';
 import '../../widgets/common/app_button.dart';
+import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
@@ -240,7 +241,7 @@ class _FilingDirectory extends StatelessWidget {
     final mealProof = _DirectoryTool(
       key: const ValueKey('home-meal-proof-action'),
       icon: Icons.restaurant_rounded,
-      tint: const Color(0xFF13AE86),
+      tint: FeatureIcon.jade,
       title: '用餐证明导出',
       description: '选择订单生成 PDF',
       compact: layout == _DirectoryLayout.compact,
@@ -249,7 +250,7 @@ class _FilingDirectory extends StatelessWidget {
     final invoice = _DirectoryTool(
       key: const ValueKey('home-invoice-export-action'),
       icon: Icons.article_rounded,
-      tint: const Color(0xFFFF8B33),
+      tint: FeatureIcon.orange,
       title: '发票导出',
       description: '选择发票生成 PDF',
       compact: layout == _DirectoryLayout.compact,
@@ -577,20 +578,7 @@ class _DirectoryTool extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final leading = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(11),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color.lerp(tint, Colors.white, 0.18)!, tint],
-        ),
-      ),
-      child: SizedBox.square(
-        dimension: 34,
-        child: Icon(icon, size: 21, color: Colors.white),
-      ),
-    );
+    final leading = FeatureIcon(icon, color: tint);
     final copy = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,

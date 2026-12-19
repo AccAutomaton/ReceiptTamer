@@ -135,6 +135,7 @@ class _NavButton extends StatelessWidget {
     final colors = theme.colorScheme;
     final assistant = destination == MainDestination.assistant;
     final radius = BorderRadius.circular(AppRadii.nav);
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 16;
     final foreground = selected ? colors.primary : colors.onSurfaceVariant;
 
     return Semantics(
@@ -163,7 +164,11 @@ class _NavButton extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 SizedBox.square(
-                  dimension: assistant ? 27 : 24,
+                  dimension: largeText
+                      ? 22
+                      : assistant
+                      ? 27
+                      : 24,
                   child: assistant
                       ? const AssistantSymbol()
                       : CustomPaint(

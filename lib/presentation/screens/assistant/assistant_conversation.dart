@@ -1,5 +1,7 @@
 import 'package:go_router/go_router.dart';
 import '../../widgets/common/app_notice.dart';
+import '../../widgets/common/feature_icon.dart';
+import '../../widgets/common/glass_navigation_bar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -19,13 +21,20 @@ class AssistantWelcome extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final actions = [
-      (icon: Icons.note_add_outlined, title: '添加订单或发票', onTap: onPick),
       (
+        color: FeatureIcon.blue,
+        icon: Icons.note_add_outlined,
+        title: '添加订单或发票',
+        onTap: onPick,
+      ),
+      (
+        color: FeatureIcon.orange,
         icon: Icons.edit_note_rounded,
         title: '写一段催票消息',
         onTap: () => onPrompt('帮我给外卖商家写一段简短、礼貌的催票消息。'),
       ),
       (
+        color: FeatureIcon.jade,
         icon: Icons.manage_search_rounded,
         title: '本月未关联订单',
         onTap: () => onPrompt('本月未关联的有哪些'),
@@ -40,56 +49,28 @@ class AssistantWelcome extends StatelessWidget {
             children: [
               const SizedBox(height: 16),
               ExcludeSemantics(
-                child: SizedBox.square(
-                  dimension: 100,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            colors: [
-                              colors.primary.withValues(alpha: 0.18),
-                              colors.primary.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                        child: const SizedBox.expand(),
+                child: SizedBox(
+                  width: 170,
+                  height: 110,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        radius: 0.52,
+                        colors: [
+                          colors.primary.withValues(alpha: 0.14),
+                          const Color(0xFF8192FF).withValues(alpha: 0.07),
+                          colors.primary.withValues(alpha: 0),
+                        ],
                       ),
-                      Transform.rotate(
-                        angle: -0.13,
-                        child: Icon(
-                          Icons.receipt_long_rounded,
-                          size: 60,
-                          color: colors.primary,
-                        ),
-                      ),
-                      Positioned(
-                        right: 9,
-                        top: 8,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.scaffoldBackgroundColor,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.auto_awesome_rounded,
-                              color: colors.primary,
-                              size: 25,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
+                    child: const Center(child: AssistantSymbol(size: 64)),
                   ),
                 ),
               ),
               Text(
                 '今天想做什么？',
                 style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -112,7 +93,8 @@ class AssistantWelcome extends StatelessWidget {
                       if (action != actions.first)
                         Divider(
                           height: 1,
-                          indent: 60,
+                          indent: 64,
+                          endIndent: 16,
                           color: AppEntityTokens.borderFor(context),
                         ),
                       InkWell(
@@ -120,11 +102,11 @@ class AssistantWelcome extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
-                            vertical: 18,
+                            vertical: 14,
                           ),
                           child: Row(
                             children: [
-                              Icon(action.icon, color: colors.primary),
+                              FeatureIcon(action.icon, color: action.color),
                               const SizedBox(width: 14),
                               Expanded(
                                 child: Text(
@@ -209,7 +191,7 @@ class AssistantExchange extends StatelessWidget {
                     topLeft: Radius.circular(22),
                     topRight: Radius.circular(22),
                     bottomLeft: Radius.circular(22),
-                    bottomRight: Radius.circular(6),
+                    bottomRight: Radius.circular(10),
                   ),
                 ),
                 child: Padding(
@@ -229,11 +211,7 @@ class AssistantExchange extends StatelessWidget {
           const SizedBox(height: 20),
           Row(
             children: [
-              Icon(
-                Icons.auto_awesome_rounded,
-                size: 17,
-                color: theme.colorScheme.primary,
-              ),
+              const AssistantSymbol(size: 20),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
@@ -245,7 +223,7 @@ class AssistantExchange extends StatelessWidget {
                       ? '${turn.modelLabel ?? '模型回复'} · 只读查询'
                       : turn.modelLabel ?? '模型回复',
                   style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.primary,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),

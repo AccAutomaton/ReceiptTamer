@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/models/llm_backend.dart';
 import '../../../data/services/file_service.dart';
 import '../../../data/services/llm_config_service.dart';
@@ -281,7 +282,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                         : '${(progress * 100).clamp(0, 100).toStringAsFixed(1)}%',
                     style: const TextStyle(
                       fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -547,7 +548,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                       label: const Text('重新安装'),
                       style: FilledButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadii.button),
                         ),
                       ),
                     ),
@@ -562,7 +563,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                       label: const Text('删除'),
                       style: OutlinedButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadii.button),
                         ),
                       ),
                     ),
@@ -609,7 +610,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
           child: Text(
             title,
             style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),

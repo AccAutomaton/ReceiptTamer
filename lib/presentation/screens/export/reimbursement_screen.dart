@@ -456,7 +456,7 @@ class _ReimbursementTitleBar extends StatelessWidget {
                 '报销',
                 style: theme.textTheme.headlineMedium?.copyWith(
                   color: AppPalette.textPrimaryFor(context),
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -468,8 +468,8 @@ class _ReimbursementTitleBar extends StatelessWidget {
               child: Tooltip(
                 message: '切换导出依据',
                 child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  color: AppEntityTokens.fillFor(context),
+                  borderRadius: BorderRadius.circular(AppRadii.button),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     key: const ValueKey('reimbursement-export-basis'),
@@ -488,7 +488,7 @@ class _ReimbursementTitleBar extends StatelessWidget {
                               softWrap: false,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 color: AppPalette.textPrimaryFor(context),
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
@@ -605,7 +605,7 @@ class _BasisMenuOption extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: foreground,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       const SizedBox(height: 1),
@@ -801,7 +801,7 @@ class _SelectionControls extends StatelessWidget {
                       key: const ValueKey('reimbursement-selection-summary'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: AppPalette.actionPrimaryFor(context),
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         fontFeatures: AppTypography.tabularFigures,
                       ),
                     ),
@@ -815,7 +815,7 @@ class _SelectionControls extends StatelessWidget {
                   key: const ValueKey('reimbursement-selection-summary'),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: AppPalette.actionPrimaryFor(context),
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     fontFeatures: AppTypography.tabularFigures,
                   ),
                 ),
@@ -875,7 +875,7 @@ class _SelectionBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     fontFeatures: AppTypography.tabularFigures,
                   ),
                 ),
@@ -1174,7 +1174,7 @@ class _SelectionIndicator extends StatelessWidget {
       height: 21,
       decoration: BoxDecoration(
         color: selected ? selectedColor : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        shape: BoxShape.circle,
         border: Border.all(
           color: selected
               ? selectedColor

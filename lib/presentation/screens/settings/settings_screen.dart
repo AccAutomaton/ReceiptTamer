@@ -7,7 +7,7 @@ import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
@@ -256,19 +256,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final colorScheme = theme.colorScheme;
 
     return GlassPageScaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        title: Text(
-          '设置',
-          style: theme.textTheme.headlineMedium?.copyWith(
-            color: AppPalette.textPrimaryFor(context),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('设置'), elevation: 0),
       body: ScrollEdgeFog(
-        showTop: true,
+        topHeight: 16,
+        bottomHeight: 34,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
@@ -279,6 +270,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               _buildListTile(
                 context,
                 icon: Icons.tune_outlined,
+                color: FeatureIcon.indigo,
                 title: '模型管理',
                 subtitle: '本地识别、模型供应商和用量',
                 onTap: () => context.push('/settings/model-management'),
@@ -286,6 +278,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               _buildListTile(
                 context,
                 icon: Icons.storage_outlined,
+                color: FeatureIcon.blue,
                 title: '存储管理',
                 subtitle: '存储占用、缓存与数据',
                 onTap: () => context.push('/settings/storage'),
@@ -293,6 +286,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               _buildListTile(
                 context,
                 icon: Icons.backup_outlined,
+                color: FeatureIcon.jade,
                 title: '备份与还原',
                 subtitle: '备份或恢复应用数据',
                 onTap: () => showBackupDialog(context),
@@ -300,6 +294,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               _buildListTile(
                 context,
                 icon: Icons.cleaning_services_outlined,
+                color: FeatureIcon.orange,
                 title: '数据清理',
                 subtitle: '清理订单或发票',
                 onTap: () => context.push('/settings/cleanup'),
@@ -312,18 +307,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               _buildListTile(
                 context,
                 icon: Icons.privacy_tip_outlined,
+                color: FeatureIcon.jade,
                 title: '隐私政策',
                 onTap: () => _navigateToInfo(context, 'privacy'),
               ),
               _buildListTile(
                 context,
                 icon: Icons.code_outlined,
+                color: FeatureIcon.slate,
                 title: '开源信息',
                 onTap: () => _navigateToInfo(context, 'opensource'),
               ),
               _buildListTile(
                 context,
                 icon: Icons.history_outlined,
+                color: FeatureIcon.blue,
                 title: '更新历史',
                 onTap: () => context.push('/settings/release-history'),
               ),
@@ -386,49 +384,65 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Widget _buildAppHeader(BuildContext context, ThemeData theme) {
-    return GlassSurface(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
-      fillColor: AppGlassTokens.sheetFillFor(context),
-      borderRadius: BorderRadius.circular(AppRadii.glassLarge),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // 应用图标（连点10次导出日志）
-          GestureDetector(onTap: _handleLogoTap, child: ReceiptIcon(size: 96)),
-          // 应用名称
-          Text(
-            AppConstants.appName,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AppPalette.textPrimaryFor(context),
-            ),
-            textAlign: TextAlign.center,
+    final identity = Row(
+      children: [
+        GestureDetector(
+          onTap: _handleLogoTap,
+          child: const ReceiptIcon(size: 56),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(AppConstants.appName, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 3),
+              Text(
+                '版本 ${_currentVersion.isNotEmpty ? _currentVersion : '...'}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          // 版本号
-          Text(
-            '版本 ${_currentVersion.isNotEmpty ? _currentVersion : '...'}',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppPalette.textSecondaryFor(context),
-            ),
-          ),
-          // 检查更新按钮
-          TextButton.icon(
-            onPressed: _isCheckingUpdate ? null : _checkUpdate,
-            icon: _isCheckingUpdate
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh, size: 18),
-            label: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            ),
-          ),
-        ],
+        ),
+      ],
+    );
+    final update = TextButton.icon(
+      onPressed: _isCheckingUpdate ? null : _checkUpdate,
+      icon: _isCheckingUpdate
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh_rounded, size: 17),
+      label: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
+      style: TextButton.styleFrom(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        textStyle: theme.textTheme.labelMedium,
+        minimumSize: const Size(48, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+    );
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(8, 16, 16, 16),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final compact =
+              bounds.maxWidth / AppTypography.accessibilityScaleOf(context) <
+              315;
+          if (compact) {
+            return Column(
+              children: [identity, const SizedBox(height: 8), update],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: identity),
+              const SizedBox(width: 6),
+              update,
+            ],
+          );
+        },
       ),
     );
   }
@@ -440,31 +454,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   ) {
     final theme = Theme.of(context);
 
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (title.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            child: Text(
+              title,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
               ),
             ),
-          ...children,
-        ],
-      ),
+          ),
+        AppCard(
+          semanticContainer: false,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          margin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (final tile in children) ...[
+                if (tile != children.first)
+                  const Divider(indent: 64, endIndent: 16),
+                tile,
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildListTile(
     BuildContext context, {
     required IconData icon,
+    required Color color,
     required String title,
     String? subtitle,
     Widget? trailing,
@@ -474,21 +499,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final colorScheme = theme.colorScheme;
 
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      leading: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: AppPalette.selectedFillFor(context),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Icon(
-          icon,
-          color: AppPalette.actionPrimaryFor(context),
-          size: 21,
-        ),
-      ),
-      title: Text(title),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      minLeadingWidth: 34,
+      horizontalTitleGap: 14,
+      leading: FeatureIcon(icon, color: color),
+      title: Text(title, style: theme.textTheme.bodyLarge),
       subtitle: subtitle == null
           ? null
           : Text(
@@ -498,7 +513,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               ),
             ),
       trailing:
-          trailing ?? (onTap != null ? const Icon(Icons.chevron_right) : null),
+          trailing ??
+          (onTap != null
+              ? Icon(
+                  Icons.chevron_right_rounded,
+                  color: colorScheme.outline,
+                  size: 21,
+                )
+              : null),
       onTap: onTap,
     );
   }

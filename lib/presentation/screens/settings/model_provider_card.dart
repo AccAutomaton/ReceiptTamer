@@ -7,6 +7,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/services/ai_use_disclosure_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../widgets/common/app_notice.dart';
+import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
 import 'model_provider_editor.dart';
 
@@ -233,11 +234,10 @@ class _ModelProviderCardState extends State<ModelProviderCard>
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: colors.primaryContainer,
-                  foregroundColor: colors.primary,
-                  child: const Icon(Icons.cloud_outlined),
+                const FeatureIcon(
+                  Icons.cloud_outlined,
+                  color: FeatureIcon.blue,
+                  size: 38,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
