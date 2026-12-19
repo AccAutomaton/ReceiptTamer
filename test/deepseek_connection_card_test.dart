@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/presentation/screens/settings/model_provider_usage.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/screens/settings/model_provider_card.dart';
@@ -263,6 +265,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
     expect(fx.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('不把服务商未报告的缓存用量误作零，保留已报告的部分', (tester) async {
+    Future<void> show(DeepSeekUsage usage) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ProviderUsage(
+              usage: usage,
+              month: false,
+              onMonthChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await show(
+      const DeepSeekUsage(requests: 1, chatRequests: 1, input: 700, output: 17),
+    );
+    expect(find.text('未报告'), findsNWidgets(2));
+    expect(find.text('缓存状态未知'), findsOneWidget);
+    expect(find.text('700'), findsNWidgets(2));
+    await show(
+      const DeepSeekUsage(
+        requests: 2,
+        chatRequests: 2,
+        input: 700,
+        output: 17,
+        cacheHit: 230,
+        cacheMiss: 420,
+      ),
+    );
+    expect(find.text('未报告'), findsNothing);
+    expect(find.text('缓存状态未知'), findsOneWidget);
+    expect(find.text('50'), findsOneWidget);
+    expect(find.text('230'), findsOneWidget);
+    await show(
+      const DeepSeekUsage(
+        requests: 2,
+        chatRequests: 2,
+        input: 700,
+        output: 17,
+        cacheHit: 0,
+        cacheMiss: 700,
+      ),
+    );
+    expect(find.text('缓存状态未知'), findsNothing);
+    expect(find.text('0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,10 +1,8 @@
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -12,13 +10,13 @@ import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
-import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/services/ai_use_disclosure_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
 import 'model_provider_editor.dart';
+import 'model_provider_usage.dart';
 
 /// Connecting an account does not change how the two entry forms work.
 class ModelProviderCard extends StatefulWidget {
@@ -285,321 +283,262 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     final connected = account?.connected == true;
     final editing = _editing || !connected;
     final provider = account?.provider ?? const ModelProviderConfig();
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const FeatureIcon(
-                  Icons.cloud_outlined,
-                  color: FeatureIcon.blue,
-                  size: 38,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        editing
-                            ? (connected ? '更改连接' : '云端模型')
-                            : provider.label,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      if (!editing)
-                        Text(
-                          '已连接 · ${provider.modelLabel}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      if (!editing && !provider.isDeepSeek)
-                        Text(
-                          provider.endpoint,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                    ],
-                  ),
-                ),
-                if (!editing)
-                  HyperIconAction(
-                    tooltip: provider.isDeepSeek ? '刷新账户余额' : '重新验证连接',
-                    onPressed: _enabled
-                        ? () => _run(
-                            widget.adapter.refresh,
-                            changesConnection: true,
-                          )
-                        : null,
-                    icon: const HyperIcon(Icons.refresh_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ?_feedback(_Area.header),
-            if (account == null && _error != null)
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: _readLocal,
-                child: const Text('重试'),
-              ),
-            if (account != null && editing)
-              ModelProviderEditor(
-                key: ValueKey(account.connectionId),
-                account: account,
-                enabled: _enabled,
-                onConnect: _connect,
-                feedback: _feedback(_Area.editor),
-                onEdited: () {
-                  if (_area == _Area.editor && _error != null) {
-                    setState(() => _error = null);
-                  }
-                },
-                onOpenPlatform: _openPlatform,
-                onCancel: () => setState(() {
-                  _error = null;
-                  _editing = false;
-                }),
-              ),
-            if (account != null && !editing) ...[
-              HyperAction(
-                tone: HyperTone.secondary,
-                onPressed: _enabled
-                    ? () => setState(() {
-                        _editing = true;
-                        _error = null;
-                      })
-                    : null,
-                icon: const HyperIcon(Icons.tune_rounded, size: 18),
-                child: const Text('切换模型或供应商'),
-              ),
-              if (provider.isDeepSeek) ...[
-                const SizedBox(height: 12),
-                _balances(theme, account),
-              ],
-              if (!account.available)
-                Text('余额不足，请充值后刷新余额。', style: TextStyle(color: colors.error)),
-              const SizedBox(height: 16),
-              _usage(theme, _month ? account.month : account.today),
-              const SizedBox(height: 14),
-              const HyperDivider(),
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    HyperIcon(
-                      Icons.lock_outline_rounded,
-                      size: 17,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        [
-                          '云端识别将替代本地模型，默认只发送本机提取的文字。',
-                          if (account.supportsImages) '图片需另行授权，PDF 只发送文字。',
-                        ].join(),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              HyperToggleRow(
-                contentPadding: EdgeInsets.zero,
-                value: widget.recognition,
-                onChanged: _enabled ? widget.onRecognitionChanged : null,
-                title: const Text('用于订单和发票识别'),
-              ),
-              if (widget.recognition && account.supportsImages)
-                HyperToggleRow(
-                  contentPadding: EdgeInsets.zero,
-                  value: widget.sendImages,
-                  onChanged: _enabled ? widget.onImagesChanged : null,
-                  title: const Text('直接发送图片'),
-                ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: _enabled
-                      ? () => _revoke(account.connectionId!)
-                      : null,
-                  child: const Text('撤销表单上传授权'),
-                ),
-              ),
-              const HyperDivider(),
-              ?_feedback(_Area.keys),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  HyperAction(
-                    tone: HyperTone.text,
-                    onPressed: _enabled
-                        ? () => _connect(provider, area: _Area.keys)
-                        : null,
-                    child: const Text('更换密钥'),
-                  ),
-                  if (provider.isDeepSeek)
-                    HyperAction(
-                      tone: HyperTone.text,
-                      onPressed: _enabled ? _openPlatform : null,
-                      child: const Text('官网管理'),
-                    ),
-                  HyperAction(
-                    tone: HyperTone.text,
-                    onPressed: _enabled
-                        ? () => _confirmRemoval(legacy: false)
-                        : null,
-                    child: Text('断开连接', style: TextStyle(color: colors.error)),
-                  ),
-                ],
-              ),
-            ],
-            if (account != null && account.hasLegacy) ...[
-              const SizedBox(height: 12),
-              const HyperDivider(),
-              const SizedBox(height: 12),
-              Text('旧连接已停用', style: theme.textTheme.titleMedium),
-              Text(
-                account.canReuseLegacy
-                    ? '可以用原有的 DeepSeek 官方密钥重新验证。验证时只查询余额和模型列表。'
-                    : '旧配置保存在本机，可随时删除。',
-                style: theme.textTheme.bodySmall,
-              ),
-              ?_feedback(_Area.legacy),
-              Wrap(
-                children: [
-                  if (account.canReuseLegacy && !connected)
-                    HyperAction(
-                      tone: HyperTone.text,
-                      onPressed: _enabled
-                          ? () => _run(
-                              widget.adapter.connectLegacy,
-                              area: _Area.legacy,
-                              changesConnection: true,
-                            )
-                          : null,
-                      child: const Text('验证旧密钥并连接'),
-                    ),
-                  HyperAction(
-                    tone: HyperTone.text,
-                    onPressed: _enabled
-                        ? () => _confirmRemoval(legacy: true)
-                        : null,
-                    foregroundColor: colors.error,
-                    child: const Text('删除旧连接'),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _balances(ThemeData theme, DeepSeekAccount account) {
-    final refreshed = account.refreshedAt;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('账户余额', style: theme.textTheme.labelLarge),
-            for (final balance in account.balances) ...[
-              Text(
-                '${balance.total} ${balance.currency}',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontFeatures: AppTypography.tabularFigures,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 14,
-                children: [
-                  Text('充值 ${balance.toppedUp}'),
-                  Text('赠送 ${balance.granted}'),
-                ],
-              ),
-            ],
-            if (account.balances.isEmpty) const Text('暂未获取余额'),
-            if (refreshed != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                '更新于 ${DateFormat('MM-dd HH:mm').format(refreshed.toLocal())}',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _usage(ThemeData theme, DeepSeekUsage usage) {
-    final cost = usage.estimatedCny;
-    final count = NumberFormat.decimalPattern();
+    final largeType = MediaQuery.textScalerOf(context).scale(16) > 22;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text('本机用量', style: theme.textTheme.titleMedium),
-            HyperSegments<bool>(
-              compact: true,
-              options: const {false: '今日', true: '本月'},
-              selected: _month,
-              onChanged: (value) => setState(() => _month = value),
+        _group([
+          Row(
+            children: [
+              const FeatureIcon(
+                Icons.cloud_outlined,
+                color: FeatureIcon.blue,
+                size: 38,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    editing
+                        ? (connected ? '更改连接' : '云端模型')
+                        : provider.isDeepSeek
+                        ? provider.label
+                        : 'OpenAI 兼容',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              if (!editing)
+                HyperIconAction(
+                  tooltip: provider.isDeepSeek ? '刷新账户余额' : '重新验证连接',
+                  onPressed: _enabled
+                      ? () => _run(
+                          widget.adapter.refresh,
+                          changesConnection: true,
+                        )
+                      : null,
+                  icon: const HyperIcon(Icons.refresh_rounded),
+                ),
+            ],
+          ),
+          if (!editing) ...[
+            const SizedBox(height: 6),
+            if (largeType || provider.modelLabel.length > 22) ...[
+              Text('已连接', style: theme.textTheme.bodySmall),
+              if (provider.isDeepSeek &&
+                  provider.model == DeepSeekAdapter.modelId)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    provider.modelLabel,
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                )
+              else
+                Text(provider.modelLabel, style: theme.textTheme.bodyLarge),
+            ] else
+              Text(
+                '已连接 · ${provider.modelLabel}',
+                style: theme.textTheme.bodyLarge,
+              ),
+            if (!provider.isDeepSeek) ...[
+              const SizedBox(height: 4),
+              Text(provider.endpoint, style: theme.textTheme.bodySmall),
+            ],
+          ],
+          const SizedBox(height: 14),
+          ?_feedback(_Area.header),
+          if (account == null && _error != null)
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: _readLocal,
+              child: const Text('重试'),
+            ),
+          if (account != null && editing)
+            ModelProviderEditor(
+              key: ValueKey(account.connectionId),
+              account: account,
+              enabled: _enabled,
+              onConnect: _connect,
+              feedback: _feedback(_Area.editor),
+              onEdited: () {
+                if (_area == _Area.editor && _error != null) {
+                  setState(() => _error = null);
+                }
+              },
+              onOpenPlatform: _openPlatform,
+              onCancel: () => setState(() {
+                _error = null;
+                _editing = false;
+              }),
+            ),
+          if (account != null && !editing) ...[
+            HyperAction(
+              tone: HyperTone.secondary,
+              onPressed: _enabled
+                  ? () => setState(() {
+                      _editing = true;
+                      _error = null;
+                    })
+                  : null,
+              icon: largeType
+                  ? null
+                  : const HyperIcon(Icons.tune_rounded, size: 18),
+              semanticLabel: '切换模型或供应商',
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('切换模型或供应商'),
+              ),
             ),
           ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          usage.requests == 0
-              ? '尚无请求'
-              : cost == null
-              ? '费用待确认'
-              : '预估 ¥${cost.toStringAsFixed(6)}',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontFeatures: AppTypography.tabularFigures,
+        ]),
+        if (account != null && !editing) ...[
+          if (provider.isDeepSeek) ...[
+            const SizedBox(height: 12),
+            ProviderBalance(account: account),
+          ],
+          const SizedBox(height: 12),
+          ProviderUsage(
+            usage: _month ? account.month : account.today,
+            month: _month,
+            onMonthChanged: (value) => setState(() => _month = value),
           ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '对话 ${usage.chatRequests} 次 · 识别 ${usage.recognitionRequests} 次 · 摘要 ${usage.summaryRequests} 次',
-        ),
-        Text(
-          '输入 ${count.format(usage.input)} · 输出 ${count.format(usage.output)} tokens',
-        ),
-        Text(
-          '缓存命中 ${count.format(usage.cacheHit)} · 未命中 ${count.format(usage.cacheMiss)}',
-          style: theme.textTheme.bodySmall,
-        ),
-        if (usage.unconfirmed > 0)
-          Text(
-            '另有 ${usage.unconfirmed} 次用量未确认',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
+          const SizedBox(height: 12),
+          _group([
+            HyperToggleRow(
+              contentPadding: EdgeInsets.zero,
+              value: widget.recognition,
+              onChanged: _enabled ? widget.onRecognitionChanged : null,
+              title: const Text('用于订单和发票识别'),
             ),
-          ),
-        const SizedBox(height: 6),
-        Text('仅统计当前连接在这台设备上的请求。费用以供应商账单为准。', style: theme.textTheme.bodySmall),
+            if (widget.recognition && account.supportsImages)
+              HyperToggleRow(
+                contentPadding: EdgeInsets.zero,
+                value: widget.sendImages,
+                onChanged: _enabled ? widget.onImagesChanged : null,
+                title: const Text('直接发送图片'),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HyperIcon(
+                    Icons.lock_outline_rounded,
+                    size: 17,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      [
+                        widget.recognition ? '云端识别已替代本地模型。' : '开启后云端识别将替代本地模型。',
+                        if (account.supportsImages && widget.sendImages)
+                          '授权后会发送原图，PDF 只发送文字。'
+                        else if (account.supportsImages)
+                          '只发送本机提取的文字。图片需另行授权，PDF 只发送文字。'
+                        else
+                          '只发送本机提取的文字。',
+                      ].join(),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: HyperAction(
+                tone: HyperTone.text,
+                onPressed: _enabled
+                    ? () => _revoke(account.connectionId!)
+                    : null,
+                child: const Text('撤销表单上传授权'),
+              ),
+            ),
+            const HyperDivider(),
+            ?_feedback(_Area.keys),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: _enabled
+                      ? () => _connect(provider, area: _Area.keys)
+                      : null,
+                  child: const Text('更换密钥'),
+                ),
+                if (provider.isDeepSeek)
+                  HyperAction(
+                    tone: HyperTone.text,
+                    onPressed: _enabled ? _openPlatform : null,
+                    child: const Text('官网管理'),
+                  ),
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: _enabled
+                      ? () => _confirmRemoval(legacy: false)
+                      : null,
+                  foregroundColor: colors.error,
+                  child: const Text('断开连接'),
+                ),
+              ],
+            ),
+          ]),
+        ],
+        if (account != null && account.hasLegacy) ...[
+          const SizedBox(height: 12),
+          _group([
+            Text('旧连接已停用', style: theme.textTheme.titleMedium),
+            Text(
+              account.canReuseLegacy
+                  ? '可以用原有的 DeepSeek 官方密钥重新验证。验证时只查询余额和模型列表。'
+                  : '旧配置保存在本机，可随时删除。',
+              style: theme.textTheme.bodySmall,
+            ),
+            ?_feedback(_Area.legacy),
+            Wrap(
+              children: [
+                if (account.canReuseLegacy && !connected)
+                  HyperAction(
+                    tone: HyperTone.text,
+                    onPressed: _enabled
+                        ? () => _run(
+                            widget.adapter.connectLegacy,
+                            area: _Area.legacy,
+                            changesConnection: true,
+                          )
+                        : null,
+                    child: const Text('验证旧密钥并连接'),
+                  ),
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: _enabled
+                      ? () => _confirmRemoval(legacy: true)
+                      : null,
+                  foregroundColor: colors.error,
+                  child: const Text('删除旧连接'),
+                ),
+              ],
+            ),
+          ]),
+        ],
       ],
     );
   }
+
+  Widget _group(List<Widget> children) => AppCard(
+    semanticContainer: false,
+    margin: EdgeInsets.zero,
+    padding: const EdgeInsets.all(18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  );
 }
 
 class _KeyDialog extends StatefulWidget {
