@@ -99,8 +99,10 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overview = ref.watch(homeOverviewProvider);
+    final short = MediaQuery.sizeOf(context).height < 520;
     return HyperFlow(
       title: '首页',
+      pinContent: short,
       background: const HyperCanvas(),
       actions: [
         HyperTool(
@@ -123,7 +125,22 @@ class HomeScreen extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       content: (context, top) => overview.when(
         skipLoadingOnRefresh: true,
-        data: (data) => _HomeScroll(overview: data, top: top),
+        data: (data) => Padding(
+          padding: EdgeInsets.only(top: short ? top : 0),
+          child: _HomeScroll(
+            overview: data,
+            top: short ? 0 : top,
+            maxDialSize: short
+                ? math.max(
+                    120.0,
+                    MediaQuery.sizeOf(context).height -
+                        top -
+                        GlassNavigationBar.scrollClearance(context) -
+                        8,
+                  )
+                : null,
+          ),
+        ),
         loading: () => const _HomeLoading(),
         error: (error, stackTrace) =>
             _HomeError(onRetry: () => ref.invalidate(homeOverviewProvider)),
@@ -133,7 +150,12 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _HomeScroll extends StatelessWidget {
-  const _HomeScroll({required this.overview, required this.top});
+  const _HomeScroll({
+    required this.overview,
+    required this.top,
+    this.maxDialSize,
+  });
+  final double? maxDialSize;
   final HomeOverview overview;
   final double top;
 
@@ -150,7 +172,7 @@ class _HomeScroll extends StatelessWidget {
           padding: EdgeInsets.only(top: top + 6),
           sliver: SliverList.list(
             children: [
-              _Overview(overview: overview),
+              _Overview(overview: overview, maxDialSize: maxDialSize),
               const SizedBox(height: 8),
               Container(
                 padding: EdgeInsets.fromLTRB(
@@ -176,7 +198,8 @@ class _HomeScroll extends StatelessWidget {
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({required this.overview});
+  const _Overview({required this.overview, this.maxDialSize});
+  final double? maxDialSize;
   final HomeOverview overview;
 
   @override
@@ -215,15 +238,20 @@ class _Overview extends StatelessWidget {
         child: LayoutBuilder(
           key: const ValueKey('home-directory-card'),
           builder: (context, box) {
-            final reflow = box.maxWidth / scale < 332;
+            final reflow =
+                box.maxWidth / scale < 332 &&
+                (maxDialSize == null || box.maxWidth < 432);
             final dial = _PendingDial(
               key: const ValueKey('home-invoice-assistant-action'),
               count: overview.uninvoicedOrderCount,
               shops: overview.uninvoicedShopCount,
               total: overview.orderCount,
-              diameter: reflow
-                  ? math.min(box.maxWidth, (168 * scale).clamp(164.0, 254.0))
-                  : (box.maxWidth * .47).clamp(156.0, 218.0),
+              diameter: math.min(
+                maxDialSize ?? double.infinity,
+                reflow
+                    ? math.min(box.maxWidth, (168 * scale).clamp(164.0, 254.0))
+                    : (box.maxWidth * .47).clamp(156.0, 218.0),
+              ),
               onTap: () => context.push('/invoice-assistant'),
             );
 

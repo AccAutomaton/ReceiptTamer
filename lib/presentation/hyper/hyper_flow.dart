@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -95,30 +97,65 @@ class _HyperFlowState extends State<HyperFlow> {
                 navigationIcon: widget.leading,
                 actions: widget.actions,
               )
-            : MiuixGlassTopAppBar(
-                // The library caches title width by string. Recreate that
-                // measurement when system typography changes at runtime.
-                key: ValueKey((large, small, mi.fontWeightAdjustment)),
-                title: widget.title,
-                scrollBehavior: _behavior,
-                navigationIcon: widget.leading,
-                actions: widget.actions,
-                buttonSize: 48,
-                bandBlurRadius: solid ? 0 : 10,
-                largeTitleBlurRadius: MediaQuery.disableAnimationsOf(context)
-                    ? 0
-                    : 6,
-                bandOverhang: 14,
-                bandBrush: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0, .72, 1],
-                  colors: [
-                    mi.colors.background.withValues(alpha: solid ? 1 : .94),
-                    mi.colors.background.withValues(alpha: solid ? 1 : .84),
-                    mi.colors.background.withValues(alpha: 0),
-                  ],
-                ),
+            : ListenableBuilder(
+                listenable: _behavior.state,
+                builder: (context, _) {
+                  // The behavior reports positive scroll pixels. The glass
+                  // bar defaults to expecting negative offsets.
+                  final scrolled =
+                      _behavior.state.contentOffset > .5 ||
+                      _behavior.state.heightOffset < -.5;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Sample the page directly, outside the bar's mask
+                      // layer. Only the overlapping title needs live blur.
+                      if (scrolled && !solid && !widget.pinContent)
+                        Positioned.fill(
+                          child: ClipRect(
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(
+                                sigmaX: 10,
+                                sigmaY: 10,
+                              ),
+                              child: const ColoredBox(
+                                color: Colors.transparent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      MiuixGlassTopAppBar(
+                        isContentScrolled: scrolled,
+                        // The library caches title width by string. Recreate that
+                        // measurement when system typography changes at runtime.
+                        key: ValueKey((large, small, mi.fontWeightAdjustment)),
+                        title: widget.title,
+                        scrollBehavior: _behavior,
+                        navigationIcon: widget.leading,
+                        actions: widget.actions,
+                        buttonSize: 48,
+                        bandBlurRadius: 0,
+                        largeTitleBlurRadius:
+                            MediaQuery.disableAnimationsOf(context) ? 0 : 6,
+                        bandOverhang: 14,
+                        bandBrush: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0, solid ? .86 : .73, 1],
+                          colors: [
+                            mi.colors.background.withValues(
+                              alpha: solid ? 1 : .90,
+                            ),
+                            mi.colors.background.withValues(
+                              alpha: solid ? 1 : .74,
+                            ),
+                            mi.colors.background.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
       ),
     );

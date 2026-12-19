@@ -311,6 +311,46 @@ void main() {
     }
   });
 
+  testWidgets('横屏大字首页的三项统计都在底部导航上方', (tester) async {
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_testApp(router: router, textScale: 2));
+    await tester.pumpAndSettle();
+    for (final label in ['订单总数', '发票总数', '2 家店铺']) {
+      expect(
+        tester.getBottomLeft(find.text(label)).dy,
+        lessThan(240),
+        reason: label,
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页滑动后标题栏开启玻璃遮罩，回到顶端恢复', (tester) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_testApp(router: router));
+    await tester.pumpAndSettle();
+    bool? glass() => tester
+        .widget<MiuixGlassTopAppBar>(find.byType(MiuixGlassTopAppBar))
+        .isContentScrolled;
+    expect(glass(), isFalse);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -480));
+    await tester.pumpAndSettle();
+    expect(glass(), isTrue);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 480));
+    await tester.pumpAndSettle();
+    expect(glass(), isFalse);
+  });
+
   testWidgets('首页新增在大字和横屏下可滚动到两个原有录入入口', (tester) async {
     tester.view.physicalSize = const Size(800, 360);
     tester.view.devicePixelRatio = 1;
