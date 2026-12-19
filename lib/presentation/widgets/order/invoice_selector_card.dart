@@ -10,12 +10,14 @@ import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 class InvoiceSelectorCard extends StatelessWidget {
   final Invoice invoice;
   final int orderCount;
+  final bool isCurrent;
   final VoidCallback? onTap;
 
   const InvoiceSelectorCard({
     super.key,
     required this.invoice,
     required this.orderCount,
+    this.isCurrent = false,
     this.onTap,
   });
 
@@ -33,6 +35,7 @@ class InvoiceSelectorCard extends StatelessWidget {
         : '-';
 
     return RelationCandidate(
+      selected: isCurrent,
       leading: const LedgerGlyph(LedgerMark.invoice),
       title: invoice.sellerName.isEmpty ? '未填写销售方' : invoice.sellerName,
       date: formattedDate,
@@ -40,7 +43,11 @@ class InvoiceSelectorCard extends StatelessWidget {
       amount: invoice.totalAmount,
       onTap: onTap,
       status: Text(
-        '已关联 $orderCount 个订单',
+        isCurrent
+            ? '当前关联 · 共 $orderCount 笔'
+            : orderCount == 0
+            ? '未关联订单'
+            : '已关联 $orderCount 笔',
         style: theme.textTheme.bodySmall?.copyWith(
           color: orderCount > 0
               ? colorScheme.primary

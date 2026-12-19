@@ -84,7 +84,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('已选择 2 个订单'), findsOneWidget);
+      expect(find.text('已选 2 笔'), findsOneWidget);
 
       final amountField = tester.widget<AppAmountField>(
         find.byWidgetPredicate(

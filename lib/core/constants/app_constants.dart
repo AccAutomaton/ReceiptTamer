@@ -112,7 +112,7 @@ class AppConstants {
   static const String labelRelatedOrder = '关联订单';
   static const String labelNoOrder = '未关联订单';
   static const String labelNoOrdersSelected = '未选择订单';
-  static const String labelOrdersSelected = '已选择 {} 个订单';
+  static const String labelOrdersSelected = '已选 {} 笔';
 
   // Hints
   static const String hintShopName = '选填或从历史选择';

@@ -51,6 +51,8 @@ class InvoiceSelectorScreen extends ConsumerStatefulWidget {
 class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
   List<InvoiceWithCount> _invoicesWithCount = [];
   bool _isLoading = true;
+  bool _loadFailed = false;
+  Set<int> _currentInvoiceIds = const {};
   int _requestId = 0;
   bool _isUpdating = false;
 
@@ -76,7 +78,10 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
 
   Future<void> _loadInvoices() async {
     final request = ++_requestId;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
 
     try {
       final invoices = await ref
@@ -98,6 +103,12 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
           .getOrderCountsForInvoices([
             for (final invoice in invoices) ?invoice.id,
           ]);
+      if (!mounted || request != _requestId) return;
+      final currentInvoiceIds = counts.values.any((count) => count > 0)
+          ? await ref
+                .read(orderRepositoryProvider)
+                .getInvoiceIdsForOrder(widget.orderId)
+          : const <int>[];
       final invoicesWithCount = [
         for (final invoice in invoices)
           if (invoice.id case final int id)
@@ -106,15 +117,19 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
 
       if (mounted && request == _requestId) {
         setState(() {
+          _currentInvoiceIds = currentInvoiceIds.toSet();
           _invoicesWithCount = invoicesWithCount;
           _isLoading = false;
         });
       }
     } catch (e, stackTrace) {
       if (mounted && request == _requestId) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+          _invoicesWithCount = [];
+        });
         logService.e(LogConfig.moduleUi, '加载发票失败', e, stackTrace);
-        AppNotice.error(context, '加载发票失败: $e');
       }
     }
   }
@@ -129,6 +144,12 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
       final currentInvoiceIds = await orderRepository.getInvoiceIdsForOrder(
         widget.orderId,
       );
+      if (!mounted) return;
+      if (currentInvoiceIds.length == 1 &&
+          currentInvoiceIds.single == targetInvoiceId) {
+        Navigator.of(context).maybePop();
+        return;
+      }
       final sourceInvoiceIds = currentInvoiceIds
           .where((invoiceId) => invoiceId != targetInvoiceId)
           .toList(growable: false);
@@ -194,17 +215,32 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
     }
   }
 
+  void _resetFilters() {
+    _searchController.clear();
+    _searchKeyword = '';
+    _startDate = null;
+    _endDate = null;
+    _relationFilter = OrderRelationFilter.all;
+    _loadInvoices();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filtered =
+        _searchKeyword.isNotEmpty ||
+        _startDate != null ||
+        _endDate != null ||
+        _relationFilter != OrderRelationFilter.all;
     return GlassPageScaffold(
       tint: const Color(0xFFFFBE95),
       light: const Color(0xFFFFDEA8),
       appBar: const HyperBar(title: Text('选择发票')),
       body: RelationPicker<OrderRelationFilter>(
+        pinned: RelationPicker.canPin(context),
         controller: _searchController,
-        searchHint: '搜索销售方或发票号',
+        searchHint: '销售方或发票号',
         onSearch: (value) {
-          _searchKeyword = value;
+          _searchKeyword = value.trim();
           _loadInvoices();
         },
         options: const {
@@ -226,22 +262,30 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
         },
         loading: _isLoading,
         empty: EmptyState(
-          icon: Icons.description_outlined,
-          title:
-              _searchKeyword.isNotEmpty ||
-                  _startDate != null ||
-                  _endDate != null ||
-                  _relationFilter != OrderRelationFilter.all
-              ? '没有找到符合条件的发票'
+          icon: _loadFailed ? Icons.error_outline : Icons.description_outlined,
+          title: _loadFailed
+              ? '发票加载失败'
+              : filtered
+              ? '没有符合条件的发票'
               : '暂无发票',
+          actionLabel: _loadFailed
+              ? '重试'
+              : filtered
+              ? '查看全部发票'
+              : null,
+          onAction: _loadFailed
+              ? _loadInvoices
+              : filtered
+              ? _resetFilters
+              : null,
         ),
-
         itemCount: _invoicesWithCount.length,
         itemBuilder: (context, index) {
           final item = _invoicesWithCount[index];
           return InvoiceSelectorCard(
             invoice: item.invoice,
             orderCount: item.orderCount,
+            isCurrent: _currentInvoiceIds.contains(item.invoice.id),
             onTap: _isUpdating ? null : () => _selectInvoice(item.invoice),
           );
         },

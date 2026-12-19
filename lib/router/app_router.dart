@@ -131,7 +131,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                 .toList();
           }
 
+          final extra = state.extra;
           return OrderSelectorScreen(
+            draft: extra is OrderTransferDraft ? extra : null,
             selectedOrderIds: selectedIds,
             excludeInvoiceId: excludeInvoiceId,
           );

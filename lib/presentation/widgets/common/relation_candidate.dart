@@ -44,13 +44,13 @@ class RelationCandidate extends StatelessWidget {
     );
     final name = Text(
       title,
-      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
     );
     final value = Text(
       DateFormatter.formatAmount(amount),
       style: theme.textTheme.titleMedium?.copyWith(
         color: selected ? accent : colors.onSurface,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
@@ -102,7 +102,7 @@ class RelationCandidate extends StatelessWidget {
                   },
                 ),
               ),
-              if (showChevron && onTap != null) ...[
+              if (showChevron) ...[
                 const SizedBox(width: 6),
                 HyperIcon(
                   Icons.chevron_right_rounded,

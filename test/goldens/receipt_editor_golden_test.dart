@@ -80,7 +80,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<AppAmountField>(amount).controller!.text, '35.80');
         expect(find.text('滨江'), findsOneWidget);
-        if (invoice) expect(find.text('已选择 2 个订单'), findsOneWidget);
+        if (invoice) expect(find.text('已选 2 笔'), findsOneWidget);
         tester.view.viewInsets = const FakeViewPadding(bottom: 310);
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();

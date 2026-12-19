@@ -47,22 +47,16 @@ Future<bool> showInvoiceRelationTransferDialog({
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '这会把 ${items.length} 笔订单从原发票移到 $targetLabel，'
-            '合计 ${DateFormatter.formatAmount(totalAmount)}。',
-          ),
-          const SizedBox(height: 16),
+          if (items.length > 1) ...[
+            Text(
+              '${items.length} 笔订单 · 合计 ${DateFormatter.formatAmount(totalAmount)}',
+            ),
+            const SizedBox(height: 14),
+          ],
           for (final item in items) ...[
             _TransferLine(item: item, targetLabel: targetLabel),
             if (item != items.last) const HyperDivider(height: 20),
           ],
-          const SizedBox(height: 12),
-          Text(
-            '转移后，原发票将不再关联这些订单。',
-            style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-              color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
-            ),
-          ),
         ],
       ),
       actions: [
@@ -96,42 +90,52 @@ class _TransferLine extends StatelessWidget {
         ? '未命名订单'
         : item.order.shopName.trim();
 
-    return Semantics(
-      container: true,
-      label:
-          '$orderLabel，${DateFormatter.formatAmount(item.order.amount)}，'
-          '从$sourceLabel转移到$targetLabel',
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final details = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final order = item.order;
+    final date = DateTime.tryParse(order.orderDate ?? '');
+    final day = date != null
+        ? DateFormatter.formatDisplay(date)
+        : order.orderDate ?? '';
+    final meal = DateFormatter.mealTimeToDisplayName(
+      DateFormatter.mealTimeFromString(order.mealTime),
+    );
+    final code = order.orderNumber.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    orderLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(DateFormatter.formatAmount(item.order.amount)),
-              ],
-            ),
-            const SizedBox(height: 6),
+            Text(orderLabel, style: theme.textTheme.titleMedium),
             Text(
-              '$sourceLabel  →  $targetLabel',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
+              DateFormatter.formatAmount(order.amount),
+              style: theme.textTheme.titleMedium,
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 5),
+        Text('$day $meal'.trim(), style: details),
+        if (code.isNotEmpty) Text(code, style: details),
+        const SizedBox(height: 16),
+        Text('原关联', style: details),
+        Text(sourceLabel, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 10),
+        Text('转移至', style: details),
+        Text(
+          targetLabel,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.primary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }

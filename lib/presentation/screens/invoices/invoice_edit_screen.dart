@@ -408,15 +408,23 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     );
 
     final revision = LedgerCoordinator.revision;
-    final result = await context.push<OrderSelectorResult>(uri.toString());
+    final result = await context.push<OrderSelectorResult>(
+      uri.toString(),
+      extra: OrderTransferDraft(
+        revision: revision,
+        approvedIds: _approvalRevision == revision
+            ? Set.unmodifiable(_approvedTransferOrderIds)
+            : const {},
+        targetLabel: _relationTransferTargetLabel,
+      ),
+    );
 
-    if (result != null) {
+    if (mounted && result != null) {
       setState(() {
         _selectedOrderIds = result.selectedOrderIds;
-        if (_approvalRevision != revision) _approvedTransferOrderIds.clear();
         _approvalRevision = revision;
         _approvedTransferOrderIds
-          ..removeWhere((orderId) => !_selectedOrderIds.contains(orderId))
+          ..clear()
           ..addAll(result.approvedTransferOrderIds);
       });
     }

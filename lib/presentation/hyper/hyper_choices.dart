@@ -105,8 +105,12 @@ class HyperSegments<T extends Object> extends StatelessWidget {
             ),
           );
         }
-        final item = (width - 8) / labels.length;
-        final stacked = item < maxLabel + 8;
+        final available = math.max(0.0, width - 8);
+        var columns = labels.length;
+        if (available / columns < maxLabel + 8) {
+          columns = labels.length == 4 && available / 2 >= maxLabel + 8 ? 2 : 1;
+        }
+        final item = available / columns;
         return SizedBox(
           width: width,
           child: MiuixCard(
@@ -129,7 +133,7 @@ class HyperSegments<T extends Object> extends StatelessWidget {
                         duration: disableMotion
                             ? Duration.zero
                             : const Duration(milliseconds: 180),
-                        width: stacked ? width - 8 : item,
+                        width: item,
                         constraints: const BoxConstraints(minHeight: 48),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 4,

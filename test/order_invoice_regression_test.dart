@@ -10,6 +10,7 @@ import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -43,9 +44,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('已选择 1 个订单'), findsOneWidget);
-      expect(find.text('合计: ¥42.00'), findsOneWidget);
+      expect(find.text('已选 1 笔'), findsOneWidget);
+      expect(find.text('合计 ¥42.00'), findsOneWidget);
       expect(find.text('Shop 1'), findsNothing);
+      expect(find.text('Shop 2'), findsOneWidget);
+      expect(find.text('确认'), findsOneWidget);
+      await tester.tap(find.text('已选'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shop 1'), findsOneWidget);
+      expect(find.text('Shop 2'), findsNothing);
+      await tester.tap(find.byType(HyperCheck));
+      await tester.pumpAndSettle();
+      expect(find.text('还没有选中订单'), findsOneWidget);
+      expect(find.text('解除关联'), findsNothing);
+      await tester.tap(find.text('查看全部订单'));
+      await tester.pumpAndSettle();
       expect(find.text('Shop 2'), findsOneWidget);
     },
   );
@@ -91,12 +104,12 @@ void main() {
       await tester.tap(find.byType(HyperCheck));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('合计: ¥43.25'),
+        find.text('合计 ¥43.25'),
         -120,
         scrollable: scroll,
       );
       await tester.pumpAndSettle();
-      expect(find.text('已选择 1 个订单'), findsOneWidget);
+      expect(find.text('已选 1 笔'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -172,14 +185,63 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('确认转移关联'), findsOneWidget);
-      expect(find.text('这会把 1 笔订单从原发票移到 本次新发票，合计 ¥42.00。'), findsOneWidget);
-      expect(find.text('发票 SOURCE-7  →  本次新发票'), findsOneWidget);
+      expect(find.text('原关联'), findsOneWidget);
+      expect(find.text('转移至'), findsOneWidget);
+      expect(find.text('¥42.00').hitTestable(), findsOneWidget);
+      expect(find.text('发票 SOURCE-7'), findsOneWidget);
+      expect(find.text('本次新发票'), findsOneWidget);
 
       await tester.tap(find.text('确认转移'));
       await tester.pumpAndSettle();
 
-      expect(find.text('已选择 1 个订单'), findsOneWidget);
+      expect(find.text('已选 1 笔'), findsOneWidget);
       expect(find.text('转移关联'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'only a confirmed transfer in the same ledger revision survives reopening',
+    (tester) async {
+      final order = _order(id: 11, amount: 24);
+      final orders = _FakeOrderRepository(
+        records: {11: order},
+        visibleOrders: [order],
+        invoiceIdsByOrder: {
+          11: {7},
+        },
+      );
+      final invoices = _FakeInvoiceRepository(
+        invoice: _invoice(id: 7, invoiceNumber: 'SRC'),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orders),
+            invoiceRepositoryProvider.overrideWithValue(invoices),
+          ],
+          child: MaterialApp(
+            home: OrderSelectorScreen(
+              selectedOrderIds: const [11, 11],
+              draft: OrderTransferDraft(
+                revision: LedgerCoordinator.revision,
+                approvedIds: const {11},
+                targetLabel: '目标发票',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('待转移 · 发票 SRC'), findsOneWidget);
+      expect(find.text('合计 ¥24.00'), findsOneWidget);
+      expect(find.text('转移关联'), findsNothing);
+      LedgerCoordinator.didChange();
+      await tester.tap(find.text('已选'));
+      await tester.pumpAndSettle();
+      expect(find.text('待转移 · 发票 SRC'), findsNothing);
+      expect(find.text('转移关联'), findsOneWidget);
+      expect(find.text('已选 1 笔'), findsOneWidget);
+      expect(invoices.updatedInvoiceId, isNull);
     },
   );
 
@@ -210,13 +272,70 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已选择 1 个订单'), findsOneWidget);
+    expect(find.text('已选 1 笔'), findsOneWidget);
     expect(find.text('转移关联'), findsNothing);
     expect(
       tester.widget<HyperCheck>(find.byType(HyperCheck)).onChanged,
       isNotNull,
     );
+    await tester.tap(find.byType(HyperCheck));
+    await tester.pumpAndSettle();
+    expect(find.text('解除关联'), findsOneWidget);
+    expect(find.text('确认'), findsNothing);
+    expect(invoiceRepository.updatedInvoiceId, isNull);
   });
+
+  testWidgets(
+    'current invoice is marked and selecting it does not submit an update',
+    (tester) async {
+      final current = _invoice(id: 7, sellerName: '当前销售方');
+      final invoices = _FakeInvoiceRepository(
+        invoice: current,
+        searchResults: [current],
+        orderIdsByInvoice: const {
+          7: [1, 2],
+        },
+      );
+      final orders = _FakeOrderRepository(
+        records: {1: _order(id: 1, amount: 42)},
+        invoiceIdsByOrder: {
+          1: {7},
+        },
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orders),
+            invoiceRepositoryProvider.overrideWithValue(invoices),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  final result = await Navigator.of(context)
+                      .push<InvoiceSelectorResult>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const InvoiceSelectorScreen(orderId: 1),
+                        ),
+                      );
+                  expect(result, isNull);
+                },
+                child: const Text('选择'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('选择'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前关联 · 共 2 笔'), findsOneWidget);
+      await tester.tap(find.text('当前销售方'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择'), findsOneWidget);
+      expect(invoices.updatedInvoiceId, isNull);
+    },
+  );
 
   testWidgets('order-side invoice selection also confirms relation transfer', (
     tester,
@@ -259,7 +378,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('确认转移关联'), findsOneWidget);
-    expect(find.text('发票 SOURCE-7  →  发票 TARGET-8'), findsOneWidget);
+    expect(find.text('发票 SOURCE-7'), findsOneWidget);
+    expect(find.text('发票 TARGET-8'), findsOneWidget);
     expect(invoiceRepository.updatedInvoiceId, isNull);
 
     await tester.tap(find.text('确认转移'));
@@ -560,7 +680,10 @@ class _FakeInvoiceRepository extends InvoiceRepository {
 
   @override
   Future<Map<int, int>> getOrderCountsForInvoices(List<int> invoiceIds) async {
-    return {for (final invoiceId in invoiceIds) invoiceId: 0};
+    return {
+      for (final invoiceId in invoiceIds)
+        invoiceId: orderIdsByInvoice[invoiceId]?.length ?? 0,
+    };
   }
 
   @override

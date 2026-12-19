@@ -7,6 +7,8 @@ import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -23,6 +25,20 @@ enum InvoiceRelationFilter {
   all, // 全部
   withoutInvoice, // 未关联发票
   withInvoice, // 已关联发票
+  selected,
+}
+
+/// 只在当前发票草稿和账本版本内复用用户已明确确认的转移。
+class OrderTransferDraft {
+  const OrderTransferDraft({
+    required this.revision,
+    required this.approvedIds,
+    required this.targetLabel,
+  });
+
+  final int revision;
+  final Set<int> approvedIds;
+  final String targetLabel;
 }
 
 /// Result returned from order selector
@@ -43,11 +59,13 @@ class OrderSelectorScreen extends ConsumerStatefulWidget {
 
   /// Invoice ID being edited (to exclude its existing relations from "has invoice" filter)
   final int? excludeInvoiceId;
+  final OrderTransferDraft? draft;
 
   const OrderSelectorScreen({
     super.key,
     this.selectedOrderIds = const [],
     this.excludeInvoiceId,
+    this.draft,
   });
 
   @override
@@ -64,6 +82,8 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   Invoice? _targetInvoice;
   List<Order> _orders = [];
   bool _isLoading = true;
+  bool _loadFailed = false;
+  int _revision = LedgerCoordinator.revision;
   int _requestId = 0;
 
   // Filter state
@@ -76,7 +96,13 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedOrderIds = List.from(widget.selectedOrderIds);
+    _selectedOrderIds = widget.selectedOrderIds.toSet().toList();
+    final draft = widget.draft;
+    if (draft != null && draft.revision == _revision) {
+      _approvedTransferOrderIds.addAll(
+        draft.approvedIds.intersection(_selectedOrderIds.toSet()),
+      );
+    }
     _loadOrders();
   }
 
@@ -89,29 +115,44 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   Future<void> _loadOrders() async {
     if (!mounted) return;
     final request = ++_requestId;
-    setState(() => _isLoading = true);
+    final revision = LedgerCoordinator.revision;
+    setState(() {
+      _loadFailed = false;
+      _isLoading = true;
+    });
 
     try {
       final orderRepository = ref.read(orderRepositoryProvider);
-      final orders = await ref
-          .read(orderProvider.notifier)
-          .searchOrdersWithInvoiceRelation(
-            keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
-            startDate: _startDate,
-            endDate: _endDate,
-            hasInvoice: switch (_relationFilter) {
-              InvoiceRelationFilter.all => null,
-              InvoiceRelationFilter.withoutInvoice => false,
-              InvoiceRelationFilter.withInvoice => true,
-            },
-            excludeInvoiceId: widget.excludeInvoiceId,
-          );
+      final selectedOnly = _relationFilter == InvoiceRelationFilter.selected;
+      final needsSearch = !selectedOnly || _hasQuery;
+      final orders = needsSearch
+          ? await orderRepository.searchWithInvoiceRelation(
+              keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
+              startDate: _startDate,
+              endDate: _endDate,
+              hasInvoice: switch (_relationFilter) {
+                InvoiceRelationFilter.all ||
+                InvoiceRelationFilter.selected => null,
+                InvoiceRelationFilter.withoutInvoice => false,
+                InvoiceRelationFilter.withInvoice => true,
+              },
+              excludeInvoiceId: widget.excludeInvoiceId,
+            )
+          : const <Order>[];
       if (!mounted || request != _requestId) return;
       final selectedOrders = _selectedOrderIds.isEmpty
           ? const <Order>[]
           : await orderRepository.getByIds(_selectedOrderIds);
+      if (!mounted || request != _requestId) return;
+      final visibleOrders = !selectedOnly
+          ? orders
+          : needsSearch
+          ? orders
+                .where((order) => _selectedOrderIds.contains(order.id))
+                .toList()
+          : selectedOrders;
       final allKnownOrders = <int, Order>{
-        for (final order in orders)
+        for (final order in visibleOrders)
           if (order.id case final int id) id: order,
         for (final order in selectedOrders)
           if (order.id case final int id) id: order,
@@ -135,7 +176,9 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
       if (mounted && request == _requestId) {
         setState(() {
-          _orders = orders;
+          if (revision != _revision) _approvedTransferOrderIds.clear();
+          _revision = revision;
+          _orders = visibleOrders;
           _selectedOrdersById = {
             for (final order in selectedOrders)
               if (order.id != null) order.id!: order,
@@ -148,19 +191,18 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
           _targetInvoice = widget.excludeInvoiceId == null
               ? null
               : invoicesById[widget.excludeInvoiceId!];
-          _selectedOrderIds.removeWhere(
-            (orderId) =>
-                _hasForeignInvoice(orderId) &&
-                !_approvedTransferOrderIds.contains(orderId),
-          );
+          _approvedTransferOrderIds.retainAll(_selectedOrderIds);
           _isLoading = false;
         });
       }
     } catch (e, stackTrace) {
       if (mounted && request == _requestId) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+          _orders = [];
+        });
         logService.e(LogConfig.moduleUi, '加载订单失败', e, stackTrace);
-        AppNotice.error(context, '加载订单失败，请重试');
       }
     }
   }
@@ -171,6 +213,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     setState(() {
       if (_selectedOrderIds.contains(orderId)) {
         _selectedOrderIds.remove(orderId);
+        _approvedTransferOrderIds.remove(orderId);
         _selectedOrdersById.remove(orderId);
       } else {
         _selectedOrderIds.add(orderId);
@@ -194,6 +237,8 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   }
 
   String get _targetInvoiceLabel {
+    final label = widget.draft?.targetLabel;
+    if (label != null && label.isNotEmpty) return label;
     final target = _targetInvoice;
     return target == null ? '本次新发票' : invoiceRelationLabel(target);
   }
@@ -213,7 +258,11 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
       targetLabel: _targetInvoiceLabel,
     );
     if (!confirmed || !mounted) return;
-
+    if (LedgerCoordinator.revision != _revision) {
+      AppNotice.warning(context, '账本已变更，请重新确认转移');
+      await _loadOrders();
+      return;
+    }
     setState(() {
       _approvedTransferOrderIds.add(orderId);
       if (!_selectedOrderIds.contains(orderId)) {
@@ -223,10 +272,29 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     });
   }
 
+  bool get _hasQuery =>
+      _searchKeyword.isNotEmpty || _startDate != null || _endDate != null;
+  bool get _canConfirm => !_isLoading && !_loadFailed;
+
+  void _resetFilters() {
+    _searchController.clear();
+    _searchKeyword = '';
+    _startDate = null;
+    _endDate = null;
+    _relationFilter = InvoiceRelationFilter.all;
+    _loadOrders();
+  }
+
   void _confirmSelection() {
+    if (!_canConfirm) return;
+    if (_revision != LedgerCoordinator.revision) {
+      AppNotice.warning(context, '账本已变更，请核对后重新确认');
+      _loadOrders();
+      return;
+    }
     Navigator.of(context).pop(
       OrderSelectorResult(
-        selectedOrderIds: _selectedOrderIds,
+        selectedOrderIds: List.unmodifiable(_selectedOrderIds),
         approvedTransferOrderIds: Set.unmodifiable(
           _approvedTransferOrderIds.intersection(_selectedOrderIds.toSet()),
         ),
@@ -236,32 +304,41 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pin = RelationPicker.canPin(context);
+    final selectedOnly = _relationFilter == InvoiceRelationFilter.selected;
+    final visible = selectedOnly
+        ? _orders
+              .where((order) => _selectedOrdersById.containsKey(order.id))
+              .toList()
+        : _orders;
+    final filterable =
+        _hasQuery || _relationFilter != InvoiceRelationFilter.all;
     return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('选择关联订单'),
         actions: [
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: _isLoading ? null : _confirmSelection,
-            child: Text(
-              _selectedOrderIds.isNotEmpty
-                  ? '确认(${_selectedOrderIds.length})'
-                  : '确认',
+          if (!pin)
+            HyperIconAction(
+              tooltip: _confirmLabel,
+              tone: HyperToolTone.filled,
+              onPressed: _canConfirm ? _confirmSelection : null,
+              icon: const HyperIcon(Icons.check),
             ),
-          ),
         ],
       ),
       body: RelationPicker<InvoiceRelationFilter>(
+        pinned: pin,
         controller: _searchController,
-        searchHint: '搜索店铺名称或订单号',
+        searchHint: '店铺或订单号',
         onSearch: (value) {
-          _searchKeyword = value;
+          _searchKeyword = value.trim();
           _loadOrders();
         },
         options: const {
           InvoiceRelationFilter.all: '全部',
           InvoiceRelationFilter.withoutInvoice: '未关联',
           InvoiceRelationFilter.withInvoice: '已关联',
+          InvoiceRelationFilter.selected: '已选',
         },
         selected: _relationFilter,
         onChanged: (value) {
@@ -277,26 +354,35 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
         },
         loading: _isLoading,
         empty: EmptyState(
-          icon: Icons.receipt_long,
-          title:
-              _searchKeyword.isNotEmpty ||
-                  _startDate != null ||
-                  _endDate != null ||
-                  _relationFilter != InvoiceRelationFilter.all
-              ? '没有找到符合条件的订单'
+          icon: _loadFailed ? Icons.error_outline : Icons.receipt_long,
+          title: _loadFailed
+              ? '订单加载失败'
+              : selectedOnly && !_hasQuery
+              ? '还没有选中订单'
+              : filterable
+              ? '没有符合条件的订单'
               : '暂无订单',
+          actionLabel: _loadFailed
+              ? '重试'
+              : filterable
+              ? '查看全部订单'
+              : null,
+          onAction: _loadFailed
+              ? _loadOrders
+              : filterable
+              ? _resetFilters
+              : null,
         ),
-        selection: _buildBottomBar(context),
-        itemCount: _orders.length,
+        selection: _loadFailed ? null : _buildBottomBar(context, pin),
+        itemCount: visible.length,
         itemBuilder: (context, index) {
-          final order = _orders[index];
+          final order = visible[index];
           final orderId = order.id;
           final isSelected =
               orderId != null && _selectedOrderIds.contains(orderId);
+          final foreign = orderId != null && _hasForeignInvoice(orderId);
           final transferRequired =
-              orderId != null &&
-              _hasForeignInvoice(orderId) &&
-              !_approvedTransferOrderIds.contains(orderId);
+              foreign && !_approvedTransferOrderIds.contains(orderId);
           final sourceInvoiceLabel = orderId == null
               ? ''
               : _sourceInvoicesFor(orderId).map(invoiceRelationLabel).join('、');
@@ -304,12 +390,12 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
           return OrderSelectorCard(
             order: order,
             isSelected: isSelected,
+            transferApproved: foreign && !transferRequired,
             onTap: () => _showOrderDetail(order),
-            onCheckChanged: orderId != null && !transferRequired
+            onCheckChanged: orderId != null && (!transferRequired || isSelected)
                 ? (_) => _toggleSelection(order)
                 : null,
-            linkedInvoiceLabel:
-                transferRequired && sourceInvoiceLabel.isNotEmpty
+            linkedInvoiceLabel: foreign && sourceInvoiceLabel.isNotEmpty
                 ? sourceInvoiceLabel
                 : null,
             onTransfer: transferRequired ? () => _requestTransfer(order) : null,
@@ -319,7 +405,14 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     );
   }
 
-  Widget _buildBottomBar(BuildContext context) {
+  bool get _unlinking =>
+      _selectedOrderIds.isEmpty &&
+      widget.selectedOrderIds.isNotEmpty &&
+      widget.excludeInvoiceId != null;
+
+  String get _confirmLabel => _unlinking ? '解除关联' : '确认';
+
+  Widget _buildBottomBar(BuildContext context, bool pin) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -329,31 +422,32 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
       (sum, orderId) => sum + (_selectedOrdersById[orderId]?.amount ?? 0.0),
     );
 
-    final hasSelection = _selectedOrderIds.isNotEmpty;
-
     final summary = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          hasSelection ? '已选择 ${_selectedOrderIds.length} 个订单' : '未选择订单',
-          style: theme.textTheme.titleMedium,
+          _selectedOrderIds.isNotEmpty
+              ? '已选 ${_selectedOrderIds.length} 笔'
+              : _unlinking
+              ? '已清空关联订单'
+              : '未选择订单',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
         ),
         Text(
-          hasSelection
-              ? '合计: ${DateFormatter.formatAmount(totalAmount)}'
-              : '将取消所有订单关联',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: hasSelection
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
+          '合计 ${DateFormatter.formatAmount(totalAmount)}',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
     );
+    if (!pin) return summary;
     final confirm = HyperAction(
-      onPressed: _isLoading ? null : _confirmSelection,
-      child: const Text('确认'),
+      onPressed: _canConfirm ? _confirmSelection : null,
+      child: Text(_confirmLabel),
     );
     return LayoutBuilder(
       builder: (context, bounds) {

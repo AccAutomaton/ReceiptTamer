@@ -16,6 +16,7 @@ class OrderSelectorCard extends StatelessWidget {
   final bool showInvoiceStatus;
   final String? linkedInvoiceLabel;
   final VoidCallback? onTransfer;
+  final bool transferApproved;
 
   const OrderSelectorCard({
     super.key,
@@ -26,6 +27,7 @@ class OrderSelectorCard extends StatelessWidget {
     this.showInvoiceStatus = true,
     this.linkedInvoiceLabel,
     this.onTransfer,
+    this.transferApproved = false,
   });
 
   @override
@@ -47,7 +49,7 @@ class OrderSelectorCard extends StatelessWidget {
     return RelationCandidate(
       selected: isSelected,
       leading: Semantics(
-        label: transferRequired ? '不能直接选择，请使用转移关联' : '选择订单',
+        label: transferRequired && !isSelected ? '需要转移关联' : '选择订单',
         child: HyperCheck(value: isSelected, onChanged: onCheckChanged),
       ),
       title: order.shopName.isEmpty ? '未命名店铺' : order.shopName,
@@ -55,12 +57,19 @@ class OrderSelectorCard extends StatelessWidget {
       number: order.orderNumber,
       amount: order.amount,
       onTap: onTap,
-      status: transferRequired
+      status: transferApproved
+          ? Text(
+              '待转移 · $linked',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.primary,
+              ),
+            )
+          : transferRequired
           ? Text(
               '当前关联：$linked',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.error,
-                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
               ),
             )
           : showInvoiceStatus && order.hasInvoice

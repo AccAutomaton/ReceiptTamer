@@ -151,10 +151,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   void _handleAddInvoice() {
     showGlassContentBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) => SafeArea(
+      isScrollControlled: true,
+      builder: (sheetContext) => SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -278,6 +276,11 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     return time == null ? value : DateFormatter.formatDisplayWithTime(time);
   }
 
+  String _invoiceDate(String value) {
+    final date = DateTime.tryParse(value);
+    return date == null ? value : DateFormatter.formatDisplay(date);
+  }
+
   Widget _invoices(AsyncValue<List<Invoice>> state) {
     return state.when(
       data: (invoices) => ReceiptGroup(
@@ -307,7 +310,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               amount: DateFormatter.formatAmount(invoice.totalAmount),
               metadata: [
                 if ((invoice.invoiceDate ?? '').isNotEmpty)
-                  invoice.invoiceDate!,
+                  _invoiceDate(invoice.invoiceDate!),
                 invoice.invoiceNumber.isEmpty
                     ? '未填写发票号'
                     : invoice.invoiceNumber,
