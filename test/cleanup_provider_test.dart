@@ -10,6 +10,7 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/data/services/cleanup_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 
 import 'package:receipt_tamer/presentation/providers/cleanup_provider.dart'
@@ -155,6 +156,10 @@ void main() {
       expect(stateAfterDelete.errorMessage, isNull);
       expect(stateAfterDelete.refreshWarningMessage, contains('清理已完成'));
       expect(stateAfterDelete.selectedIds, isEmpty);
+      expect(stateAfterDelete.availableOrders, isEmpty);
+      expect(stateAfterDelete.orderInvoiceCount, isEmpty);
+      await notifier.selectAll();
+      expect(await notifier.executeCleanup(), isNull);
       expect(stateAfterDelete.isDeleting, isFalse);
 
       orderRepository.failReads = false;
@@ -283,6 +288,86 @@ void main() {
       expect(await graph.orderRepository.getAll(), isEmpty);
     },
   );
+
+  test(
+    'removing an overlapping group recalculates paid totals from remaining roots',
+    () async {
+      final graph = await _CleanupGraphHarness.create(
+        orders: [
+          for (var i = 1; i <= 4; i++) _graphOrder(id: i, amount: i * 10.0),
+        ],
+        invoices: [
+          for (var i = 1; i <= 3; i++) _graphInvoice(id: i, amount: 15),
+        ],
+        relations: const [
+          [1, 1],
+          [1, 2],
+          [2, 2],
+          [2, 3],
+          [3, 1],
+          [3, 4],
+        ],
+      );
+      addTearDown(graph.close);
+      final graphContainer = _graphContainer(graph);
+      addTearDown(graphContainer.dispose);
+      final notifier = graphContainer.read(cleanup.cleanupProvider.notifier);
+      await notifier.loadAvailableItems();
+      await notifier.toggleDeleteRelatedItems();
+      await notifier.toggleSelection(1);
+      await notifier.toggleSelection(3);
+      expect(graphContainer.read(cleanup.cleanupProvider).cascadeIds, {2, 4});
+      await notifier.toggleSelection(1);
+      final state = graphContainer.read(cleanup.cleanupProvider);
+      expect(state.selectedIds, {3});
+      expect(state.cascadeIds, {2});
+      expect(state.selectedTotalAmount, 50);
+      expect(
+        (await notifier.reviewRelated()).invoices.map((i) => i.id).toSet(),
+        {1, 2},
+      );
+      final result = await notifier.executeCleanup();
+      expect(result?.cascadeOrderIds, {2});
+      expect((await graph.orderRepository.getAll()).map((o) => o.id), [1, 4]);
+      expect((await graph.invoiceRepository.getAll()).map((i) => i.id), [3]);
+    },
+  );
+
+  test(
+    'review includes retained linked records and rejects stale revisions',
+    () async {
+      final notifier = container.read(cleanup.cleanupProvider.notifier);
+      await notifier.loadAvailableItems();
+      await notifier.selectAll();
+      expect(await notifier.getRelatedInvoiceCount(), 0);
+      expect((await notifier.reviewRelated()).invoices.single.id, 7);
+      LedgerCoordinator.didChange();
+      await expectLater(
+        notifier.reviewRelated(),
+        throwsA(isA<LedgerChanged>()),
+      );
+      expect(await notifier.executeCleanup(), isNull);
+      expect(cleanupService.lastDeletedOrderIds, isNull);
+      expect(
+        container.read(cleanup.cleanupProvider).errorMessage,
+        contains('账本已变化'),
+      );
+    },
+  );
+
+  test('switching modes ignores the previous pending cascade', () async {
+    final notifier = container.read(cleanup.cleanupProvider.notifier);
+    await notifier.loadAvailableItems();
+    await notifier.toggleDeleteRelatedItems();
+    final pending = notifier.toggleSelection(1);
+    notifier.setMode(cleanup.CleanupMode.invoices);
+    await notifier.loadAvailableItems();
+    await pending;
+    final state = container.read(cleanup.cleanupProvider);
+    expect(state.availableOrders, isEmpty);
+    expect(state.availableInvoices.single.id, 7);
+    expect(state.allSelectedIds, isEmpty);
+  });
 
   testWidgets(
     'filtered cleanup shows hidden linked records before confirmation and cancel preserves both',
@@ -463,7 +548,7 @@ Invoice _invoice({
   );
 }
 
-class _FakeOrderRepository extends OrderRepository {
+class _FakeOrderRepository extends OrderRepository with _OrderReads {
   _FakeOrderRepository(this.orders);
 
   final List<Order> orders;
@@ -489,7 +574,7 @@ class _FakeOrderRepository extends OrderRepository {
       orderId == 1 || orderId == 2 ? const [7] : const [];
 }
 
-class _FakeInvoiceRepository extends InvoiceRepository {
+class _FakeInvoiceRepository extends InvoiceRepository with _InvoiceReads {
   _FakeInvoiceRepository(this.invoices);
 
   final List<Invoice> invoices;
@@ -710,7 +795,7 @@ class _CleanupGraphHarness {
   Future<void> close() => database.close();
 }
 
-class _GraphOrderRepository extends OrderRepository {
+class _GraphOrderRepository extends OrderRepository with _OrderReads {
   _GraphOrderRepository({
     required this.database,
     required this.relationTable,
@@ -771,7 +856,7 @@ class _GraphOrderRepository extends OrderRepository {
   }
 }
 
-class _GraphInvoiceRepository extends InvoiceRepository {
+class _GraphInvoiceRepository extends InvoiceRepository with _InvoiceReads {
   _GraphInvoiceRepository({
     required this.database,
     required this.relationTable,
@@ -830,4 +915,36 @@ class _GraphInvoiceRepository extends InvoiceRepository {
     );
     return rows.map((row) => row[AppConstants.colId] as int).toSet();
   }
+}
+
+mixin _OrderReads on OrderRepository {
+  @override
+  Future<List<Order>> getByIds(List<int> ids) async =>
+      (await getAll()).where((item) => ids.contains(item.id)).toList();
+
+  @override
+  Future<Map<int, Set<int>>> getInvoiceIdsForOrders(List<int> ids) async => {
+    for (final id in ids) id: (await getInvoiceIdsForOrder(id)).toSet(),
+  };
+
+  @override
+  Future<Map<int, int>> getInvoiceCountsForOrders(List<int> ids) async => {
+    for (final id in ids) id: (await getInvoiceIdsForOrder(id)).length,
+  };
+}
+
+mixin _InvoiceReads on InvoiceRepository {
+  @override
+  Future<List<Invoice>> getByIds(List<int> ids) async =>
+      (await getAll()).where((item) => ids.contains(item.id)).toList();
+
+  @override
+  Future<Map<int, Set<int>>> getOrderIdsForInvoices(List<int> ids) async => {
+    for (final id in ids) id: (await getOrderIdsForInvoice(id)).toSet(),
+  };
+
+  @override
+  Future<Map<int, int>> getOrderCountsForInvoices(List<int> ids) async => {
+    for (final id in ids) id: (await getOrderIdsForInvoice(id)).length,
+  };
 }

@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/log_config.dart';
+import '../../core/services/log_service.dart';
 import '../../data/models/order.dart';
 import '../../data/models/invoice.dart';
 import '../../data/services/cleanup_service.dart';
@@ -150,6 +152,8 @@ class CleanupState {
   }
 }
 
+typedef RelatedRecords = ({List<Order> orders, List<Invoice> invoices});
+
 /// Cleanup state notifier
 class CleanupNotifier extends Notifier<CleanupState> {
   int _loadRequest = 0;
@@ -168,71 +172,26 @@ class CleanupNotifier extends Notifier<CleanupState> {
 
   /// Set cleanup mode
   void setMode(CleanupMode mode) {
+    if (state.isDeleting) return;
     _loadRequest++;
     _cascadeRequest++;
-    state = state.copyWith(
-      mode: mode,
-      selectedIds: {},
-      cascadeIds: {},
-      cascadeOrders: {},
-      cascadeInvoices: {},
-      deleteRelatedItems: false,
-      isLoading: false,
-      clearDateRange: true,
-      clearError: true,
-      clearRefreshWarning: true,
-    );
+    state = CleanupState(mode: mode);
   }
 
-  /// Set date range
   Future<void> setDateRange(DateTime? startDate, DateTime? endDate) async {
+    if (state.isDeleting) return;
     state = state.copyWith(
       startDate: startDate,
       endDate: endDate,
-      selectedIds: {},
-      cascadeIds: {},
-      cascadeOrders: {},
-      cascadeInvoices: {},
-      clearError: true,
-      clearRefreshWarning: true,
+      clearDateRange: startDate == null || endDate == null,
     );
     await _loadAvailableItems();
   }
 
-  /// Clear date range
-  Future<void> clearDateRange() async {
-    state = state.copyWith(
-      clearDateRange: true,
-      selectedIds: {},
-      cascadeIds: {},
-      cascadeOrders: {},
-      cascadeInvoices: {},
-      clearError: true,
-      clearRefreshWarning: true,
-    );
-    await _loadAvailableItems();
-  }
+  Future<void> clearDateRange() => setDateRange(null, null);
 
-  /// Toggle delete related items option
-  Future<void> toggleDeleteRelatedItems() async {
-    if (state.isLoading || state.isDeleting) return;
-    final newValue = !state.deleteRelatedItems;
-    state = state.copyWith(deleteRelatedItems: newValue, clearError: true);
-    try {
-      await _recalculateCascade();
-    } catch (e) {
-      state = state.copyWith(
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-        errorMessage: e.toString(),
-      );
-    }
-  }
-
-  /// Load available items based on mode and date range
   Future<void> loadAvailableItems() async {
-    return _loadAvailableItems();
+    if (!state.isDeleting) await _loadAvailableItems();
   }
 
   Future<void> _loadAvailableItems() async {
@@ -240,357 +199,187 @@ class CleanupNotifier extends Notifier<CleanupState> {
     final revision = LedgerCoordinator.revision;
     _cascadeRequest++;
     final mode = state.mode;
-    final startDate = state.startDate;
-    final endDate = state.endDate;
-    state = state.copyWith(
+    final start = state.startDate;
+    final end = state.endDate;
+    // A failed refresh must never leave an earlier scope selectable.
+    state = CleanupState(
+      mode: mode,
+      startDate: start,
+      endDate: end,
+      deleteRelatedItems: state.deleteRelatedItems,
+      isDeleting: state.isDeleting,
       isLoading: true,
-      selectedIds: {},
-      cascadeIds: {},
-      cascadeOrders: {},
-      cascadeInvoices: {},
-      clearError: true,
-      clearRefreshWarning: true,
     );
-
     try {
-      if (mode == CleanupMode.orders) {
-        List<Order> orders;
-        if (startDate != null && endDate != null) {
-          orders = await _orderRepository.getByDateRange(startDate, endDate);
-        } else {
-          orders = await _orderRepository.getAll();
-        }
-
-        // Build invoice count map
-        final orderInvoiceCount = <int, int>{};
-        for (final order in orders) {
-          if (order.id != null) {
-            final invoiceIds = await _orderRepository.getInvoiceIdsForOrder(
-              order.id!,
-            );
-            orderInvoiceCount[order.id!] = invoiceIds.length;
-          }
-        }
-
-        if (request != _loadRequest || state.mode != mode) return;
-        _previewRevision = revision;
-        state = state.copyWith(
-          availableOrders: orders,
-          orderInvoiceCount: orderInvoiceCount,
-          isLoading: false,
-          selectedIds: {},
-          cascadeIds: {},
-          cascadeOrders: {},
-          cascadeInvoices: {},
-        );
-      } else {
-        List<Invoice> invoices;
-        if (startDate != null && endDate != null) {
-          invoices = await _invoiceRepository.getByDateRange(
-            startDate,
-            endDate,
+      final loaded = await LedgerCoordinator.run(() async {
+        if (mode == CleanupMode.orders) {
+          final repo = _orderRepository;
+          final orders = start != null && end != null
+              ? await repo.getByDateRange(start, end)
+              : await repo.getAll();
+          final counts = await repo.getInvoiceCountsForOrders(
+            orders.map((item) => item.id).whereType<int>().toList(),
           );
-        } else {
-          invoices = await _invoiceRepository.getAll();
+          return state.copyWith(
+            availableOrders: orders,
+            orderInvoiceCount: counts,
+            isLoading: false,
+          );
         }
-
-        // Build order count map
-        final invoiceOrderCount = <int, int>{};
-        for (final invoice in invoices) {
-          if (invoice.id != null) {
-            final orderIds = await _invoiceRepository.getOrderIdsForInvoice(
-              invoice.id!,
-            );
-            invoiceOrderCount[invoice.id!] = orderIds.length;
-          }
-        }
-
-        if (request != _loadRequest || state.mode != mode) return;
-        _previewRevision = revision;
-        state = state.copyWith(
+        final repo = _invoiceRepository;
+        final invoices = start != null && end != null
+            ? await repo.getByDateRange(start, end)
+            : await repo.getAll();
+        final counts = await repo.getOrderCountsForInvoices(
+          invoices.map((item) => item.id).whereType<int>().toList(),
+        );
+        return state.copyWith(
           availableInvoices: invoices,
-          invoiceOrderCount: invoiceOrderCount,
+          invoiceOrderCount: counts,
           isLoading: false,
-          selectedIds: {},
-          cascadeIds: {},
-          cascadeOrders: {},
-          cascadeInvoices: {},
         );
-      }
-    } catch (e) {
-      if (request != _loadRequest || state.mode != mode) return;
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      }, revision: revision);
+      if (request != _loadRequest) return;
+      if (revision != LedgerCoordinator.revision) throw const LedgerChanged();
+      _previewRevision = revision;
+      state = loaded;
+    } catch (e, trace) {
+      if (request != _loadRequest) return;
+      logService.e(LogConfig.moduleUi, '读取清理列表失败', e, trace);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e is LedgerChanged ? e.toString() : '无法读取清理列表，请重试',
+      );
     }
   }
 
-  /// Toggle selection for an item
-  /// Returns cascade message if any items were cascade selected/unselected
+  Future<void> toggleDeleteRelatedItems() async {
+    await _select(state.visibleSelectedIds, related: !state.deleteRelatedItems);
+  }
+
   Future<String?> toggleSelection(int id) async {
-    if (state.isLoading || state.isDeleting || !state.visibleIds.contains(id)) {
+    if (!state.visibleIds.contains(id)) return null;
+    final selected = state.visibleSelectedIds;
+    if (!state.isSelected(id)) return _select({...selected, id});
+    return _select(selected, removeGroupOf: id);
+  }
+
+  Future<String?> selectAll() => _select(state.visibleIds);
+  Future<String?> invertSelection() =>
+      _select(state.visibleIds.difference(state.allSelectedIds));
+
+  Future<Set<int>> _cascade(CleanupMode mode, Set<int> roots) async {
+    if (roots.isEmpty) return {};
+    return mode == CleanupMode.orders
+        ? _cleanupService.calculateCascadeOrders(
+            selectedOrderIds: roots,
+            deleteInvoices: true,
+          )
+        : _cleanupService.calculateCascadeInvoices(
+            selectedInvoiceIds: roots,
+            deleteOrders: true,
+          );
+  }
+
+  // Publish roots, the one-hop cascade and its amounts together. A deselected
+  // group may overlap another root, so recalculate from the remaining roots.
+  Future<String?> _select(
+    Set<int> roots, {
+    bool? related,
+    int? removeGroupOf,
+  }) async {
+    final before = state;
+    if (before.isLoading || before.isDeleting || before.errorMessage != null) {
       return null;
     }
-
-    try {
-      state = state.copyWith(clearError: true);
-      if (state.cascadeIds.contains(id)) {
-        // Cascade selected item: unselect entire cascade chain
-        return await _unselectCascadeChain(id);
-      } else if (state.selectedIds.contains(id)) {
-        // Directly selected item: check if cascade chain exists
-        if (state.deleteRelatedItems) {
-          return await _unselectCascadeChain(id);
-        } else {
-          state = state.copyWith(
-            selectedIds: {...state.selectedIds.where((i) => i != id)},
-          );
-          return null;
-        }
-      } else {
-        // Not selected: select it and cascade
-        return await _selectWithCascade(id);
-      }
-    } catch (e) {
-      state = state.copyWith(errorMessage: e.toString());
-      return null;
-    }
-  }
-
-  /// Select an item with cascade
-  Future<String?> _selectWithCascade(int id) async {
-    state = state.copyWith(selectedIds: {...state.selectedIds, id});
-
-    if (!state.deleteRelatedItems) return null;
-
-    await _recalculateCascade();
-    return _cascadeMessage();
-  }
-
-  /// Unselect cascade chain
-  Future<String?> _unselectCascadeChain(int id) async {
-    Set<int> idsToUnselect = {id};
-    int cascadeCount = 0;
-
-    if (state.deleteRelatedItems) {
-      // Find all items in the cascade chain
-      if (state.mode == CleanupMode.orders) {
-        final invoiceIds = await _cleanupService.getInvoiceIdsForOrder(id);
-        for (final invoiceId in invoiceIds) {
-          final orderIds = await _cleanupService.getOrderIdsForInvoice(
-            invoiceId,
-          );
-          idsToUnselect.addAll(orderIds);
-        }
-      } else {
-        final orderIds = await _cleanupService.getOrderIdsForInvoice(id);
-        for (final orderId in orderIds) {
-          final invoiceIds = await _cleanupService.getInvoiceIdsForOrder(
-            orderId,
-          );
-          idsToUnselect.addAll(invoiceIds);
-        }
-      }
-
-      cascadeCount = idsToUnselect.length - 1;
-    }
-
-    state = state.copyWith(
-      selectedIds: state.selectedIds
-          .where((i) => !idsToUnselect.contains(i))
-          .toSet(),
-      cascadeIds: state.cascadeIds
-          .where((i) => !idsToUnselect.contains(i))
-          .toSet(),
-      cascadeOrders: Map.fromEntries(
-        state.cascadeOrders.entries.where(
-          (entry) => !idsToUnselect.contains(entry.key),
-        ),
-      ),
-      cascadeInvoices: Map.fromEntries(
-        state.cascadeInvoices.entries.where(
-          (entry) => !idsToUnselect.contains(entry.key),
-        ),
-      ),
-    );
-
-    if (cascadeCount > 0) {
-      return '有$cascadeCount条数据被一并取消勾选';
-    }
-    return null;
-  }
-
-  /// Recalculate cascade selection when deleteRelatedItems changes
-  Future<void> _recalculateCascade() async {
-    if (!state.deleteRelatedItems) {
-      _cascadeRequest++;
-      state = state.copyWith(
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-      );
-      return;
-    }
-
+    final cascade = related ?? before.deleteRelatedItems;
     final request = ++_cascadeRequest;
-    final mode = state.mode;
-    final selectedIds = Set<int>.of(state.visibleSelectedIds);
-    final availableOrders = List<Order>.of(state.availableOrders);
-    final availableInvoices = List<Invoice>.of(state.availableInvoices);
-
-    Set<int> cascadeIds = {};
-    if (mode == CleanupMode.orders && selectedIds.isNotEmpty) {
-      cascadeIds = await _cleanupService.calculateCascadeOrders(
-        selectedOrderIds: selectedIds,
-        deleteInvoices: true,
-      );
-    } else if (mode == CleanupMode.invoices && selectedIds.isNotEmpty) {
-      cascadeIds = await _cleanupService.calculateCascadeInvoices(
-        selectedInvoiceIds: selectedIds,
-        deleteOrders: true,
-      );
-    }
-
-    final newCascadeIds = cascadeIds
-        .where((i) => !selectedIds.contains(i))
-        .toSet();
-    final cascadeOrders = <int, Order>{};
-    final cascadeInvoices = <int, Invoice>{};
-
-    if (mode == CleanupMode.orders) {
-      final visibleItems = <int, Order>{
-        for (final item in availableOrders)
-          if (item.id != null) item.id!: item,
-      };
-      for (final id in newCascadeIds) {
-        final item = visibleItems[id] ?? await _cleanupService.getOrderById(id);
-        if (item != null) cascadeOrders[id] = item;
-      }
-    } else {
-      final visibleItems = <int, Invoice>{
-        for (final item in availableInvoices)
-          if (item.id != null) item.id!: item,
-      };
-      for (final id in newCascadeIds) {
-        final item =
-            visibleItems[id] ?? await _cleanupService.getInvoiceById(id);
-        if (item != null) cascadeInvoices[id] = item;
-      }
-    }
-
-    if (request != _cascadeRequest ||
-        state.mode != mode ||
-        !state.deleteRelatedItems ||
-        !_sameIds(state.visibleSelectedIds, selectedIds)) {
-      return;
-    }
-
-    state = state.copyWith(
-      selectedIds: selectedIds,
-      cascadeIds: newCascadeIds,
-      cascadeOrders: cascadeOrders,
-      cascadeInvoices: cascadeInvoices,
-    );
-  }
-
-  bool _sameIds(Set<int> left, Set<int> right) =>
-      left.length == right.length && left.containsAll(right);
-
-  String? _cascadeMessage() {
-    if (state.cascadeIds.isEmpty) return null;
-    final hidden = state.hiddenCascadeCount;
-    final hiddenMessage = hidden > 0 ? '，其中 $hidden 条在当前筛选范围外' : '';
-    return '有 ${state.cascadeIds.length} 条数据被一并勾选$hiddenMessage';
-  }
-
-  /// Select all items
-  Future<String?> selectAll() async {
-    if (state.isLoading || state.isDeleting) return null;
-    if (state.mode == CleanupMode.orders) {
-      final allIds = state.availableOrders
-          .where((o) => o.id != null)
-          .map((o) => o.id!)
-          .toSet();
-      state = state.copyWith(
-        selectedIds: allIds,
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-        clearError: true,
-      );
-    } else {
-      final allIds = state.availableInvoices
-          .where((i) => i.id != null)
-          .map((i) => i.id!)
-          .toSet();
-      state = state.copyWith(
-        selectedIds: allIds,
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-        clearError: true,
-      );
-    }
-
-    // Apply cascade if enabled
-    if (state.deleteRelatedItems) {
-      return await _recalculateCascadeAndGetMessage();
-    }
-    return null;
-  }
-
-  /// Invert selection
-  Future<String?> invertSelection() async {
-    if (state.isLoading || state.isDeleting) return null;
-    if (state.mode == CleanupMode.orders) {
-      final allIds = state.availableOrders
-          .where((o) => o.id != null)
-          .map((o) => o.id!)
-          .toSet();
-      final newSelectedIds = allIds
-          .where((id) => !state.isSelected(id))
-          .toSet();
-      state = state.copyWith(
-        selectedIds: newSelectedIds,
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-        clearError: true,
-      );
-    } else {
-      final allIds = state.availableInvoices
-          .where((i) => i.id != null)
-          .map((i) => i.id!)
-          .toSet();
-      final newSelectedIds = allIds
-          .where((id) => !state.isSelected(id))
-          .toSet();
-      state = state.copyWith(
-        selectedIds: newSelectedIds,
-        cascadeIds: {},
-        cascadeOrders: {},
-        cascadeInvoices: {},
-        clearError: true,
-      );
-    }
-
-    // Apply cascade if enabled
-    if (state.deleteRelatedItems) {
-      return await _recalculateCascadeAndGetMessage();
-    }
-    return null;
-  }
-
-  /// Recalculate cascade and return message
-  Future<String?> _recalculateCascadeAndGetMessage() async {
     try {
-      await _recalculateCascade();
-      return _cascadeMessage();
-    } catch (e) {
-      state = state.copyWith(errorMessage: e.toString());
+      final next = await LedgerCoordinator.run(() async {
+        if (removeGroupOf != null) {
+          roots.remove(removeGroupOf);
+          if (cascade && roots.isNotEmpty) {
+            roots.removeAll(await _cascade(before.mode, {removeGroupOf}));
+          }
+        }
+        final extra = cascade
+            ? (await _cascade(before.mode, roots)).difference(roots)
+            : <int>{};
+        final orders = <int, Order>{};
+        final invoices = <int, Invoice>{};
+        if (extra.isNotEmpty) {
+          final missing = extra.difference(before.visibleIds).toList();
+          if (before.mode == CleanupMode.orders) {
+            for (final item in before.availableOrders) {
+              if (extra.contains(item.id)) orders[item.id!] = item;
+            }
+            if (missing.isNotEmpty) {
+              for (final item in await _orderRepository.getByIds(missing)) {
+                orders[item.id!] = item;
+              }
+            }
+          } else {
+            for (final item in before.availableInvoices) {
+              if (extra.contains(item.id)) invoices[item.id!] = item;
+            }
+            if (missing.isNotEmpty) {
+              for (final item in await _invoiceRepository.getByIds(missing)) {
+                invoices[item.id!] = item;
+              }
+            }
+          }
+          if (orders.length + invoices.length != extra.length) {
+            throw const LedgerChanged();
+          }
+        }
+        return before.copyWith(
+          deleteRelatedItems: cascade,
+          selectedIds: roots,
+          cascadeIds: extra,
+          cascadeOrders: orders,
+          cascadeInvoices: invoices,
+        );
+      }, revision: _previewRevision);
+      if (request != _cascadeRequest || !identical(state, before)) return null;
+      state = next;
+      if (removeGroupOf != null) {
+        final removed = before.totalSelectedCount - next.totalSelectedCount - 1;
+        return removed > 0 ? '已一并取消勾选 $removed 条关联记录' : null;
+      }
+      if (next.cascadeIds.isEmpty) return null;
+      final hidden = next.hiddenCascadeCount;
+      final hiddenMessage = hidden > 0 ? '，其中 $hidden 条在当前筛选范围外' : '';
+      return '有 ${next.cascadeIds.length} 条数据被一并勾选$hiddenMessage';
+    } catch (e, trace) {
+      if (request != _cascadeRequest || !identical(state, before)) return null;
+      logService.e(LogConfig.moduleUi, '核对清理范围失败', e, trace);
+      state = state.copyWith(
+        errorMessage: e is LedgerChanged ? e.toString() : '无法核对关联记录，请重新加载',
+      );
       return null;
     }
   }
 
-  /// Execute cleanup
+  /// The same linked records are either removed or kept and unlinked.
+  Future<RelatedRecords> reviewRelated() {
+    final before = state;
+    final selected = before.allSelectedIds.toList();
+    return LedgerCoordinator.run(() async {
+      if (before.mode == CleanupMode.orders) {
+        final links = await _orderRepository.getInvoiceIdsForOrders(selected);
+        final ids = links.values.expand((items) => items).toSet();
+        final invoices = await _invoiceRepository.getByIds(ids.toList());
+        if (invoices.length != ids.length) throw const LedgerChanged();
+        return (orders: const <Order>[], invoices: invoices);
+      }
+      final links = await _invoiceRepository.getOrderIdsForInvoices(selected);
+      final ids = links.values.expand((items) => items).toSet();
+      final orders = await _orderRepository.getByIds(ids.toList());
+      if (orders.length != ids.length) throw const LedgerChanged();
+      return (orders: orders, invoices: const <Invoice>[]);
+    }, revision: _previewRevision);
+  }
+
   Future<CleanupResult?> executeCleanup() async {
     if (state.isLoading ||
         state.isDeleting ||
@@ -626,8 +415,12 @@ class CleanupNotifier extends Notifier<CleanupState> {
               ),
         revision: _previewRevision,
       );
-    } catch (e) {
-      state = state.copyWith(isDeleting: false, errorMessage: e.toString());
+    } catch (e, trace) {
+      logService.e(LogConfig.moduleUi, '删除所选单据失败', e, trace);
+      state = state.copyWith(
+        isDeleting: false,
+        errorMessage: e is LedgerChanged ? e.toString() : '删除失败，未更改记录',
+      );
       return null;
     }
 
@@ -679,8 +472,9 @@ class CleanupNotifier extends Notifier<CleanupState> {
 
     try {
       await _refreshMainDataProviders();
-    } catch (e) {
-      issues.add('主列表刷新失败：$e');
+    } catch (e, trace) {
+      logService.e(LogConfig.moduleUi, '清理后刷新主列表失败', e, trace);
+      issues.add('主列表刷新失败');
     }
 
     // Counts should always be invalidated even when one list refresh failed.
@@ -732,37 +526,11 @@ class CleanupNotifier extends Notifier<CleanupState> {
     }
   }
 
-  /// Get the count of invoices that would be deleted when deleting selected orders
-  /// Returns the actual count of unique invoices linked to all selected orders
-  Future<int> getRelatedInvoiceCount() async {
-    if (!state.deleteRelatedItems) return 0;
+  Future<int> getRelatedInvoiceCount() async =>
+      state.deleteRelatedItems ? (await reviewRelated()).invoices.length : 0;
 
-    final allOrderIds = state.allSelectedIds;
-    final Set<int> invoiceIds = {};
-
-    for (final orderId in allOrderIds) {
-      final ids = await _cleanupService.getInvoiceIdsForOrder(orderId);
-      invoiceIds.addAll(ids);
-    }
-
-    return invoiceIds.length;
-  }
-
-  /// Get the count of orders that would be deleted when deleting selected invoices
-  /// Returns the actual count of unique orders linked to all selected invoices
-  Future<int> getRelatedOrderCount() async {
-    if (!state.deleteRelatedItems) return 0;
-
-    final allInvoiceIds = state.allSelectedIds;
-    final Set<int> orderIds = {};
-
-    for (final invoiceId in allInvoiceIds) {
-      final ids = await _cleanupService.getOrderIdsForInvoice(invoiceId);
-      orderIds.addAll(ids);
-    }
-
-    return orderIds.length;
-  }
+  Future<int> getRelatedOrderCount() async =>
+      state.deleteRelatedItems ? (await reviewRelated()).orders.length : 0;
 }
 
 /// Provider for CleanupService

@@ -91,31 +91,13 @@ class CleanupService {
     required Set<int> selectedOrderIds,
     bool deleteInvoices = false,
   }) => LedgerCoordinator.run(() async {
-    if (!deleteInvoices) return {};
-
-    Set<int> cascadeOrders = {};
-    Set<int> invoicesToDelete = {};
-
-    // Find all invoices linked to selected orders
-    final relationTable = await _relationTable;
-    for (final orderId in selectedOrderIds) {
-      final invoiceIds = await relationTable.getInvoiceIdsForOrder(orderId);
-      invoicesToDelete.addAll(invoiceIds);
-    }
-
-    // For each invoice to be deleted, find orders not in selection
-    for (final invoiceId in invoicesToDelete) {
-      final linkedOrderIds = await relationTable.getOrderIdsForInvoice(
-        invoiceId,
-      );
-      for (final linkedOrderId in linkedOrderIds) {
-        if (!selectedOrderIds.contains(linkedOrderId)) {
-          cascadeOrders.add(linkedOrderId);
-        }
-      }
-    }
-
-    return cascadeOrders;
+    if (!deleteInvoices || selectedOrderIds.isEmpty) return {};
+    final db = await _database;
+    final linked = await _invoiceIdsForOrders(db, selectedOrderIds);
+    return (await _orderIdsForInvoices(
+      db,
+      linked,
+    )).difference(selectedOrderIds);
   });
 
   /// Calculate cascade invoice IDs when deleting invoices with orders
@@ -124,31 +106,13 @@ class CleanupService {
     required Set<int> selectedInvoiceIds,
     bool deleteOrders = false,
   }) => LedgerCoordinator.run(() async {
-    if (!deleteOrders) return {};
-
-    Set<int> cascadeInvoices = {};
-    Set<int> ordersToDelete = {};
-
-    // Find all orders linked to selected invoices
-    final relationTable = await _relationTable;
-    for (final invoiceId in selectedInvoiceIds) {
-      final orderIds = await relationTable.getOrderIdsForInvoice(invoiceId);
-      ordersToDelete.addAll(orderIds);
-    }
-
-    // For each order to be deleted, find invoices not in selection
-    for (final orderId in ordersToDelete) {
-      final linkedInvoiceIds = await relationTable.getInvoiceIdsForOrder(
-        orderId,
-      );
-      for (final linkedInvoiceId in linkedInvoiceIds) {
-        if (!selectedInvoiceIds.contains(linkedInvoiceId)) {
-          cascadeInvoices.add(linkedInvoiceId);
-        }
-      }
-    }
-
-    return cascadeInvoices;
+    if (!deleteOrders || selectedInvoiceIds.isEmpty) return {};
+    final db = await _database;
+    final linked = await _orderIdsForInvoices(db, selectedInvoiceIds);
+    return (await _invoiceIdsForOrders(
+      db,
+      linked,
+    )).difference(selectedInvoiceIds);
   });
 
   /// Delete orders with their files and optionally related invoices

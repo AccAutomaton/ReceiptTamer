@@ -98,6 +98,9 @@ class InvoiceRepository {
   Future<Invoice?> getById(int id) =>
       _withInvoices((table) => table.getById(id));
 
+  Future<List<Invoice>> getByIds(List<int> ids) =>
+      _withInvoices((table) => table.getByIds(ids));
+
   /// Get all invoices
   Future<List<Invoice>> getAll({int? limit, int? offset}) =>
       _withInvoices((table) => table.getAll(limit: limit, offset: offset));

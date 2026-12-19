@@ -26,6 +26,33 @@ void main() {
   });
 
   test(
+    'reviewing invoices ignores duplicates and missing rows across batches',
+    () async {
+      final id = await _insertInvoice(
+        db,
+        invoiceDate: '2026-07-01',
+        createdAt: '2026-07-01T12:00:00',
+        totalAmount: 25,
+      );
+      final other = await _insertInvoice(
+        db,
+        invoiceDate: '2026-07-02',
+        createdAt: '2026-07-02T12:00:00',
+        totalAmount: 40,
+      );
+      expect(await invoiceTable.getByIds([]), isEmpty);
+      final rows = await invoiceTable.getByIds([
+        id,
+        for (var i = 1; i <= 1000; i++) -i,
+        other,
+        id,
+      ]);
+      expect(rows.map((item) => item.id), unorderedEquals([id, other]));
+      expect(rows.map((item) => item.totalAmount), unorderedEquals([25, 40]));
+    },
+  );
+
+  test(
     'month summaries and date searches share the same ledger date fallback',
     () async {
       final emptyDateOrderId = await _insertOrder(

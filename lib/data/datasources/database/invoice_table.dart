@@ -119,6 +119,22 @@ class InvoiceTable {
     }
   }
 
+  Future<List<Invoice>> getByIds(List<int> ids) async {
+    final unique = ids.toSet().toList(growable: false);
+    final invoices = <Invoice>[];
+    for (var offset = 0; offset < unique.length; offset += 500) {
+      final chunk = unique.skip(offset).take(500).toList();
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      final rows = await database.query(
+        AppConstants.invoicesTable,
+        where: '${AppConstants.colId} IN ($placeholders)',
+        whereArgs: chunk,
+      );
+      invoices.addAll(rows.map(Invoice.fromJson));
+    }
+    return invoices;
+  }
+
   /// Get all invoices, ordered by creation date (newest first)
   Future<List<Invoice>> getAll({int? limit, int? offset}) async {
     try {
