@@ -4,6 +4,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
@@ -14,7 +15,7 @@ typedef ReceiptNameCount = ({String name, int count});
 Future<String?> showReceiptHistoryPicker(
   BuildContext context, {
   required bool invoice,
-  required List<ReceiptNameCount> options,
+  required Future<List<ReceiptNameCount>> Function() load,
   String initialText = '',
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
@@ -23,7 +24,55 @@ Future<String?> showReceiptHistoryPicker(
     isScrollControlled: true,
     avoidKeyboard: true,
     builder: (_) =>
-        _History(invoice: invoice, options: options, initialText: initialText),
+        _HistoryLoader(invoice: invoice, load: load, initialText: initialText),
+  );
+}
+
+class _HistoryLoader extends StatefulWidget {
+  const _HistoryLoader({
+    required this.invoice,
+    required this.load,
+    required this.initialText,
+  });
+  final bool invoice;
+  final String initialText;
+  final Future<List<ReceiptNameCount>> Function() load;
+  @override
+  State<_HistoryLoader> createState() => _HistoryLoaderState();
+}
+
+class _HistoryLoaderState extends State<_HistoryLoader> {
+  late Future<List<ReceiptNameCount>> _options = widget.load();
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _options,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: GlassActionTile(
+              icon: Icons.refresh,
+              title: '读取历史失败，点按重试',
+              onTap: () => setState(() {
+                _options = widget.load();
+              }),
+            ),
+          ),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const SafeArea(
+          top: false,
+          child: SizedBox(height: 112, child: Center(child: HyperProgress())),
+        );
+      }
+      return _History(
+        invoice: widget.invoice,
+        options: snapshot.requireData,
+        initialText: widget.initialText,
+      );
+    },
   );
 }
 

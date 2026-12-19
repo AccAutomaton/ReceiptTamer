@@ -94,12 +94,12 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   bool _isLoading = false;
   bool _saveInProgress = false;
   bool _hasOcrResult = false; // 是否有 OCR 识别结果
-  List<Map<String, dynamic>> _sellerNameOptions = []; // 销售方名称选项列表（含次数）
+  String? _loadError;
+  int _loadRequest = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadSellerNames();
     _selectedOrderIds = widget.effectiveInitialOrderIds;
     // Handle initial file path from share
     if (widget.initialFilePath != null) {
@@ -133,6 +133,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
 
     // 重置状态
     setState(() {
+      _loadRequest++;
+      _loadError = null;
       _loadedInvoice = null;
       _initialOrderIds = {};
       _invoiceDate = null;
@@ -149,17 +151,6 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     }
   }
 
-  Future<void> _loadSellerNames() async {
-    final sellerNamesWithCount = await ref
-        .read(invoiceProvider.notifier)
-        .getSellerNamesWithCount();
-    if (mounted) {
-      setState(() {
-        _sellerNameOptions = sellerNamesWithCount;
-      });
-    }
-  }
-
   @override
   void dispose() {
     _invoiceNumberController.dispose();
@@ -169,31 +160,36 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _loadInvoice() async {
+    final request = ++_loadRequest;
+    final id = widget.invoiceId!;
+    if (_loadError != null) setState(() => _loadError = null);
     try {
-      final invoice = await ref
-          .read(invoiceProvider.notifier)
-          .getInvoiceById(widget.invoiceId!);
-      if (invoice != null && mounted) {
-        // Load order relations
-        final orderIds = await ref
-            .read(invoiceProvider.notifier)
-            .getOrderIdsForInvoice(widget.invoiceId!);
-        setState(() {
-          _loadedInvoice = invoice;
-          _initialOrderIds = orderIds.toSet();
-          _invoiceNumberController.text = invoice.invoiceNumber;
-          _amountController.text = invoice.totalAmount.toStringAsFixed(2);
-          _sellerNameController.text = invoice.sellerName;
-          _filePath = invoice.imagePath;
-          _isPdf = invoice.imagePath.toLowerCase().endsWith('.pdf');
-          _selectedOrderIds = orderIds;
-          if (invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty) {
-            _invoiceDate = DateTime.tryParse(invoice.invoiceDate!);
-          }
-        });
+      final repository = ref.read(invoiceRepositoryProvider);
+      final invoice = await repository.getById(id);
+      if (!mounted || request != _loadRequest) return;
+      if (invoice == null) {
+        setState(() => _loadError = '发票不存在或已被删除');
+        return;
       }
+      final orderIds = await repository.getOrderIdsForInvoice(id);
+      if (!mounted || request != _loadRequest) return;
+      setState(() {
+        _loadedInvoice = invoice;
+        _initialOrderIds = orderIds.toSet();
+        _invoiceNumberController.text = invoice.invoiceNumber;
+        _amountController.text = invoice.totalAmount.toStringAsFixed(2);
+        _sellerNameController.text = invoice.sellerName;
+        _filePath = invoice.imagePath;
+        _isPdf = invoice.imagePath.toLowerCase().endsWith('.pdf');
+        _selectedOrderIds = orderIds;
+        if (invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty) {
+          _invoiceDate = DateTime.tryParse(invoice.invoiceDate!);
+        }
+      });
     } catch (e, stackTrace) {
+      if (!mounted || request != _loadRequest) return;
       logService.e(LogConfig.moduleUi, '加载发票失败', e, stackTrace);
+      setState(() => _loadError = '加载发票失败，请重试');
     }
   }
 
@@ -543,8 +539,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       final existingInvoice = widget.invoiceId == null
           ? null
           : await ref
-                .read(invoiceProvider.notifier)
-                .getInvoiceById(widget.invoiceId!);
+                .read(invoiceRepositoryProvider)
+                .getById(widget.invoiceId!);
       if (widget.invoiceId != null && existingInvoice == null) {
         if (mounted) {
           AppNotice.error(context, '发票已不存在，请返回后刷新');
@@ -682,12 +678,13 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _showSellerNamePicker() async {
+    final repository = ref.read(invoiceRepositoryProvider);
     final name = await showReceiptHistoryPicker(
       context,
       invoice: true,
       initialText: _sellerNameController.text,
-      options: [
-        for (final item in _sellerNameOptions)
+      load: () async => [
+        for (final item in await repository.getSellerNamesWithCount())
           (name: item['seller_name'] as String, count: item['count'] as int),
       ],
     );
@@ -754,6 +751,13 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.invoiceId != null;
+    if (isEditing && _loadedInvoice == null) {
+      return ReceiptEditorPlaceholder(
+        invoice: true,
+        error: _loadError,
+        onRetry: _loadInvoice,
+      );
+    }
     final ocrState = ref.watch(ocrProvider);
     return ReceiptEditor(
       title: isEditing

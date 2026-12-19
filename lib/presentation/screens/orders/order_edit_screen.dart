@@ -73,13 +73,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   bool _isLoading = false;
   bool _saveInProgress = false;
   bool _hasOcrResult = false; // 是否有 OCR 识别结果
-  List<Map<String, dynamic>> _shopNameOptions = []; // 店铺名称选项列表（含次数）
+  String? _loadError;
+  int _loadRequest = 0;
 
   @override
   void initState() {
     super.initState();
     _imagePath = widget.initialImagePath;
-    _loadShopNames();
     if (widget.orderId != null) {
       _loadOrder();
     }
@@ -104,6 +104,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
     // 重置状态
     setState(() {
+      _loadRequest++;
+      _loadError = null;
       _loadedOrder = null;
       _orderDate = null;
       _mealTime = null;
@@ -117,17 +119,6 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     }
   }
 
-  Future<void> _loadShopNames() async {
-    final shopNamesWithCount = await ref
-        .read(orderProvider.notifier)
-        .getShopNamesWithCount();
-    if (mounted) {
-      setState(() {
-        _shopNameOptions = shopNamesWithCount;
-      });
-    }
-  }
-
   @override
   void dispose() {
     _shopNameController.dispose();
@@ -137,25 +128,32 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _loadOrder() async {
+    final request = ++_loadRequest;
+    final id = widget.orderId!;
+    if (_loadError != null) setState(() => _loadError = null);
     try {
-      final order = await ref
-          .read(orderProvider.notifier)
-          .getOrderById(widget.orderId!);
-      if (order != null && mounted) {
-        setState(() {
-          _loadedOrder = order;
-          _shopNameController.text = order.shopName;
-          _amountController.text = order.amount.toStringAsFixed(2);
-          _orderNumberController.text = order.orderNumber;
-          _imagePath = order.imagePath;
-          if (order.orderDate != null && order.orderDate!.isNotEmpty) {
-            _orderDate = DateTime.tryParse(order.orderDate!);
-          }
-          _mealTime = DateFormatter.mealTimeFromString(order.mealTime);
-        });
+      final repository = ref.read(orderRepositoryProvider);
+      final order = await repository.getById(id);
+      if (!mounted || request != _loadRequest) return;
+      if (order == null) {
+        setState(() => _loadError = '订单不存在或已被删除');
+        return;
       }
+      setState(() {
+        _loadedOrder = order;
+        _shopNameController.text = order.shopName;
+        _amountController.text = order.amount.toStringAsFixed(2);
+        _orderNumberController.text = order.orderNumber;
+        _imagePath = order.imagePath;
+        if (order.orderDate != null && order.orderDate!.isNotEmpty) {
+          _orderDate = DateTime.tryParse(order.orderDate!);
+        }
+        _mealTime = DateFormatter.mealTimeFromString(order.mealTime);
+      });
     } catch (e, stackTrace) {
+      if (!mounted || request != _loadRequest) return;
       logService.e(LogConfig.moduleUi, '加载订单失败', e, stackTrace);
+      setState(() => _loadError = '加载订单失败，请重试');
     }
   }
 
@@ -335,12 +333,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _showShopNamePicker() async {
+    final repository = ref.read(orderRepositoryProvider);
     final name = await showReceiptHistoryPicker(
       context,
       invoice: false,
       initialText: _shopNameController.text,
-      options: [
-        for (final item in _shopNameOptions)
+      load: () async => [
+        for (final item in await repository.getShopNamesWithCount())
           (name: item['shop_name'] as String, count: item['count'] as int),
       ],
     );
@@ -441,9 +440,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
       final existingOrder = widget.orderId == null
           ? null
-          : await ref
-                .read(orderProvider.notifier)
-                .getOrderById(widget.orderId!);
+          : await ref.read(orderRepositoryProvider).getById(widget.orderId!);
       if (widget.orderId != null && existingOrder == null) {
         if (mounted) {
           AppNotice.error(context, '订单已不存在，请返回后刷新');
@@ -564,6 +561,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.orderId != null;
+    if (isEditing && _loadedOrder == null) {
+      return ReceiptEditorPlaceholder(
+        invoice: false,
+        error: _loadError,
+        onRetry: _loadOrder,
+      );
+    }
     final ocrState = ref.watch(ocrProvider);
     return ReceiptEditor(
       title: isEditing

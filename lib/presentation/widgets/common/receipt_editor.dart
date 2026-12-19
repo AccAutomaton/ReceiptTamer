@@ -13,6 +13,8 @@ import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
@@ -472,4 +474,37 @@ class ReceiptRecognitionStatus extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Keep the form and its save action unavailable until the record and its
+/// relationships have both arrived.
+class ReceiptEditorPlaceholder extends StatelessWidget {
+  const ReceiptEditorPlaceholder({
+    super.key,
+    required this.invoice,
+    required this.error,
+    required this.onRetry,
+  });
+  final bool invoice;
+  final String? error;
+  final VoidCallback onRetry;
+  @override
+  Widget build(BuildContext context) => GlassPageScaffold(
+    appBar: HyperBar(
+      title: Text(
+        invoice ? AppConstants.titleInvoiceEdit : AppConstants.titleOrderEdit,
+      ),
+    ),
+    body: error == null
+        ? const Center(child: HyperProgress())
+        : EmptyState(
+            icon: invoice
+                ? Icons.description_outlined
+                : Icons.receipt_long_outlined,
+            title: error!,
+            actionLabel: '重新加载',
+            actionIcon: Icons.refresh,
+            onAction: onRetry,
+          ),
+  );
 }

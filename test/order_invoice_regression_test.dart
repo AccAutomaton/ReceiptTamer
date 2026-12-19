@@ -19,9 +19,105 @@ import 'package:receipt_tamer/presentation/screens/invoices/invoice_detail_scree
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/order_selector_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
+import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
+import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/order_detail_screen.dart';
 
 void main() {
+  testWidgets('历史名称只在打开时读取，读取失败可以重试并回填', (tester) async {
+    final repo = _RecoveringHistory();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [invoiceRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(home: InvoiceEditScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.reads, 0);
+    final picker = find.byTooltip('从历史记录选择');
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('读取历史失败，点按重试'));
+    await tester.pumpAndSettle();
+    expect(repo.reads, 2);
+    await tester.tap(find.text('江畔'));
+    await tester.pumpAndSettle();
+    expect(find.text('江畔'), findsOneWidget);
+  });
+
+  testWidgets('订单读取中和记录缺失时不显示空表单，重新加载会恢复原记录', (tester) async {
+    final records = <int, Order>{};
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(
+            _FakeOrderRepository(records: records),
+          ),
+        ],
+        child: const MaterialApp(home: OrderEditScreen(orderId: 42)),
+      ),
+    );
+    expect(find.byType(HyperProgress), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('订单不存在或已被删除'), findsOneWidget);
+    expect(find.text('选择图片'), findsNothing);
+    records[42] = _order(id: 42);
+    await tester.tap(find.text('重新加载'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shop 42'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+  });
+
+  testWidgets('发票关联未就绪时不能保存，切换记录后忽略早先请求的结果', (tester) async {
+    final repo = _PendingInvoiceRelations();
+    final id = ValueNotifier(1);
+    addTearDown(id.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [invoiceRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: id,
+            builder: (context, value, _) => InvoiceEditScreen(invoiceId: value),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('保存'), findsNothing);
+    expect(find.byType(HyperProgress), findsOneWidget);
+    id.value = 2;
+    await tester.pumpAndSettle();
+    expect(find.text('第二家'), findsOneWidget);
+    expect(find.text('已选 2 笔'), findsOneWidget);
+    repo.pending.complete([3]);
+    await tester.pumpAndSettle();
+    expect(find.text('第二家'), findsOneWidget);
+    expect(find.text('已选 2 笔'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('关联读取失败不会被当作空列表覆盖，支持重新加载', (tester) async {
+    final repo = _PendingInvoiceRelations();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [invoiceRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(home: InvoiceEditScreen(invoiceId: 1)),
+      ),
+    );
+    await tester.pump();
+    repo.pending.completeError(StateError('read failure'));
+    await tester.pumpAndSettle();
+    expect(find.text('加载发票失败，请重试'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
+    await tester.tap(find.text('重新加载'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一家'), findsOneWidget);
+    expect(find.text('已选 2 笔'), findsOneWidget);
+  });
+
   testWidgets(
     'order selector totals include selected orders hidden by filters',
     (tester) async {
@@ -861,5 +957,28 @@ class _FakeInvoiceRepository extends InvoiceRepository {
     lastKeywordSearch = keyword;
     if (pendingSearch[keyword] case final future?) return future;
     return searchResults;
+  }
+}
+
+class _PendingInvoiceRelations extends InvoiceRepository {
+  final pending = Completer<List<int>>();
+  @override
+  Future<Invoice?> getById(int id) async =>
+      _invoice(id: id, sellerName: id == 1 ? '第一家' : '第二家');
+  @override
+  Future<List<int>> getOrderIdsForInvoice(int invoiceId) async {
+    if (invoiceId == 1 && !pending.isCompleted) return pending.future;
+    return [5, 6];
+  }
+}
+
+class _RecoveringHistory extends InvoiceRepository {
+  int reads = 0;
+  @override
+  Future<List<Map<String, dynamic>>> getSellerNamesWithCount() async {
+    if (++reads == 1) throw StateError('busy');
+    return const [
+      {'seller_name': '江畔', 'count': 2},
+    ];
   }
 }
