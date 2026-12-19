@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
@@ -205,6 +206,15 @@ class ReceiptGroup extends StatelessWidget {
 
 class ReceiptFact extends StatelessWidget {
   const ReceiptFact(this.label, this.value, {super.key, this.copyable = false});
+  factory ReceiptFact.recorded(String value) {
+    final date = DateTime.tryParse(value);
+    return ReceiptFact(
+      '录入时间',
+      date == null
+          ? value
+          : DateFormatter.formatDisplayWithTime(date.toLocal()),
+    );
+  }
   final String label;
   final String value;
   final bool copyable;

@@ -211,6 +211,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                   ? invoice.invoiceDate ?? '-'
                   : DateFormatter.formatDisplay(invoiceDate),
             ),
+            ReceiptFact.recorded(invoice.createdAt),
           ],
         ),
         ReceiptGroup(

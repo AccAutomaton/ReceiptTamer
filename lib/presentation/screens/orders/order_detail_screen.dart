@@ -19,7 +19,8 @@ import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_deletion.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
@@ -122,51 +123,48 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     }
   }
 
-  void _handleAddInvoice() {
-    showGlassContentBottomSheet(
+  List<Widget> _linkActions(ValueChanged<bool> choose) => [
+    GlassActionTile(
+      icon: Icons.add,
+      color: FeatureIcon.orange,
+      title: '新增并关联发票',
+      onTap: () => choose(true),
+    ),
+    GlassActionTile(
+      icon: Icons.receipt_long,
+      title: '关联已有发票',
+      onTap: () => choose(false),
+    ),
+  ];
+
+  Future<void> _changeInvoice() async {
+    final create = await showGlassContentBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => SingleChildScrollView(
+      builder: (sheet) => SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            HyperPreference(
-              leading: const HyperIcon(Icons.add),
-              title: const Text('新增并关联发票'),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                final result = await context.push<bool>(
-                  '/invoices/new?orderId=${widget.orderId}',
-                );
-                if (!mounted) return;
-                if (result == true) {
-                  _loadOrder();
-                  // Invalidate the provider to refresh invoices list
-                  ref.invalidate(invoicesByOrderIdProvider(widget.orderId));
-                }
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.list_alt),
-              title: const Text('关联已有发票'),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                final result = await context.push<InvoiceSelectorResult>(
-                  '/invoices/select?orderId=${widget.orderId}',
-                );
-                if (!mounted) return;
-                if (result?.selectedInvoiceId != null) {
-                  _loadOrder();
-                  // Invalidate the provider to refresh invoices list
-                  ref.invalidate(invoicesByOrderIdProvider(widget.orderId));
-                  AppNotice.success(context, '发票关联成功');
-                }
-              },
-            ),
-          ],
+          children: _linkActions((value) => Navigator.pop(sheet, value)),
         ),
       ),
     );
+    if (mounted && create != null) await _linkInvoice(create);
+  }
+
+  Future<void> _linkInvoice(bool create) async {
+    if (_deleting) return;
+    final revision = LedgerCoordinator.revision;
+    final linked = create
+        ? await context.push<bool>('/invoices/new?orderId=${widget.orderId}') ==
+              true
+        : (await context.push<InvoiceSelectorResult>(
+                '/invoices/select?orderId=${widget.orderId}',
+              ))?.selectedInvoiceId !=
+              null;
+    if (!mounted || (!linked && revision == LedgerCoordinator.revision)) return;
+    ref.invalidate(invoicesByOrderIdProvider(widget.orderId));
+    await _loadOrder();
+    if (mounted && linked && !create) AppNotice.success(context, '发票关联成功');
   }
 
   @override
@@ -237,17 +235,12 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   : DateFormatter.formatDisplay(orderDate),
             ),
             ReceiptFact('时段', DateFormatter.mealTimeToDisplayName(mealTime)),
-            ReceiptFact('录入时间', _recordTime(order.createdAt)),
+            ReceiptFact.recorded(order.createdAt),
           ],
         ),
         _invoices(invoices),
       ],
     );
-  }
-
-  String _recordTime(String value) {
-    final time = DateTime.tryParse(value);
-    return time == null ? value : DateFormatter.formatDisplayWithTime(time);
   }
 
   String _invoiceDate(String value) {
@@ -258,25 +251,18 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   Widget _invoices(AsyncValue<List<Invoice>> state) {
     return state.when(
       data: (invoices) => ReceiptGroup(
-        title: '关联发票',
-        dividerInset: 68,
-        action: HyperAction(
-          tone: HyperTone.text,
-          onPressed: _handleAddInvoice,
-          icon: HyperIcon(
-            invoices.isEmpty ? Icons.add : Icons.swap_horiz,
-            size: 18,
-          ),
-          child: Text(invoices.isEmpty ? '添加' : '关联其他发票'),
-        ),
+        title: invoices.isEmpty ? '未关联发票' : '关联发票',
+        dividerInset: invoices.isEmpty ? 58 : 68,
+        action: invoices.isEmpty
+            ? null
+            : HyperAction(
+                tone: HyperTone.text,
+                onPressed: _deleting ? null : _changeInvoice,
+                icon: const HyperIcon(Icons.swap_horiz, size: 18),
+                child: const Text('更换发票'),
+              ),
         children: [
-          if (invoices.isEmpty)
-            HyperPreference(
-              leading: const LedgerGlyph(LedgerMark.invoice),
-              title: const Text('暂无关联发票'),
-              trailing: const HyperIcon(Icons.chevron_right),
-              onTap: _handleAddInvoice,
-            ),
+          if (invoices.isEmpty) ..._linkActions(_linkInvoice),
           for (final invoice in invoices)
             RelatedReceipt(
               mark: LedgerMark.invoice,
@@ -312,7 +298,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         children: [
           HyperPreference(
             title: Text(
-              '加载失败: $error',
+              '关联发票读取失败，点按重试',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             trailing: const HyperIcon(Icons.refresh),

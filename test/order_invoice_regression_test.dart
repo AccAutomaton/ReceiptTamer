@@ -404,6 +404,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('新增并关联发票'), findsOneWidget);
+    expect(find.text('关联已有发票'), findsOneWidget);
+    expect(find.text('更换发票'), findsNothing);
     await tester.tap(find.byTooltip('删除'));
     await tester.pumpAndSettle();
     expect(find.text('删除订单？'), findsOneWidget);
