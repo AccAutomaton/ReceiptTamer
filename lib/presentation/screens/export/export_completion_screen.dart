@@ -13,6 +13,8 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
+import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
@@ -86,7 +88,9 @@ class ExportCompletionScreen extends StatefulWidget {
 class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
   late final FileService _fileService;
   late List<ExportMaterialResult> _results;
-  final Set<ExportMaterialType> _retrying = {};
+  ExportMaterialType? _retrying;
+  bool get _writing => _isCreatingZip || _retrying != null;
+  bool get _busy => _writing || _isSharingAll;
   bool _isSharingAll = false;
   bool _isCreatingZip = false;
 
@@ -118,8 +122,8 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _retry(ExportMaterialResult result) async {
     final retry = result.retry;
-    if (retry == null || _retrying.contains(result.type)) return;
-    setState(() => _retrying.add(result.type));
+    if (retry == null || _busy) return;
+    setState(() => _retrying = result.type);
     try {
       final updated = await retry();
       if (!mounted) return;
@@ -132,10 +136,11 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
       } else {
         AppNotice.error(context, updated.message ?? '${updated.title}重试失败');
       }
+    } catch (error, trace) {
+      logService.e(LogConfig.moduleFile, '重新生成报销材料失败', error, trace);
+      if (mounted) AppNotice.error(context, '重试失败，请稍后再试');
     } finally {
-      if (mounted) {
-        setState(() => _retrying.remove(result.type));
-      }
+      if (mounted) setState(() => _retrying = null);
     }
   }
 
@@ -168,7 +173,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _shareAll() async {
     final successfulResults = _successfulResults;
-    if (_isSharingAll || successfulResults.isEmpty) return;
+    if (_busy || successfulResults.isEmpty) return;
     setState(() => _isSharingAll = true);
     try {
       final shared = await _fileService.shareFiles(
@@ -182,7 +187,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _shareZip() async {
     final successfulResults = _successfulResults;
-    if (_isCreatingZip || successfulResults.isEmpty) return;
+    if (_busy || successfulResults.isEmpty) return;
     setState(() => _isCreatingZip = true);
     try {
       final zipFile = await (widget.zipBuilder ?? _buildZip)(successfulResults);
@@ -241,71 +246,78 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
         .where((result) => result.status == ExportMaterialStatus.failure)
         .length;
     final hasFailures = failureCount > 0;
+    final canShare = successCount > 0 && !_busy;
+    final status = [
+      if (successCount > 0) '已保存 $successCount 项',
+      if (hasFailures) '$failureCount 项失败',
+      if (successCount == 0 && !hasFailures) '未选择材料',
+    ].join(' · ');
 
     return PopScope(
       key: const ValueKey('export-completion-pop-scope'),
-      canPop: !_isCreatingZip,
+      canPop: !_writing,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _isCreatingZip) {
-          AppNotice.info(context, '正在打包 ZIP，完成后即可返回');
+        if (!didPop && _writing) {
+          AppNotice.info(
+            context,
+            _isCreatingZip ? '正在打包 ZIP，完成后即可返回' : '正在重新生成，完成后即可返回',
+          );
         }
       },
       child: GlassPageScaffold(
-        appBar: HyperBar(title: const Text('导出完成')),
+        appBar: HyperBar(
+          title: Text(hasFailures || successCount == 0 ? '导出结果' : '导出完成'),
+          actions: [
+            if (successCount > 0)
+              HyperIconAction(
+                tooltip: '查看下载目录',
+                icon: const HyperIcon(Icons.folder_open_outlined),
+                onPressed: _busy
+                    ? null
+                    : () => showSavedFilesScreen(
+                        context,
+                        initialSubDir: widget.subDir,
+                      ),
+              ),
+          ],
+        ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            MediaQuery.paddingOf(context).bottom + 20,
+          ),
           children: [
-            AppCard(
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.all(16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 8, 6, 18),
               child: Row(
                 children: [
                   HyperIcon(
-                    hasFailures ? Icons.rule_folder_outlined : Icons.task_alt,
+                    hasFailures
+                        ? Icons.error_outline
+                        : successCount > 0
+                        ? Icons.task_alt
+                        : Icons.info_outline,
                     color: hasFailures
                         ? theme.colorScheme.error
                         : theme.colorScheme.primary,
-                    size: 30,
+                    size: 24,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 9),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          hasFailures ? '部分材料需要处理' : '材料已经归档',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '$successCount 项成功'
-                          '${hasFailures ? ' · $failureCount 项失败' : ''}'
-                          ' · 已保存到下载目录',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: Text(status, style: theme.textTheme.titleMedium),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 18),
-            Text(
-              '三项材料',
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
             ..._results.map(
               (result) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _MaterialResultCard(
                   result: result,
-                  retrying: _retrying.contains(result.type),
+                  retrying: _retrying == result.type,
+                  busy: _busy,
                   onRetry: () => _retry(result),
                   onOpen: () => _open(result),
                   onPreview: () => _preview(result),
@@ -319,23 +331,18 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
               icon: const HyperIcon(Icons.share_outlined, size: 19),
               isFullWidth: true,
               isLoading: _isSharingAll,
-              onPressed: successCount == 0 ? null : _shareAll,
+              onPressed: canShare ? _shareAll : null,
             ),
             const SizedBox(height: 10),
-            AppButton(
-              text: '打包 ZIP 后分享',
-              icon: const HyperIcon(Icons.folder_zip_outlined, size: 19),
-              type: AppButtonType.outlined,
-              isFullWidth: true,
-              isLoading: _isCreatingZip,
-              onPressed: successCount == 0 ? null : _shareZip,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'ZIP 仅在你主动选择时创建，不影响上方已导出的单个文件。',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            HyperTooltip(
+              message: '只打包本次成功项，保留单独保存的文件',
+              child: AppButton(
+                text: '打包 ZIP 后分享',
+                icon: const HyperIcon(Icons.folder_zip_outlined, size: 19),
+                type: AppButtonType.outlined,
+                isFullWidth: true,
+                isLoading: _isCreatingZip,
+                onPressed: canShare ? _shareZip : null,
               ),
             ),
           ],
@@ -348,6 +355,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 class _MaterialResultCard extends StatelessWidget {
   final ExportMaterialResult result;
   final bool retrying;
+  final bool busy;
   final VoidCallback onRetry;
   final VoidCallback onOpen;
   final VoidCallback onPreview;
@@ -356,6 +364,7 @@ class _MaterialResultCard extends StatelessWidget {
   const _MaterialResultCard({
     required this.result,
     required this.retrying,
+    required this.busy,
     required this.onRetry,
     required this.onOpen,
     required this.onPreview,
@@ -366,7 +375,7 @@ class _MaterialResultCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isSuccess = result.status == ExportMaterialStatus.success;
+    final isSuccess = result.isSuccess;
     final isFailure = result.status == ExportMaterialStatus.failure;
     final (icon, color, label) = switch (result.status) {
       ExportMaterialStatus.success => (
@@ -380,7 +389,7 @@ class _MaterialResultCard extends StatelessWidget {
         '导出失败',
       ),
       ExportMaterialStatus.notSelected => (
-        Icons.remove_circle_outline,
+        Icons.insert_drive_file_outlined,
         colors.onSurfaceVariant,
         '未选择',
       ),
@@ -393,32 +402,52 @@ class _MaterialResultCard extends StatelessWidget {
           ? colors.errorContainer.withValues(alpha: 0.24)
           : AppPalette.cardFillFor(context),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
             children: [
-              HyperIcon(icon, color: color, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(result.title, style: theme.textTheme.titleMedium),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HyperIcon(icon, color: color, size: 22),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      result.title,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                result.format,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    result.format,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          if (result.message case final message?) ...[
+          if (result.message case final message?
+              when isSuccess || isFailure) ...[
             const SizedBox(height: 8),
             Text(
               message,
@@ -429,38 +458,42 @@ class _MaterialResultCard extends StatelessWidget {
           ],
           if (isSuccess) ...[
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: onOpen,
-                  icon: const HyperIcon(Icons.open_in_new, size: 17),
-                  child: const Text('打开'),
-                ),
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: onPreview,
-                  icon: const HyperIcon(Icons.visibility_outlined, size: 17),
-                  child: const Text('预览'),
-                ),
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: onShare,
-                  icon: const HyperIcon(Icons.share_outlined, size: 17),
-                  child: const Text('分享'),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final showIcons =
+                    constraints.maxWidth / 3 >=
+                    44 + MediaQuery.textScalerOf(context).scale(14) * 2.2;
+                return Row(
+                  children: [
+                    for (final (text, symbol, action) in [
+                      ('打开', Icons.open_in_new, onOpen),
+                      ('预览', Icons.visibility_outlined, onPreview),
+                      ('分享', Icons.share_outlined, onShare),
+                    ])
+                      Expanded(
+                        child: HyperAction(
+                          tone: HyperTone.text,
+                          onPressed: busy ? null : action,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
+                          ),
+                          icon: showIcons ? HyperIcon(symbol, size: 17) : null,
+                          child: Text(text),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ],
-          if (isFailure) ...[
+          if (isFailure && result.retry != null) ...[
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
               child: HyperAction(
                 tone: HyperTone.text,
-                onPressed: retrying ? null : onRetry,
+                onPressed: busy ? null : onRetry,
                 icon: retrying
                     ? const SizedBox.square(
                         dimension: 16,

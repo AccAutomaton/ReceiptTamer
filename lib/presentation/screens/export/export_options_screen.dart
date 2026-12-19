@@ -347,7 +347,6 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
               ExportMaterialResult(
                 type: type,
                 status: ExportMaterialStatus.notSelected,
-                message: '本次没有选择生成',
               ),
             );
             continue;
@@ -376,7 +375,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       logService.i(
         LogConfig.moduleUi,
         '报销材料导出完成: '
-        '${results.where((item) => item.isSuccess).length}/3 项成功',
+        '${results.where((item) => item.isSuccess).length}/${results.where((item) => item.status != ExportMaterialStatus.notSelected).length} 项成功',
       );
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -525,8 +524,10 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         stackTrace,
       );
       final message = switch (error) {
-        MealProofAttachmentUnavailableException() => '$error',
-        InvoiceAttachmentUnavailableException() => '$error',
+        MealProofAttachmentUnavailableException(:final orders) =>
+          '${orders.length} 笔订单截图缺失或损坏，请在详情中补充',
+        InvoiceAttachmentUnavailableException(:final invoices) =>
+          '${invoices.length} 张发票附件缺失或损坏，请在详情中补充',
         _ => '导出失败，请重试',
       };
       return failure(message);

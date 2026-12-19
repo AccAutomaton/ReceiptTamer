@@ -47,6 +47,7 @@ void main() {
     expect(find.text('导出失败'), findsOneWidget);
     expect(find.text('未选择'), findsOneWidget);
     expect(find.text('发票附件不可用'), findsOneWidget);
+    expect(find.text('已保存 1 项 · 1 项失败'), findsOneWidget);
     expect(find.text('分享全部成功项'), findsOneWidget);
     expect(find.text('打包 ZIP 后分享'), findsOneWidget);
 
@@ -56,6 +57,50 @@ void main() {
     expect(find.text('导出失败'), findsNothing);
     expect(find.text('已导出'), findsNWidgets(2));
     expect(find.text('发票附件不可用'), findsNothing);
+  });
+
+  testWidgets('全失败不提示已保存，重试期间保护会话，失效快照不显示空操作', (tester) async {
+    _configureTestViewport(tester);
+    tester.view.physicalSize = const Size(640, 1136);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final retry = Completer<ExportMaterialResult>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExportCompletionScreen(
+          results: [
+            ExportMaterialResult(
+              type: ExportMaterialType.mealProof,
+              status: ExportMaterialStatus.failure,
+              message: '缺少截图',
+              retry: () => retry.future,
+            ),
+          ],
+          subDir: 'materials/20260723',
+          sessionDirectory: Directory(
+            '${Directory.systemTemp.path}/receipt_export_retry_widget_test',
+          ),
+        ),
+      ),
+    );
+    expect(find.text('导出结果'), findsOneWidget);
+    expect(find.text('1 项失败'), findsOneWidget);
+    expect(find.textContaining('已保存'), findsNothing);
+    final pop = find.byKey(const ValueKey('export-completion-pop-scope'));
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(tester.widget<PopScope>(pop).canPop, isFalse);
+    retry.complete(
+      const ExportMaterialResult(
+        type: ExportMaterialType.mealProof,
+        status: ExportMaterialStatus.failure,
+        message: '账本已变化，请返回重新生成整组材料',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<PopScope>(pop).canPop, isTrue);
+    expect(find.text('重试'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('open preview share-all and on-demand ZIP use distinct actions', (
