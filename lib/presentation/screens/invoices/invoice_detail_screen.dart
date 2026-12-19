@@ -18,8 +18,8 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_deletion.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
@@ -40,6 +40,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   final _generation = LedgerCoordinator.generation;
   List<Order> _relatedOrders = [];
   bool _isLoading = true;
+  bool _deleting = false;
   String? _loadError;
 
   @override
@@ -107,67 +108,36 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   }
 
   Future<void> _handleDelete() async {
-    final revision = LedgerCoordinator.revision;
     final selected = _invoice;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text(AppConstants.confirmDelete),
-        content: const Text(AppConstants.confirmDeleteInvoice),
-        actions: [
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text(AppConstants.btnCancel),
-          ),
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              AppConstants.btnDelete,
-              style: TextStyle(color: Colors.red),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      final bool success;
-      try {
-        success = await LedgerCoordinator.run(
-          () async {
-            if (!mounted) return false;
-            final current = await ref
-                .read(invoiceRepositoryProvider)
-                .getById(widget.invoiceId);
-            if (current == null || current != selected) {
-              throw const LedgerChanged();
-            }
-            if (!mounted) return false;
-            return ref
-                .read(invoiceProvider.notifier)
-                .deleteInvoice(widget.invoiceId);
-          },
-          generation: _generation,
-          revision: revision,
-        );
-      } on LedgerChanged catch (error) {
-        if (mounted) AppNotice.warning(context, error.toString());
-        return;
-      } catch (_) {
-        if (mounted) AppNotice.error(context, AppConstants.errorDeletingData);
+    if (_deleting || selected == null) return;
+    setState(() => _deleting = true);
+    try {
+      final id = widget.invoiceId;
+      final repo = ref.read(invoiceRepositoryProvider);
+      final success = await confirmAndDeleteReceipt(
+        context,
+        receipt: selected,
+        generation: _generation,
+        relatedIds: () => repo.getOrderIdsForInvoice(id),
+        reload: () => repo.getById(id),
+        remove: () => ref.read(invoiceProvider.notifier).deleteInvoice(id),
+      );
+      if (!mounted || success == null) return;
+      if (!success) {
+        AppNotice.error(context, AppConstants.errorDeletingData);
         return;
       }
-      if (mounted) {
-        if (success) {
-          logService.i(LogConfig.moduleUi, '发票已删除: id=${widget.invoiceId}');
-          AppNotice.success(context, AppConstants.successDeleted);
-          context.pop();
-        } else {
-          AppNotice.error(context, AppConstants.errorDeletingData);
-        }
-      }
+      logService.i(LogConfig.moduleUi, '发票已删除: id=$id');
+      AppNotice.success(context, AppConstants.successDeleted);
+      if (ModalRoute.isCurrentOf(context) != false) context.pop();
+    } on LedgerChanged catch (error) {
+      if (!mounted) return;
+      AppNotice.warning(context, error.toString());
+      await _loadInvoice();
+    } catch (_) {
+      if (mounted) AppNotice.error(context, AppConstants.errorDeletingData);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
@@ -209,12 +179,12 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         actions: [
           HyperIconAction(
             icon: const HyperIcon(Icons.edit),
-            onPressed: _handleEdit,
+            onPressed: _deleting ? null : _handleEdit,
             tooltip: '编辑',
           ),
           HyperIconAction(
             icon: const HyperIcon(Icons.delete),
-            onPressed: _handleDelete,
+            onPressed: _deleting ? null : _handleDelete,
             tooltip: '删除',
           ),
         ],

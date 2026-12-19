@@ -79,11 +79,6 @@ class AppConstants {
   static const String emptyOrders = '暂无订单';
   static const String emptyInvoices = '暂无发票';
 
-  // Confirmation messages
-  static const String confirmDelete = '确认删除';
-  static const String confirmDeleteOrder = '确认删除此订单吗？\n不会删除与此订单关联的发票。';
-  static const String confirmDeleteInvoice = '确认删除此发票吗？\n不会删除与此发票关联的订单。';
-
   // Button labels
   static const String btnAdd = '添加';
   static const String btnEdit = '编辑';

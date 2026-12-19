@@ -389,6 +389,64 @@ void main() {
     expect(invoiceRepository.updatedOrderIds, [1]);
   });
 
+  testWidgets('删除未关联订单先核对单号，取消后保留原记录', (tester) async {
+    _useLargeTestSurface(tester);
+    final orders = _FakeOrderRepository(records: {1: _order(id: 1)});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orders),
+          invoiceRepositoryProvider.overrideWithValue(
+            _FakeInvoiceRepository(invoice: null),
+          ),
+        ],
+        child: const MaterialApp(home: OrderDetailScreen(orderId: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除订单？'), findsOneWidget);
+    expect(find.text('订单号 ORDER-1'), findsOneWidget);
+    expect(find.textContaining('将解除关联'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('订单详情'), findsOneWidget);
+    expect(orders.records, contains(1));
+  });
+
+  testWidgets('删除合开发票只提示保留实际关联笔数，确认前账本变化会中止删除', (tester) async {
+    _useLargeTestSurface(tester);
+    final bills = _FakeInvoiceRepository(
+      invoice: _invoice(id: 7),
+      orderIds: [1, 2],
+    );
+    final orders = _FakeOrderRepository(
+      records: {1: _order(id: 1), 2: _order(id: 2)},
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orders),
+          invoiceRepositoryProvider.overrideWithValue(bills),
+        ],
+        child: const MaterialApp(home: InvoiceDetailScreen(invoiceId: 7)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除发票？'), findsOneWidget);
+    expect(find.text('发票号 INVOICE-7'), findsOneWidget);
+    expect(find.text('将解除关联，保留 2 笔订单。'), findsOneWidget);
+    LedgerCoordinator.didChange();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(bills.deletions, 0);
+    expect(find.text('发票详情'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('missing records show retryable detail states', (tester) async {
     final orderRepository = _FakeOrderRepository(records: {});
     final invoiceRepository = _FakeInvoiceRepository(invoice: null);
@@ -641,6 +699,10 @@ class _FakeInvoiceRepository extends InvoiceRepository {
     this.searchResults = const [],
     this.orderIdsByInvoice = const {},
   });
+
+  int deletions = 0;
+  @override
+  Future<int> delete(int id) async => ++deletions;
 
   final Invoice? invoice;
   final List<int> orderIds;
