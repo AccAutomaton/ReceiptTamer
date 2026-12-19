@@ -164,40 +164,17 @@ void main() {
         findsNWidgets(10),
       );
 
-      const assistantColumnKeys = [
-        ValueKey('home-assistant-icon-column'),
-        ValueKey('home-assistant-copy-column'),
-        ValueKey('home-assistant-action-column'),
-      ];
-      const statisticColumnKeys = [
-        ValueKey('home-order-stat-column'),
-        ValueKey('home-invoice-stat-column'),
-        ValueKey('home-uninvoiced-stat-column'),
-      ];
-      for (var index = 0; index < assistantColumnKeys.length; index++) {
-        final assistantColumn = find.byKey(assistantColumnKeys[index]);
-        final statisticColumn = find.byKey(statisticColumnKeys[index]);
-        expect(
-          tester.getSize(assistantColumn).width,
-          closeTo(tester.getSize(statisticColumn).width, 0.1),
-        );
-        expect(
-          tester.getCenter(assistantColumn).dx,
-          closeTo(tester.getCenter(statisticColumn).dx, 0.1),
-        );
-      }
-      expect(
-        tester.getCenter(find.byIcon(Icons.receipt_long_outlined)).dx,
-        closeTo(
-          tester
-              .getCenter(
-                find.byKey(const ValueKey('home-assistant-icon-column')),
-              )
-              .dx,
-          0.1,
-        ),
-      );
-
+      final stats = ['order', 'invoice', 'uninvoiced']
+          .map(
+            (name) =>
+                tester.getRect(find.byKey(ValueKey('home-$name-stat-column'))),
+          )
+          .toList();
+      expect(stats[1].width, closeTo(stats[0].width, 0.1));
+      expect(stats[2].width, closeTo(stats[0].width, 0.1));
+      expect(stats[0].right, lessThanOrEqualTo(stats[1].left));
+      expect(stats[1].right, lessThanOrEqualTo(stats[2].left));
+      expect(find.byType(VerticalDivider), findsNothing);
       final assistant = find.byKey(
         const ValueKey('home-invoice-assistant-action'),
       );
@@ -235,22 +212,14 @@ void main() {
         tester.getTopLeft(mealProof).dx,
         lessThan(tester.getTopLeft(invoiceExport).dx),
       );
-      final mealProofIcon = find.descendant(
-        of: mealProof,
-        matching: find.byIcon(Icons.restaurant_menu),
-      );
-      final invoiceExportArrow = find.descendant(
-        of: invoiceExport,
-        matching: find.byIcon(Icons.arrow_forward),
-      );
       expect(
-        tester.getTopLeft(mealProofIcon).dx - tester.getTopLeft(mealProof).dx,
-        closeTo(12, 0.1),
+        tester.getSize(mealProof).width,
+        closeTo(tester.getSize(invoiceExport).width, 0.1),
       );
+      expect(tester.getSize(mealProof).height, greaterThanOrEqualTo(48));
       expect(
-        tester.getTopRight(invoiceExport).dx -
-            tester.getTopRight(invoiceExportArrow).dx,
-        closeTo(12, 0.1),
+        tester.getTopRight(mealProof).dx,
+        lessThan(tester.getTopLeft(invoiceExport).dx),
       );
       expect(
         tester.getSize(assistant).width,

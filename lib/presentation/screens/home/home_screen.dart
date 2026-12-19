@@ -108,7 +108,7 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         toolbarHeight: toolbarHeight,
         centerTitle: false,
-        titleSpacing: 16,
+        titleSpacing: 22,
         title: const _HomeTitle(),
         actions: [
           AppIconButton(
@@ -127,8 +127,8 @@ class HomeScreen extends ConsumerWidget {
         ],
       ),
       body: ScrollEdgeFog(
-        topHeight: textScale >= 1.7 ? 42 : 34,
-        bottomHeight: textScale >= 1.7 ? 68 : 58,
+        topHeight: textScale >= 1.7 ? 24 : 14,
+        bottomHeight: textScale >= 1.7 ? 44 : 28,
         bottomInset: GlassNavigationBar.contentFadeInset(context),
         child: overview.when(
           skipLoadingOnRefresh: true,
@@ -161,7 +161,7 @@ class _HomeTitle extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineMedium?.copyWith(
               color: AppPalette.textPrimaryFor(context),
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
@@ -192,7 +192,7 @@ class _HomeScroll extends StatelessWidget {
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               compact ? 12 : 16,
-              14,
+              8,
               compact ? 12 : 16,
               bottomClearance + MediaQuery.paddingOf(context).bottom,
             ),
@@ -219,33 +219,28 @@ class _FilingDirectory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _PaperSurface(
+    return LayoutBuilder(
       key: const ValueKey('home-directory-card'),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // At normal size the three columns align. Give the two text columns
-          // more room first, then let actions span the full row at large sizes.
-          final width =
-              constraints.maxWidth /
-              AppTypography.accessibilityScaleOf(context);
-          final layout = switch (width) {
-            < 250 => _DirectoryLayout.stacked,
-            < 330 => _DirectoryLayout.compact,
-            _ => _DirectoryLayout.regular,
-          };
-          return _content(context, layout);
-        },
-      ),
+      builder: (context, constraints) {
+        // Let labels wrap and tools stack at larger accessibility sizes.
+        final width =
+            constraints.maxWidth / AppTypography.accessibilityScaleOf(context);
+        final layout = switch (width) {
+          < 250 => _DirectoryLayout.stacked,
+          < 330 => _DirectoryLayout.compact,
+          _ => _DirectoryLayout.regular,
+        };
+        return _content(context, layout);
+      },
     );
   }
 
   Widget _content(BuildContext context, _DirectoryLayout layout) {
-    final divider = AppEntityTokens.borderFor(context);
-    final fill = AppEntityTokens.fillFor(context);
     final stacked = layout == _DirectoryLayout.stacked;
     final mealProof = _DirectoryTool(
       key: const ValueKey('home-meal-proof-action'),
-      icon: Icons.restaurant_menu,
+      icon: Icons.restaurant_rounded,
+      tint: const Color(0xFF13AE86),
       title: '用餐证明导出',
       description: '选择订单生成 PDF',
       compact: layout == _DirectoryLayout.compact,
@@ -253,7 +248,8 @@ class _FilingDirectory extends StatelessWidget {
     );
     final invoice = _DirectoryTool(
       key: const ValueKey('home-invoice-export-action'),
-      icon: Icons.description_outlined,
+      icon: Icons.article_rounded,
+      tint: const Color(0xFFFF8B33),
       title: '发票导出',
       description: '选择发票生成 PDF',
       compact: layout == _DirectoryLayout.compact,
@@ -265,7 +261,7 @@ class _FilingDirectory extends StatelessWidget {
       children: [
         IntrinsicHeight(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
+            padding: const EdgeInsets.only(top: 4, bottom: 21),
             child: Row(
               children: [
                 Expanded(
@@ -276,7 +272,6 @@ class _FilingDirectory extends StatelessWidget {
                     label: '订单总数',
                   ),
                 ),
-                VerticalDivider(width: 1, thickness: 1, color: divider),
                 Expanded(
                   flex: 4,
                   child: _DirectoryStat(
@@ -285,7 +280,6 @@ class _FilingDirectory extends StatelessWidget {
                     label: '发票总数',
                   ),
                 ),
-                VerticalDivider(width: 1, thickness: 1, color: divider),
                 Expanded(
                   flex: stacked ? 5 : 4,
                   child: _DirectoryStat(
@@ -299,7 +293,6 @@ class _FilingDirectory extends StatelessWidget {
             ),
           ),
         ),
-        Divider(height: 1, thickness: 1, color: divider),
         _DirectoryTask(
           key: const ValueKey('home-invoice-assistant-action'),
           layout: layout,
@@ -307,33 +300,20 @@ class _FilingDirectory extends StatelessWidget {
           orderCount: overview.uninvoicedOrderCount,
           onTap: () => context.push('/invoice-assistant'),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              Theme.of(context).colorScheme.primary.withValues(alpha: 0.06),
-              fill,
+        const SizedBox(height: 10),
+        if (stacked)
+          Column(children: [mealProof, const SizedBox(height: 10), invoice])
+        else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: mealProof),
+                const SizedBox(width: 10),
+                Expanded(child: invoice),
+              ],
             ),
-            border: Border(top: BorderSide(color: divider)),
           ),
-          child: stacked
-              ? Column(
-                  children: [
-                    mealProof,
-                    Divider(height: 1, color: divider),
-                    invoice,
-                  ],
-                )
-              : IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: mealProof),
-                      VerticalDivider(width: 1, thickness: 1, color: divider),
-                      Expanded(child: invoice),
-                    ],
-                  ),
-                ),
-        ),
       ],
     );
   }
@@ -368,7 +348,8 @@ class _DirectoryStat extends StatelessWidget {
             textAlign: TextAlign.center,
             style: theme.textTheme.headlineSmall?.copyWith(
               color: color,
-              fontWeight: FontWeight.w600,
+              fontSize: 28,
+              fontWeight: FontWeight.w500,
               fontFeatures: AppTypography.tabularFigures,
             ),
           ),
@@ -376,7 +357,7 @@ class _DirectoryStat extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: theme.textTheme.labelSmall?.copyWith(
+            style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -405,37 +386,21 @@ class _DirectoryTask extends StatelessWidget {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     final fill = AppEntityTokens.fillFor(context);
-    final stacked = layout == _DirectoryLayout.stacked;
-    final seal = Container(
-      key: const ValueKey('home-assistant-icon-seal'),
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(accent.withValues(alpha: 0.11), fill),
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
-      child: Icon(Icons.receipt_long_outlined, size: 25, color: accent),
+    const seal = SizedBox.square(
+      key: ValueKey('home-assistant-icon-seal'),
+      dimension: 48,
+      child: CustomPaint(painter: _PendingReceipts()),
     );
     final copy = Column(
       key: const ValueKey('home-assistant-copy-column'),
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: stacked
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '待关联订单',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-            color: AppPalette.textPrimaryFor(context),
-          ),
-        ),
-        const SizedBox(height: 5),
+        Text('待关联订单', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
         Wrap(
-          direction: stacked ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: stacked ? 12 : 2,
+          spacing: 10,
+          runSpacing: 2,
           children: [
             _AssistantMetric(value: shopCount, label: '家店铺'),
             _AssistantMetric(value: orderCount, label: '笔订单'),
@@ -443,88 +408,120 @@ class _DirectoryTask extends StatelessWidget {
         ),
       ],
     );
-    final action = Wrap(
-      direction: stacked ? Axis.horizontal : Axis.vertical,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      children: [
-        Text(
-          '查看未关联订单',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: accent,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        Container(
-          key: const ValueKey('home-assistant-action-mark'),
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(accent.withValues(alpha: 0.10), fill),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(Icons.arrow_forward_rounded, size: 16, color: accent),
-        ),
-      ],
+    final action = Container(
+      key: const ValueKey('home-assistant-action-mark'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: ShapeDecoration(
+        color: theme.colorScheme.primaryContainer,
+        shape: const StadiumBorder(),
+      ),
+      child: Text(
+        '查看未关联订单',
+        textAlign: TextAlign.center,
+        style: theme.textTheme.labelMedium?.copyWith(color: accent),
+      ),
     );
-    final textFlex = layout == _DirectoryLayout.compact ? 2 : 1;
-
     return Semantics(
       button: true,
       label: '待关联订单，$shopCount 家店铺，$orderCount 笔订单',
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
-        color: Color.alphaBlend(accent.withValues(alpha: 0.025), fill),
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 104),
-            padding: EdgeInsets.symmetric(
-              horizontal: stacked ? 14 : 0,
-              vertical: 14,
-            ),
-            child: stacked
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Row(
-                        children: [
-                          seal,
-                          const SizedBox(width: 12),
-                          Expanded(child: copy),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    seal,
+                    const SizedBox(width: 14),
+                    Expanded(child: copy),
+                    if (layout == _DirectoryLayout.regular) ...[
+                      const SizedBox(width: 6),
                       action,
                     ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Center(
-                          key: const ValueKey('home-assistant-icon-column'),
-                          child: seal,
-                        ),
-                      ),
-                      const SizedBox(width: 1),
-                      Expanded(flex: textFlex, child: copy),
-                      const SizedBox(width: 1),
-                      Expanded(
-                        flex: textFlex,
-                        child: Center(
-                          key: const ValueKey('home-assistant-action-column'),
-                          child: action,
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
+                ),
+                if (layout != _DirectoryLayout.regular) ...[
+                  const SizedBox(height: 12),
+                  action,
+                ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A pair of loose receipts, drawn at the scale of a system app icon.
+class _PendingReceipts extends CustomPainter {
+  const _PendingReceipts();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 48);
+    final paper = Path()
+      ..moveTo(8, 9)
+      ..quadraticBezierTo(8, 4, 13, 4)
+      ..lineTo(35, 4)
+      ..quadraticBezierTo(40, 4, 40, 9)
+      ..lineTo(40, 41)
+      ..quadraticBezierTo(40, 44, 37, 42.5)
+      ..lineTo(32, 39)
+      ..lineTo(24, 43)
+      ..lineTo(16, 39)
+      ..lineTo(11, 42.5)
+      ..quadraticBezierTo(8, 44, 8, 41)
+      ..close();
+    void tilt(double angle) {
+      canvas.translate(24, 24);
+      canvas.rotate(angle);
+      canvas.translate(-24, -24);
+    }
+
+    canvas.save();
+    tilt(0.22);
+    canvas.translate(3, -1);
+    canvas.drawPath(paper, Paint()..color = const Color(0xFF9CCBFF));
+    canvas.restore();
+    tilt(-0.14);
+    canvas.translate(-2, 2);
+    final ink = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF65B7FF), Color(0xFF1264FF), Color(0xFF4060F5)],
+      ).createShader(const Rect.fromLTWH(7, 5, 32, 40));
+    canvas.drawPath(paper, ink);
+    final stroke = Paint()
+      ..color = Colors.white
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.5;
+    canvas.drawLine(const Offset(15, 14), const Offset(24, 14), stroke);
+    canvas.drawLine(
+      const Offset(15, 21),
+      const Offset(33, 21),
+      stroke..color = const Color(0xEEFFFFFF),
+    );
+    canvas.drawLine(
+      const Offset(15, 28),
+      const Offset(29, 28),
+      stroke..color = const Color(0xB4FFFFFF),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PendingReceipts oldDelegate) => false;
 }
 
 class _AssistantMetric extends StatelessWidget {
@@ -539,15 +536,15 @@ class _AssistantMetric extends StatelessWidget {
 
     return Text.rich(
       TextSpan(
-        style: theme.textTheme.labelSmall?.copyWith(
+        style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
         children: [
           TextSpan(
             text: '$value',
             style: TextStyle(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w400,
               fontFeatures: AppTypography.tabularFigures,
             ),
           ),
@@ -563,6 +560,7 @@ class _DirectoryTool extends StatelessWidget {
   const _DirectoryTool({
     super.key,
     required this.icon,
+    required this.tint,
     required this.title,
     required this.description,
     required this.compact,
@@ -570,6 +568,7 @@ class _DirectoryTool extends StatelessWidget {
   });
 
   final IconData icon;
+  final Color tint;
   final String title;
   final String description;
   final bool compact;
@@ -578,14 +577,19 @@ class _DirectoryTool extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final horizontalPadding = MediaQuery.sizeOf(context).width < 380
-        ? 12.0
-        : 16.0;
-    final leading = Icon(icon, size: 20, color: theme.colorScheme.primary);
-    final arrow = Icon(
-      Icons.arrow_forward,
-      size: 15,
-      color: theme.colorScheme.primary,
+    final leading = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(11),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color.lerp(tint, Colors.white, 0.18)!, tint],
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: 34,
+        child: Icon(icon, size: 21, color: Colors.white),
+      ),
     );
     final copy = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -595,7 +599,7 @@ class _DirectoryTool extends StatelessWidget {
           title,
           style: theme.textTheme.labelLarge?.copyWith(
             color: AppPalette.textPrimaryFor(context),
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(height: 2),
@@ -613,31 +617,27 @@ class _DirectoryTool extends StatelessWidget {
       label: '$title，$description',
       onTap: onTap,
       excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 76),
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: 12,
+      child: Material(
+        color: AppEntityTokens.fillFor(context),
+        borderRadius: BorderRadius.circular(21),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            child: compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [leading, const SizedBox(height: 8), copy],
+                  )
+                : Row(
+                    children: [
+                      leading,
+                      const SizedBox(width: 10),
+                      Expanded(child: copy),
+                    ],
+                  ),
           ),
-          child: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [leading, const Spacer(), arrow]),
-                    const SizedBox(height: 6),
-                    copy,
-                  ],
-                )
-              : Row(
-                  children: [
-                    leading,
-                    const SizedBox(width: 8),
-                    Expanded(child: copy),
-                    arrow,
-                  ],
-                ),
         ),
       ),
     );
@@ -653,68 +653,54 @@ class _RecentOrders extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final divider = AppEntityTokens.borderFor(context);
-    final fill = AppEntityTokens.fillFor(context);
-
-    return _PaperSurface(
+    return Column(
       key: const ValueKey('home-recent-orders-sheet'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            constraints: const BoxConstraints(minHeight: 54),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(
-                theme.colorScheme.secondary.withValues(alpha: 0.06),
-                fill,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 3),
+          child: Row(
+            children: [
+              Expanded(child: Text('最近订单', style: theme.textTheme.titleMedium)),
+              TextButton(
+                key: const ValueKey('home-recent-orders-more'),
+                onPressed: () => context.go('/orders'),
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.onSurfaceVariant,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('查看更多', style: theme.textTheme.bodySmall),
+                    const Icon(Icons.chevron_right_rounded, size: 18),
+                  ],
+                ),
               ),
-              border: Border(bottom: BorderSide(color: divider)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '最近订单',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  key: const ValueKey('home-recent-orders-more'),
-                  onPressed: () => context.go('/orders'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.primary,
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    '查看更多',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (items.isEmpty)
-            const _EmptyOrders()
-          else
-            for (var index = 0; index < items.length; index++) ...[
-              if (index > 0) Divider(height: 1, thickness: 1, color: divider),
-              _RecentOrderRow(item: items[index]),
             ],
-        ],
-      ),
+          ),
+        ),
+        _PaperSurface(
+          child: Column(
+            children: [
+              if (items.isEmpty)
+                const _EmptyOrders()
+              else
+                for (var index = 0; index < items.length; index++) ...[
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 0.5,
+                      indent: 64,
+                      endIndent: 16,
+                      color: divider,
+                    ),
+                  _RecentOrderRow(item: items[index]),
+                ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -771,7 +757,7 @@ class _RecentOrderRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.labelLarge?.copyWith(
             color: AppPalette.textPrimaryFor(context),
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(height: 3),
@@ -779,7 +765,7 @@ class _RecentOrderRow extends StatelessWidget {
           _metadata(item),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
+          style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
@@ -793,8 +779,10 @@ class _RecentOrderRow extends StatelessWidget {
           DateFormatter.formatAmount(item.amount),
           maxLines: 1,
           style: theme.textTheme.titleSmall?.copyWith(
-            color: theme.colorScheme.primary,
-            fontWeight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            fontFamily: AppTypography.numberFamily,
             fontFeatures: AppTypography.tabularFigures,
           ),
         ),
@@ -802,7 +790,7 @@ class _RecentOrderRow extends StatelessWidget {
         Text(
           _relationLabel(item),
           maxLines: 1,
-          style: theme.textTheme.labelSmall?.copyWith(
+          style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
@@ -816,7 +804,7 @@ class _RecentOrderRow extends StatelessWidget {
         key: ValueKey('recent-order-${item.id ?? 'unknown'}'),
         onTap: item.id == null ? null : () => context.push(route),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: stacked ? 96 : 64),
+          constraints: BoxConstraints(minHeight: stacked ? 106 : 72),
           child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -824,10 +812,7 @@ class _RecentOrderRow extends StatelessWidget {
                 _ArchiveDate(date: item.collectedAt),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(5, 12, 16, 12),
                     child: stacked
                         ? Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -890,28 +875,23 @@ class _ArchiveDate extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Container(
-      width: 52,
-      decoration: BoxDecoration(
-        border: Border(
-          right: BorderSide(color: AppEntityTokens.borderFor(context)),
-        ),
-      ),
+    return SizedBox(
+      width: 58,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
             date?.day.toString().padLeft(2, '0') ?? '--',
             style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w500,
               fontFeatures: AppTypography.tabularFigures,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             date == null ? '未知' : '${date!.month}月',
-            style: theme.textTheme.labelSmall?.copyWith(
+            style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -922,7 +902,7 @@ class _ArchiveDate extends StatelessWidget {
 }
 
 class _PaperSurface extends StatelessWidget {
-  const _PaperSurface({super.key, required this.child});
+  const _PaperSurface({required this.child});
 
   final Widget child;
 
@@ -932,10 +912,7 @@ class _PaperSurface extends StatelessWidget {
 
     return Material(
       color: AppEntityTokens.fillFor(context),
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: AppEntityTokens.strongBorderFor(context)),
-      ),
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: child,
     );
@@ -982,7 +959,7 @@ class _HomeError extends StatelessWidget {
                   Icon(
                     Icons.cloud_off_outlined,
                     size: 38,
-                    color: theme.colorScheme.primary,
+                    color: theme.colorScheme.onSurface,
                   ),
                   const SizedBox(height: 12),
                   Text('加载失败', style: theme.textTheme.titleMedium),

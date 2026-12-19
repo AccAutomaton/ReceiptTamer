@@ -357,7 +357,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
         showTop: showTop,
         fadeTopToTransparent: fadeTopToTransparent,
         topHeight: ledgerMonthFadeSafeTop,
-        bottomHeight: 104,
+        bottomHeight: 36,
         bottomInset: GlassNavigationBar.contentFadeInset(context),
         child: child,
       ),
@@ -374,7 +374,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.headlineMedium?.copyWith(
           color: AppPalette.textPrimaryFor(context),
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );

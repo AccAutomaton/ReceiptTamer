@@ -208,7 +208,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             child: ScrollEdgeFog(
               fadeTopToTransparent: true,
               topHeight: ledgerMonthFadeSafeTop,
-              bottomHeight: 104,
+              bottomHeight: 36,
               bottomInset: GlassNavigationBar.contentFadeInset(context),
               child: MonthFastScrollLayout(
                 items: _monthGroups
@@ -237,7 +237,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.headlineMedium?.copyWith(
           color: AppPalette.textPrimaryFor(context),
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );

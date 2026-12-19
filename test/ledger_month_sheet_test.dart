@@ -124,29 +124,28 @@ void main() {
       ),
     );
 
-    for (final entry in {'12': false, '11': false, '10': true}.entries) {
-      final dateRail = find.ancestor(
-        of: find.text(entry.key),
-        matching: find.byWidgetPredicate((widget) {
-          if (widget is! Container || widget.decoration is! BoxDecoration) {
-            return false;
-          }
-          final decoration = widget.decoration! as BoxDecoration;
-          final border = decoration.border;
-          return border is Border &&
-              border.right.style == BorderStyle.solid &&
-              border.top.style == BorderStyle.none &&
-              border.bottom.style == BorderStyle.none;
-        }),
-      );
-      expect(dateRail, findsOneWidget);
-      final decoration =
-          tester.widget<Container>(dateRail).decoration! as BoxDecoration;
-      expect(decoration.color, isNull);
-      final border = decoration.border! as Border;
+    for (final day in ['12', '11', '10']) {
+      final date = find.text(day);
+      final surface = find
+          .ancestor(of: date, matching: find.byType(Material))
+          .first;
       expect(
-        border.left.style,
-        entry.value ? BorderStyle.solid : BorderStyle.none,
+        tester.widget<Material>(surface).color,
+        day == '11'
+            ? AppTheme.lightTheme.colorScheme.primaryContainer
+            : AppTheme.lightTheme.colorScheme.surfaceContainerLow,
+      );
+      expect(
+        find.ancestor(
+          of: date,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration! as BoxDecoration).border != null,
+          ),
+        ),
+        findsNothing,
       );
     }
   });
@@ -352,11 +351,10 @@ void main() {
       final surfaceContainer = tester.widget<Container>(
         find.descendant(of: header, matching: find.byType(Container)).first,
       );
-      final foreground = surfaceContainer.foregroundDecoration as BoxDecoration;
-      final foregroundBorder = foreground.border! as Border;
-      expect(foregroundBorder.top.style, BorderStyle.solid);
-      expect(foregroundBorder.right.style, BorderStyle.solid);
-      final headerRadius = foreground.borderRadius! as BorderRadius;
+      final surface = surfaceContainer.decoration! as BoxDecoration;
+      expect(surface.border, isNull);
+      expect(surfaceContainer.clipBehavior, Clip.antiAlias);
+      final headerRadius = surface.borderRadius! as BorderRadius;
       expect(
         headerRadius.topLeft,
         const Radius.circular(ledgerMonthSheetRadius),
@@ -369,8 +367,9 @@ void main() {
       final entriesContainer = tester.widget<Container>(
         find.descendant(of: entries, matching: find.byType(Container)).first,
       );
-      final entriesForeground =
-          entriesContainer.foregroundDecoration as BoxDecoration;
+      final entriesForeground = entriesContainer.decoration! as BoxDecoration;
+      expect(entriesForeground.border, isNull);
+      expect(entriesContainer.clipBehavior, Clip.antiAlias);
       final entriesRadius = entriesForeground.borderRadius! as BorderRadius;
       expect(
         entriesRadius.bottomLeft,

@@ -5,7 +5,7 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 enum LedgerRelationTone { neutral, linked, action }
 
 const ledgerMonthFadeSafeTop = 28.0;
-const ledgerMonthSheetRadius = 16.0;
+const ledgerMonthSheetRadius = 22.0;
 
 /// Clips a ledger scroll viewport to the same rounded top edge as its pinned
 /// month sheet.
@@ -116,8 +116,8 @@ class LedgerFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = selected
-        ? AppPalette.actionPrimaryFor(context)
-        : AppPalette.textSecondaryFor(context);
+        ? Theme.of(context).colorScheme.onPrimary
+        : AppPalette.textPrimaryFor(context);
 
     return Semantics(
       button: true,
@@ -132,23 +132,19 @@ class LedgerFilterChip extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Center(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 32),
+              child: AnimatedContainer(
+                duration: AppMotion.adaptive(context, AppMotion.standard),
+                curve: AppMotion.curve,
+                constraints: const BoxConstraints(minHeight: 34),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 11,
                   vertical: 6,
                 ),
                 decoration: ShapeDecoration(
                   color: selected
-                      ? AppPalette.actionContainerFor(context, alpha: 0.72)
+                      ? AppPalette.actionPrimaryFor(context)
                       : AppEntityTokens.fillFor(context),
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: selected
-                          ? AppPalette.actionOutlineFor(context, alpha: 0.66)
-                          : AppEntityTokens.borderFor(context),
-                    ),
-                  ),
+                  shape: const StadiumBorder(),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -162,7 +158,7 @@ class LedgerFilterChip extends StatelessWidget {
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: foreground,
                         fontWeight: selected
-                            ? FontWeight.w600
+                            ? FontWeight.w500
                             : FontWeight.w500,
                       ),
                     ),
@@ -205,7 +201,6 @@ class LedgerMonthSheet extends StatelessWidget {
     );
 
     return _LedgerSheetSegment(
-      border: Border.all(color: borderColor),
       borderRadius: radius,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -220,8 +215,10 @@ class LedgerMonthSheet extends StatelessWidget {
             if (index > 0)
               Divider(
                 height: 1,
-                thickness: 1,
-                color: borderColor.withValues(alpha: 0.82),
+                thickness: 0.5,
+                indent: 62,
+                endIndent: 16,
+                color: borderColor,
               ),
             entries[index],
           ],
@@ -319,11 +316,11 @@ double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   if (usesStackedLayout) {
     // At compact widths the scaled year/month label wraps to a second line.
     // Include that line in the fixed sliver extent instead of clipping it.
-    final wrappedMonthLine = estimatedSheetWidth <= 360 ? 22.1 * scale : 0;
-    return (72.45 * scale + 77 + wrappedMonthLine + fontMetricSafety)
+    final wrappedMonthLine = estimatedSheetWidth <= 360 ? 23.4 * scale : 0;
+    return (82 * scale + 77 + wrappedMonthLine + fontMetricSafety)
         .ceilToDouble();
   }
-  return (36.6 * scale + 62 + fontMetricSafety)
+  return (40 * scale + 62 + fontMetricSafety)
       .clamp(101, double.infinity)
       .ceilToDouble();
 }
@@ -355,17 +352,10 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    final borderColor = AppEntityTokens.borderFor(context);
-
     return SizedBox.expand(
       child: RepaintBoundary(
         child: _LedgerSheetSegment(
           key: LedgerMonthSheetSliver.headerSurfaceKey,
-          border: Border(
-            top: BorderSide(color: borderColor),
-            left: BorderSide(color: borderColor),
-            right: BorderSide(color: borderColor),
-          ),
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(ledgerMonthSheetRadius),
             topRight: Radius.circular(ledgerMonthSheetRadius),
@@ -403,11 +393,6 @@ class _LedgerMonthEntries extends StatelessWidget {
 
     return _LedgerSheetSegment(
       key: LedgerMonthSheetSliver.entriesSurfaceKey,
-      border: Border(
-        left: BorderSide(color: borderColor),
-        right: BorderSide(color: borderColor),
-        bottom: BorderSide(color: borderColor),
-      ),
       borderRadius: const BorderRadius.only(
         bottomLeft: Radius.circular(ledgerMonthSheetRadius),
         bottomRight: Radius.circular(ledgerMonthSheetRadius),
@@ -419,8 +404,10 @@ class _LedgerMonthEntries extends StatelessWidget {
             if (index > 0)
               Divider(
                 height: 1,
-                thickness: 1,
-                color: borderColor.withValues(alpha: 0.82),
+                thickness: 0.5,
+                indent: 62,
+                endIndent: 16,
+                color: borderColor,
               ),
             entries[index],
           ],
@@ -461,9 +448,9 @@ class _LedgerMonthHeader extends StatelessWidget {
             softWrap: allowWrap,
             overflow: allowWrap ? TextOverflow.clip : TextOverflow.fade,
             style: theme.textTheme.titleMedium?.copyWith(
-              fontSize: 17,
+              fontSize: 18,
               height: 1.3,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: 4),
@@ -473,7 +460,7 @@ class _LedgerMonthHeader extends StatelessWidget {
             softWrap: allowWrap,
             overflow: allowWrap ? TextOverflow.clip : TextOverflow.fade,
             style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 10,
+              fontSize: 11,
               height: 1.45,
               color: AppPalette.textSecondaryFor(context),
             ),
@@ -489,7 +476,7 @@ class _LedgerMonthHeader extends StatelessWidget {
         Text(
           totalLabel,
           style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 10,
+            fontSize: 11,
             height: 1.4,
             color: AppPalette.textSecondaryFor(context),
           ),
@@ -501,9 +488,9 @@ class _LedgerMonthHeader extends StatelessWidget {
           overflow: TextOverflow.fade,
           softWrap: false,
           style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: 19,
+            fontSize: 20,
             height: 1.15,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: AppPalette.amountFor(context),
             fontFeatures: AppTypography.tabularFigures,
           ),
@@ -527,13 +514,10 @@ class _LedgerMonthHeader extends StatelessWidget {
                 )
               : const EdgeInsets.fromLTRB(17, 12, 14, 12),
           decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              AppPalette.actionContainerFor(context, alpha: 0.34),
-              AppEntityTokens.fillFor(context),
-            ),
             border: Border(
               bottom: BorderSide(
-                color: AppEntityTokens.strongBorderFor(context),
+                color: AppEntityTokens.borderFor(context),
+                width: 0.5,
               ),
             ),
           ),
@@ -569,18 +553,13 @@ class _LedgerMonthHeader extends StatelessWidget {
   }
 }
 
-/// Paints the paper first, clips its contents to the segment shape, then paints
-/// the segment boundary in the foreground. Ledger rows therefore cannot cover
-/// the rounded outer boundary while the header and body still meet as one
-/// continuous sheet.
+/// Clip the header and entries to the same outline without boxing each row.
 class _LedgerSheetSegment extends StatelessWidget {
-  final Border border;
   final BorderRadius borderRadius;
   final Widget child;
 
   const _LedgerSheetSegment({
     super.key,
-    required this.border,
     required this.borderRadius,
     required this.child,
   });
@@ -591,10 +570,6 @@ class _LedgerSheetSegment extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppEntityTokens.fillFor(context),
-        borderRadius: borderRadius,
-      ),
-      foregroundDecoration: BoxDecoration(
-        border: border,
         borderRadius: borderRadius,
       ),
       child: child,
@@ -687,9 +662,9 @@ class LedgerEntryRow extends StatelessWidget {
             child: _buildDateRail(context),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(leadingWidth + 64, 0, 13, 0),
+            padding: EdgeInsets.fromLTRB(leadingWidth + 62, 10, 16, 10),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 77),
+              constraints: const BoxConstraints(minHeight: 57),
               child: Row(
                 children: [
                   Expanded(child: _buildMainCopy(context)),
@@ -760,48 +735,36 @@ class LedgerEntryRow extends StatelessWidget {
 
   Widget _buildDateRail(BuildContext context) {
     final theme = Theme.of(context);
-    final borderColor = AppEntityTokens.borderFor(context);
-
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          left: leading == null
-              ? BorderSide.none
-              : BorderSide(color: borderColor),
-          right: BorderSide(color: borderColor),
-        ),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                day,
-                maxLines: 1,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontSize: 20,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  color: AppPalette.amountFor(context),
-                  fontFeatures: AppTypography.tabularFigures,
-                ),
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              day,
+              maxLines: 1,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 18,
+                height: 1,
+                fontWeight: FontWeight.w500,
+                color: AppPalette.textPrimaryFor(context),
+                fontFeatures: AppTypography.tabularFigures,
               ),
-              const SizedBox(height: 4),
-              Text(
-                dateCaption,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 10,
-                  height: 1.3,
-                  color: AppPalette.textSecondaryFor(context),
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              dateCaption,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11,
+                height: 1.3,
+                color: AppPalette.textSecondaryFor(context),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -820,9 +783,9 @@ class LedgerEntryRow extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.titleSmall?.copyWith(
-            fontSize: 13,
+            fontSize: 14,
             height: 1.38,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(height: 4),
@@ -831,7 +794,7 @@ class LedgerEntryRow extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 10,
+            fontSize: 11,
             height: 1.45,
             color: AppPalette.textSecondaryFor(context),
           ),
@@ -844,19 +807,24 @@ class LedgerEntryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final relationColor = switch (relationTone) {
       LedgerRelationTone.neutral => AppPalette.textSecondaryFor(context),
-      LedgerRelationTone.linked => AppPalette.actionPrimaryFor(context),
+      LedgerRelationTone.linked => AppPalette.textSecondaryFor(context),
       LedgerRelationTone.action => AppPalette.actionSecondaryFor(context),
     };
 
+    final marker = relationTone == LedgerRelationTone.linked
+        ? (AppPalette.isDark(context)
+              ? const Color(0xFF63DCAB)
+              : const Color(0xFF13AB7F))
+        : relationColor;
     final amountWidget = Text(
       amount,
       maxLines: 1,
       overflow: TextOverflow.fade,
       softWrap: false,
       style: theme.textTheme.titleMedium?.copyWith(
-        fontSize: 15,
+        fontSize: 16,
         height: 1.15,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         color: AppPalette.amountFor(context),
         fontFeatures: AppTypography.tabularFigures,
       ),
@@ -869,9 +837,9 @@ class LedgerEntryRow extends StatelessWidget {
           height: 5,
           decoration: BoxDecoration(
             color: relationTone == LedgerRelationTone.linked
-                ? relationColor
+                ? marker
                 : Colors.transparent,
-            border: Border.all(color: relationColor),
+            border: Border.all(color: marker),
             borderRadius: relationTone == LedgerRelationTone.action
                 ? BorderRadius.circular(1)
                 : BorderRadius.circular(99),
@@ -885,9 +853,9 @@ class LedgerEntryRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 10,
+              fontSize: 11,
               height: 1.35,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w400,
               color: relationColor,
             ),
           ),
