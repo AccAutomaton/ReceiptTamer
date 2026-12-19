@@ -319,6 +319,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const InfoScreen(
           title: '开源信息',
           markdownAssetPath: 'assets/docs/open_source.md',
+          licenses: true,
         ),
       ),
       GoRoute(

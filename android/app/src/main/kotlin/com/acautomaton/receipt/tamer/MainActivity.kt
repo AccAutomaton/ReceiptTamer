@@ -409,6 +409,7 @@ class MainActivity : FlutterActivity() {
         // Storage MethodChannel
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, STORAGE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "showsClipboardPreview" -> result.success(Build.VERSION.SDK_INT >= 33)
                 "getFilesDirPath" -> {
                     result.success(filesDir.absolutePath)
                 }

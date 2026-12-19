@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -10,7 +9,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/utils/copy_text.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
@@ -219,15 +218,6 @@ class ReceiptFact extends StatelessWidget {
   final String value;
   final bool copyable;
 
-  Future<void> _copy(BuildContext context) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: value));
-      if (context.mounted) AppNotice.success(context, '已复制$label');
-    } on PlatformException {
-      if (context.mounted) AppNotice.error(context, '复制失败');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -243,7 +233,7 @@ class ReceiptFact extends StatelessWidget {
       foregroundColor: theme.colorScheme.primary,
       iconSize: 18,
       icon: const HyperIcon(Icons.copy_outlined),
-      onPressed: () => _copy(context),
+      onPressed: () => copyText(context, value, label),
     );
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(18, 0, canCopy ? 5 : 18, 0),
