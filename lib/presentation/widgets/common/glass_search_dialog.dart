@@ -69,36 +69,74 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final room =
+        media.size.height - media.viewInsets.bottom - media.padding.vertical;
+    final compact = media.viewInsets.bottom > 0 && room < 220;
+    void cancel() => Navigator.of(context).pop();
     return GlassAlertDialog(
-      title: Text(widget.title),
+      title: compact ? null : Text(widget.title),
       scrollable: true,
-      content: AppTextField(
-        controller: _controller,
-        focusNode: _focusNode,
-        hint: widget.hint,
-        textInputAction: TextInputAction.search,
-        onSubmitted: (_) => _submit(),
-        onChanged: (_) => setState(() {}),
-        suffixIcon: _controller.text.isEmpty
-            ? null
-            : HyperIconAction(
-                tooltip: '清空搜索',
-                icon: const HyperIcon(Icons.cancel),
-                onPressed: () {
-                  setState(_controller.clear);
-                  _focusNode.requestFocus();
-                },
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 2)
+          : null,
+      contentPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+          : null,
+      content: Row(
+        children: [
+          if (compact)
+            HyperIconAction(
+              tooltip: '取消',
+              icon: const HyperIcon(Icons.close),
+              onPressed: cancel,
+            ),
+          Expanded(
+            key: const ValueKey('query'),
+            child: Semantics(
+              label: compact ? widget.title : null,
+              child: AppTextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                hint: widget.hint,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _submit(),
+                onChanged: (_) => setState(() {}),
+                suffixIcon: _controller.text.isEmpty
+                    ? null
+                    : HyperIconAction(
+                        tooltip: '清空搜索',
+                        icon: const HyperIcon(Icons.cancel),
+                        onPressed: () {
+                          setState(_controller.clear);
+                          _focusNode.requestFocus();
+                        },
+                      ),
               ),
+            ),
+          ),
+          if (compact) ...[
+            const SizedBox(width: 6),
+            HyperIconAction(
+              tooltip: '搜索',
+              icon: const HyperIcon(Icons.search),
+              tone: HyperToolTone.filled,
+              onPressed: _submit,
+            ),
+          ],
+        ],
       ),
-      actions: [
-        AppButton(
-          text: '取消',
-          type: AppButtonType.text,
-          onPressed: () => Navigator.pop(context),
-          isDense: true,
-        ),
-        AppButton(text: '搜索', onPressed: _submit, isDense: true),
-      ],
+      actions: compact
+          ? null
+          : [
+              AppButton(
+                text: '取消',
+                type: AppButtonType.text,
+                onPressed: cancel,
+                isDense: true,
+              ),
+              AppButton(text: '搜索', onPressed: _submit, isDense: true),
+            ],
     );
   }
 }
