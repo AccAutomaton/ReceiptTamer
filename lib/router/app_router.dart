@@ -87,24 +87,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/orders/new',
         name: 'order_new',
         builder: (context, state) {
-          final sharedPath = state.uri.queryParameters['sharedPath'];
+          final attachment = state.extra;
+          final sharedPath = attachment is SharedMediaItem
+              ? attachment.path
+              : state.uri.queryParameters['sharedPath'];
           final remainingCount =
               state.uri.queryParameters['remainingCount'] != null
               ? int.tryParse(state.uri.queryParameters['remainingCount']!)
               : null;
-          // 安全解码路径
-          String? decodedPath;
-          if (sharedPath != null) {
-            try {
-              decodedPath = Uri.decodeComponent(sharedPath);
-            } catch (e) {
-              decodedPath = sharedPath; // 解码失败则使用原始值
-            }
-          }
-          final attachment = state.extra;
           final fromAssistant = attachment is AssistantAttachment;
           return OrderEditScreen(
-            initialImagePath: fromAssistant ? attachment.path : decodedPath,
+            initialImagePath: fromAssistant ? attachment.path : sharedPath,
             fromAssistant: fromAssistant,
             remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );
@@ -190,26 +183,19 @@ final routerProvider = Provider<GoRouter>((ref) {
                     .map((id) => int.tryParse(id))
                     .whereType<int>()
                     .toList();
-          final sharedPath = state.uri.queryParameters['sharedPath'];
+          final attachment = state.extra;
+          final sharedPath = attachment is SharedMediaItem
+              ? attachment.path
+              : state.uri.queryParameters['sharedPath'];
           final remainingCount =
               state.uri.queryParameters['remainingCount'] != null
               ? int.tryParse(state.uri.queryParameters['remainingCount']!)
               : null;
-          // 安全解码路径
-          String? decodedPath;
-          if (sharedPath != null) {
-            try {
-              decodedPath = Uri.decodeComponent(sharedPath);
-            } catch (e) {
-              decodedPath = sharedPath; // 解码失败则使用原始值
-            }
-          }
-          final attachment = state.extra;
           final fromAssistant = attachment is AssistantAttachment;
           return InvoiceEditScreen(
             initialOrderId: orderId,
             initialOrderIds: orderIds,
-            initialFilePath: fromAssistant ? attachment.path : decodedPath,
+            initialFilePath: fromAssistant ? attachment.path : sharedPath,
             fromAssistant: fromAssistant,
             remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );
@@ -360,9 +346,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/share',
         name: 'share_target',
         builder: (context, state) {
-          final service = ShareHandlerService();
-          final items = service.pendingSharedMedia ?? [];
-          return ShareTargetScreen(sharedItems: items);
+          return ValueListenableBuilder(
+            valueListenable: ShareHandlerService().sharedMediaNotifier,
+            builder: (_, items, _) =>
+                ShareTargetScreen(sharedItems: items ?? const []),
+          );
         },
       ),
     ],

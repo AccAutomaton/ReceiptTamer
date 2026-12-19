@@ -1,17 +1,15 @@
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
-import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
-import 'package:receipt_tamer/core/services/log_config.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -21,27 +19,42 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.da
 import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
-/// Share target type
-enum ShareTargetType { order, invoice }
-
-/// Result of share target selection
-class ShareTargetResult {
-  final ShareTargetType targetType;
-  final List<SharedMediaItem> items;
-
-  const ShareTargetResult({required this.targetType, required this.items});
-}
-
-/// Screen for selecting where to import shared files
-class ShareTargetScreen extends ConsumerWidget {
+class ShareTargetScreen extends StatefulWidget {
   final List<SharedMediaItem> sharedItems;
-
   const ShareTargetScreen({super.key, required this.sharedItems});
-
   static const selectionBarKey = ValueKey<String>('share-target-selection-bar');
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  State<ShareTargetScreen> createState() => _ShareTargetScreenState();
+}
+
+class _ShareTargetScreenState extends State<ShareTargetScreen> {
+  late final _selected = {...widget.sharedItems};
+  List<SharedMediaItem> get sharedItems => widget.sharedItems;
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(ShareTargetScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final all = _selected.length == oldWidget.sharedItems.length;
+    _selected.retainAll(sharedItems);
+    if (all) _selected.addAll(sharedItems);
+    if (sharedItems.length == 1) _selected.add(sharedItems.first);
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _selected.length == sharedItems.length;
     return GlassPageScaffold(
       appBar: const HyperBar(title: Text('导入分享内容')),
       body: SafeArea(
@@ -61,16 +74,41 @@ class ShareTargetScreen extends ConsumerWidget {
                       bounds.maxHeight < 365 ||
                       bounds.maxWidth < 345 ||
                       scale > 1.25;
-                  final actions = _buildActions(context);
+                  final actions = _buildActions();
                   return FloatingOverlayLayout(
                     bottom: inline ? null : actions,
                     bodyBuilder: (context, padding) => CustomScrollView(
                       slivers: [
-                        if (inline)
+                        if (sharedItems.length > 1)
                           SliverToBoxAdapter(
-                            child: AppCard(
-                              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                              child: actions,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '已选 ${_selected.length} / ${sharedItems.length}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium,
+                                    ),
+                                  ),
+                                  HyperAction(
+                                    tone: HyperTone.text,
+                                    onPressed: _busy
+                                        ? null
+                                        : () => setState(() {
+                                            _selected.clear();
+                                            if (!all) {
+                                              _selected.addAll(sharedItems);
+                                            }
+                                          }),
+                                    child: Text(all ? '取消全选' : '全选'),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         SliverPadding(
@@ -78,16 +116,40 @@ class ShareTargetScreen extends ConsumerWidget {
                             16,
                             12,
                             16,
-                            inline
-                                ? MediaQuery.paddingOf(context).bottom + 16
-                                : padding.bottom,
+                            inline ? 0 : padding.bottom,
                           ),
                           sliver: SliverList.builder(
                             itemCount: sharedItems.length,
-                            itemBuilder: (_, index) =>
-                                _FilePreviewCard(item: sharedItems[index]),
+                            itemBuilder: (_, index) {
+                              final item = sharedItems[index];
+                              return _FilePreviewCard(
+                                item: item,
+                                selected: sharedItems.length > 1
+                                    ? _selected.contains(item)
+                                    : null,
+                                onChanged: _busy
+                                    ? null
+                                    : (_) => setState(() {
+                                        if (!_selected.remove(item)) {
+                                          _selected.add(item);
+                                        }
+                                      }),
+                              );
+                            },
                           ),
                         ),
+                        if (inline)
+                          SliverToBoxAdapter(
+                            child: AppCard(
+                              margin: EdgeInsets.fromLTRB(
+                                16,
+                                6,
+                                16,
+                                MediaQuery.paddingOf(context).bottom + 16,
+                              ),
+                              child: actions,
+                            ),
+                          ),
                       ],
                     ),
                   );
@@ -97,53 +159,63 @@ class ShareTargetScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildActions(BuildContext context) {
-    final service = ShareHandlerService();
-    final images = service.filterByType(sharedItems, SharedMediaType.image);
+  Widget _buildActions() {
+    final items = sharedItems.where(_selected.contains).toList();
+    final images = items.where((item) => item.isImage).toList();
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final all = items.length == sharedItems.length;
+    final compact = MediaQuery.sizeOf(context).width / scale < 275;
     return Column(
-      key: selectionBarKey,
+      key: ShareTargetScreen.selectionBarKey,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (images.isNotEmpty) ...[
           AppButton(
-            text: images.length == sharedItems.length
-                ? '添加为订单 (${images.length} 个)'
-                : '添加为订单 (${images.length} 个图片)',
-            onPressed: () => _navigateToOrderEdit(context, images),
-            icon: const HyperIcon(Icons.receipt_long),
+            text: compact
+                ? '添加订单 · ${images.length} 张'
+                : '添加为订单 (${images.length} 张图片)',
+            onPressed: _busy
+                ? null
+                : () => _run(
+                    () => importSharedItems(context, images, invoice: false),
+                  ),
+            icon: compact ? null : const HyperIcon(Icons.receipt_long),
           ),
           const SizedBox(height: 8),
         ],
         AppButton(
-          text: '添加为发票 (${sharedItems.length} 个)',
-          onPressed: () => _navigateToInvoiceEdit(context, sharedItems),
+          text: items.isEmpty
+              ? '请选择文件'
+              : compact
+              ? '添加发票 · ${items.length} 个'
+              : '添加为发票 (${items.length} 个)',
+          onPressed: _busy || items.isEmpty
+              ? null
+              : () => _run(
+                  () => importSharedItems(context, items, invoice: true),
+                ),
           type: images.isEmpty
               ? AppButtonType.primary
               : AppButtonType.secondary,
-          icon: const HyperIcon(Icons.description),
+          icon: items.isEmpty || compact
+              ? null
+              : const HyperIcon(Icons.description),
         ),
         const SizedBox(height: 4),
         LayoutBuilder(
-          builder: (context, bounds) {
+          builder: (_, bounds) {
             final abandon = HyperAction(
               tone: HyperTone.text,
               foregroundColor: Theme.of(context).colorScheme.error,
-              onPressed: () async {
-                final discard = await confirmAbandonSharedImport(
-                  context,
-                  pendingCount: sharedItems.length,
-                );
-                if (!discard || !context.mounted) return;
-                service.clearPendingSharedMedia();
-                context.go('/');
-              },
-              child: const Text('放弃全部'),
+              onPressed: _busy || items.isEmpty
+                  ? null
+                  : () => _run(() => discardSharedItems(context, items)),
+              child: Text(all ? '放弃全部' : '放弃所选'),
             );
             final later = HyperAction(
               tone: HyperTone.text,
-              onPressed: () => context.go('/'),
+              onPressed: _busy ? null : () => leaveShareQueue(context),
               child: const Text('稍后处理'),
             );
             if (bounds.maxWidth < scale * 170 + 64) {
@@ -163,108 +235,125 @@ class ShareTargetScreen extends ConsumerWidget {
       ],
     );
   }
-
-  void _navigateToOrderEdit(BuildContext context, List<SharedMediaItem> items) {
-    logService.i(LogConfig.moduleUi, '导航到订单编辑页面: ${items.length} 个图片');
-    // 当前文件在保存成功前继续留在待办队列，返回编辑页不会丢失。
-    final firstItem = items.first;
-    final remainingItems = items.skip(1).toList();
-
-    context.go(
-      '/orders/new?sharedPath=${Uri.encodeComponent(firstItem.path)}&remainingCount=${remainingItems.length}',
-    );
-  }
-
-  void _navigateToInvoiceEdit(
-    BuildContext context,
-    List<SharedMediaItem> items,
-  ) {
-    logService.i(LogConfig.moduleUi, '导航到发票编辑页面: ${items.length} 个文件');
-    // 当前文件在保存成功前继续留在待办队列，返回编辑页不会丢失。
-    final firstItem = items.first;
-    final remainingItems = items.skip(1).toList();
-
-    context.go(
-      '/invoices/new?sharedPath=${Uri.encodeComponent(firstItem.path)}&remainingCount=${remainingItems.length}',
-    );
-  }
 }
 
 class _FilePreviewCard extends StatelessWidget {
-  const _FilePreviewCard({required this.item});
+  const _FilePreviewCard({
+    required this.item,
+    required this.selected,
+    required this.onChanged,
+  });
 
   final SharedMediaItem item;
+  final bool? selected;
+  final ValueChanged<bool?>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final preview = item.isImage || item.isPdf;
     final fileName = path.posix.basename(item.path.replaceAll('\\\\', '/'));
+    final narrow =
+        MediaQuery.sizeOf(context).width < 360 &&
+        MediaQuery.textScalerOf(context).scale(16) > 20;
+    final open = !preview
+        ? null
+        : () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => item.isPdf
+                  ? FullScreenPdfPreview(filePath: item.path)
+                  : FullScreenImagePreview(imagePath: item.path),
+            ),
+          );
     return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
-      onTap: !preview
-          ? null
-          : () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => item.isPdf
-                    ? FullScreenPdfPreview(filePath: item.path)
-                    : FullScreenImagePreview(imagePath: item.path),
-              ),
-            ),
+      padding: EdgeInsets.zero,
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox.square(
-              dimension: 56,
-              child: ColoredBox(
-                color: colors.surfaceContainerHighest,
-                child: item.isImage
-                    ? Image.file(
-                        File(item.path),
-                        fit: BoxFit.cover,
-                        cacheWidth:
-                            (112 * MediaQuery.devicePixelRatioOf(context))
-                                .round(),
-                        errorBuilder: (_, _, _) =>
-                            const HyperIcon(Icons.broken_image_outlined),
-                      )
-                    : Center(
-                        child: item.isPdf
-                            ? const DocumentGlyph(color: Color(0xFFEF5552))
-                            : const HyperIcon(Icons.insert_drive_file_outlined),
+          Expanded(
+            child: Semantics(
+              label: '预览 $fileName',
+              button: preview,
+              container: true,
+              excludeSemantics: true,
+              onTap: open,
+              child: HyperPress(
+                onTap: open,
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    narrow ? 10 : 14,
+                    10,
+                    selected == null ? 14 : 4,
+                    10,
+                  ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox.square(
+                          dimension: narrow ? 40 : 56,
+                          child: ColoredBox(
+                            color: colors.surfaceContainerHighest,
+                            child: item.isImage
+                                ? Image.file(
+                                    File(item.path),
+                                    fit: BoxFit.cover,
+                                    cacheWidth:
+                                        (112 *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .round(),
+                                    errorBuilder: (_, _, _) => const HyperIcon(
+                                      Icons.broken_image_outlined,
+                                    ),
+                                  )
+                                : Center(
+                                    child: item.isPdf
+                                        ? const DocumentGlyph(
+                                            color: Color(0xFFEF5552),
+                                          )
+                                        : const HyperIcon(
+                                            Icons.insert_drive_file_outlined,
+                                          ),
+                                  ),
+                          ),
+                        ),
                       ),
+                      SizedBox(width: narrow ? 8 : 14),
+                      Expanded(
+                        child: Text(
+                          fileName,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (selected == null && preview) ...[
+                        const SizedBox(width: 8),
+                        HyperIcon(
+                          Icons.chevron_right_rounded,
+                          color: colors.onSurfaceVariant,
+                          size: 20,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(fileName, style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 3),
-                Text(
-                  item.isImage
-                      ? '图片'
-                      : item.isPdf
-                      ? 'PDF文件'
-                      : '文件',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+          if (selected != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Semantics(
+                label: '选择 $fileName',
+                container: true,
+                excludeSemantics: true,
+                checked: selected,
+                onTap: onChanged == null ? null : () => onChanged!(!selected!),
+                child: HyperCheck(value: selected!, onChanged: onChanged),
+              ),
             ),
-          ),
-          if (preview) ...[
-            const SizedBox(width: 8),
-            HyperIcon(
-              Icons.chevron_right_rounded,
-              color: colors.onSurfaceVariant,
-              size: 20,
-            ),
-          ],
         ],
       ),
     );

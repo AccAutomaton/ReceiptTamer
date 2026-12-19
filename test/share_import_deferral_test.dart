@@ -1,16 +1,123 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/screens/share/share_target_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
-import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 void main() {
   final service = ShareHandlerService();
 
   tearDown(() {
     service.clearPendingSharedMedia();
+  });
+
+  const photo = SharedMediaItem(path: 'first.png', type: SharedMediaType.image);
+  const next = SharedMediaItem(path: 'second.png', type: SharedMediaType.image);
+  const pdf = SharedMediaItem(path: 'invoice.pdf', type: SharedMediaType.file);
+
+  Future<GoRouter> openQueue(WidgetTester tester) async {
+    service.enqueueSharedMedia([photo, next, pdf]);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    return router;
+  }
+
+  testWidgets('恢复不触发导航，清理失败保留对应待办', (tester) async {
+    const channel = MethodChannel('com.acautomaton.receipt.tamer/inbox');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var allow = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'open') {
+        return {
+          'paths': ['a.PDF', 'b.png'],
+          'incoming': 0,
+          'failed': 0,
+        };
+      }
+      if (!allow) throw PlatformException(code: 'INBOX_WRITE');
+      return call.arguments;
+    });
+    try {
+      await service.initialize(onIncoming: (_, _) => fail('恢复不应弹出导入页'));
+      expect(service.pendingSharedMedia!.first.isPdf, isTrue);
+      expect(await service.completePendingSharedMedia('a.PDF'), isFalse);
+      expect(service.pendingSharedMedia, hasLength(2));
+      allow = true;
+      expect(await service.completePendingSharedMedia('a.PDF'), isTrue);
+      expect(service.pendingSharedMedia!.single.path, 'b.png');
+    } finally {
+      allow = true;
+      await service.clearPendingSharedMedia();
+      service.detach();
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
+
+  testWidgets('取消后续放弃回到待办，下一次处理从未保存的文件继续', (tester) async {
+    final router = await openQueue(tester);
+    await tester.tap(find.text('添加为订单 (2 张图片)'));
+    await tester.pumpAndSettle();
+    expect(find.text('first.png'), findsOneWidget);
+    router.pop(true);
+    await tester.pumpAndSettle();
+    expect(find.text('继续添加订单？'), findsOneWidget);
+    await tester.tap(find.text('放弃本批'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续保留'));
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, '/share');
+    expect(service.pendingSharedMedia, orderedEquals([next, pdf]));
+    await tester.tap(find.text('添加为订单 (1 张图片)'));
+    await tester.pumpAndSettle();
+    expect(find.text('second.png'), findsOneWidget);
+    router.pop(false);
+    await tester.pumpAndSettle();
+    expect(service.pendingSharedMedia, orderedEquals([next, pdf]));
+  });
+
+  testWidgets('连续保存后系统返回不重开已完成表单', (tester) async {
+    final router = await openQueue(tester);
+    await tester.tap(find.text('添加为发票 (3 个)'));
+    await tester.pumpAndSettle();
+    router.pop(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续添加'));
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, '/invoices/new');
+    expect(find.text('second.png'), findsOneWidget);
+    router.pop(true);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, '/share');
+    expect(service.pendingSharedMedia, orderedEquals([pdf]));
+  });
+
+  testWidgets('放弃所选不会移除未勾选或确认过程中到达的文件', (tester) async {
+    await openQueue(tester);
+    await tester.tap(find.text('取消全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(HyperCheck).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 / 3'), findsOneWidget);
+    await tester.tap(find.text('放弃所选'));
+    await tester.pumpAndSettle();
+    const incoming = SharedMediaItem(
+      path: 'third.png',
+      type: SharedMediaType.image,
+    );
+    service.enqueueSharedMedia([incoming]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃所选').last);
+    await tester.pumpAndSettle();
+    expect(service.pendingSharedMedia, orderedEquals([photo, pdf, incoming]));
+    expect(find.text('已选 0 / 3'), findsOneWidget);
   });
 
   testWidgets('later preserves pending share items and exposes a resume path', (
@@ -23,7 +130,7 @@ void main() {
       ),
     ];
     service.sharedMediaNotifier.value = items;
-    final router = _router(items);
+    final router = _router();
     addTearDown(router.dispose);
 
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
@@ -45,7 +152,7 @@ void main() {
       ),
     ];
     service.sharedMediaNotifier.value = items;
-    final router = _router(items);
+    final router = _router();
     addTearDown(router.dispose);
 
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
@@ -74,12 +181,12 @@ void main() {
       const SharedMediaItem(path: 'invoice.pdf', type: SharedMediaType.file),
     ];
     service.sharedMediaNotifier.value = items;
-    final router = _router(items);
+    final router = _router();
     addTearDown(router.dispose);
 
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('添加为订单 (1 个图片)'));
+    await tester.tap(find.text('添加为订单 (1 张图片)'));
     await tester.pumpAndSettle();
 
     expect(service.pendingSharedMedia, orderedEquals(items));
@@ -97,7 +204,7 @@ void main() {
         SharedMediaItem(path: 'invoice.pdf', type: SharedMediaType.file),
       ];
       service.sharedMediaNotifier.value = items;
-      final router = _router(items);
+      final router = _router();
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
@@ -112,10 +219,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('添加为发票 (2 个)'), findsOneWidget);
+      expect(find.text(name), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('添加发票 · 2 个'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.scrollUntilVisible(
         find.text(name),
-        180,
+        -180,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
@@ -132,7 +244,7 @@ void main() {
 
   test(
     'new shares merge with a deferred queue and completed items leave it',
-    () {
+    () async {
       const first = SharedMediaItem(
         path: 'first.jpg',
         type: SharedMediaType.image,
@@ -146,13 +258,13 @@ void main() {
       service.enqueueSharedMedia([first, second]);
       expect(service.pendingSharedMedia, orderedEquals([first, second]));
 
-      service.completePendingSharedMedia(first.path);
+      await service.completePendingSharedMedia(first.path);
       expect(service.pendingSharedMedia, orderedEquals([second]));
     },
   );
 }
 
-GoRouter _router(List<SharedMediaItem> items) {
+GoRouter _router() {
   return GoRouter(
     initialLocation: '/share',
     routes: [
@@ -163,15 +275,21 @@ GoRouter _router(List<SharedMediaItem> items) {
       ),
       GoRoute(
         path: '/share',
-        builder: (context, state) => ShareTargetScreen(sharedItems: items),
+        builder: (context, state) => ValueListenableBuilder(
+          valueListenable: ShareHandlerService().sharedMediaNotifier,
+          builder: (_, items, _) =>
+              ShareTargetScreen(sharedItems: items ?? const []),
+        ),
       ),
       GoRoute(
         path: '/orders/new',
-        builder: (context, state) => const SizedBox.shrink(),
+        builder: (context, state) =>
+            Scaffold(body: Text((state.extra! as SharedMediaItem).path)),
       ),
       GoRoute(
         path: '/invoices/new',
-        builder: (context, state) => const SizedBox.shrink(),
+        builder: (context, state) =>
+            Scaffold(body: Text((state.extra! as SharedMediaItem).path)),
       ),
     ],
   );

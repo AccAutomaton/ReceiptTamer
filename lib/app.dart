@@ -18,6 +18,7 @@ import 'core/theme/app_system_ui.dart';
 import 'core/theme/app_theme.dart';
 import 'data/services/share_handler_service.dart';
 import 'presentation/providers/ocr_provider.dart';
+import 'presentation/widgets/common/app_notice.dart';
 
 /// The root widget of the application.
 /// Wraps the app with ProviderScope for Riverpod state management.
@@ -32,16 +33,6 @@ class App extends ConsumerStatefulWidget {
 
 class _AppState extends ConsumerState<App> {
   final ShareHandlerService _shareHandlerService = ShareHandlerService();
-  bool _initialized = false;
-  bool _navigating = false;
-
-  /// 不需要自动导航到分享页面的路由
-  static const _skipAutoNavigateRoutes = {
-    '/share',
-    '/orders/new',
-    '/invoices/new',
-  };
-
   bool _handleNavigationNotification(NavigationNotification _) {
     // The root shell implements a two-step BACK exit. At the shell root the
     // Navigator itself cannot pop, so Android predictive back would otherwise
@@ -110,71 +101,61 @@ class _AppState extends ConsumerState<App> {
   }
 
   Future<void> _initializeShareHandler() async {
-    if (_initialized) return;
-
+    if (!mounted) return;
     try {
-      logService.i(LogConfig.moduleApp, '初始化分享处理器...');
-      await _shareHandlerService.initialize();
-      _initialized = true;
-
-      // Listen for shared media events
-      _shareHandlerService.sharedMediaNotifier.addListener(_onSharedMedia);
-
-      // Check if there's already pending shared media (app launched via share)
-      _onSharedMedia();
-      logService.i(LogConfig.moduleApp, '分享处理器初始化完成');
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleApp, '初始化分享处理器失败', e, stackTrace);
+      await _shareHandlerService.initialize(onIncoming: _onSharedMedia);
+    } catch (_) {
+      logService.w(LogConfig.moduleShare, '暂时无法读取分享待办');
     }
   }
 
-  void _onSharedMedia() {
-    if (!mounted || _navigating) return;
+  void _onSharedMedia(int received, int failed) {
+    if (!mounted) return;
+    final router = ref.read(routerProvider);
+    final path = router.state.matchedLocation;
+    final onQueue = path == '/share';
+    final open =
+        received > 0 &&
+        !onQueue &&
+        !router.canPop() &&
+        const {
+          '/',
+          '/orders',
+          '/assistant',
+          '/invoices',
+          '/export',
+        }.contains(path);
+    if (open) {
+      unawaited(router.push<void>('/share'));
+    }
+    if (failed == 0 && (open || onQueue)) return;
+    final message = [
+      if (received > 0 && !open && !onQueue) '已收到 $received 个文件，可从首页加号继续导入',
+      if (failed > 0) '有 $failed 个文件无法读取，请检查原件或重新分享',
+    ].join('。');
+    void notify() {
+      if (!mounted) return;
+      final overlay = router.routerDelegate.navigatorKey.currentState?.overlay;
+      if (overlay == null || message.isEmpty) return;
+      AppNotice.showOnOverlay(
+        overlay,
+        message,
+        tone: failed == 0 ? AppNoticeTone.info : AppNoticeTone.warning,
+        duration: const Duration(seconds: 5),
+      );
+    }
 
-    final sharedMedia = _shareHandlerService.sharedMediaNotifier.value;
-    logService.i(
-      LogConfig.moduleApp,
-      'onSharedMedia 调用，hasMedia: ${sharedMedia != null && sharedMedia.isNotEmpty}',
-    );
-
-    if (sharedMedia != null && sharedMedia.isNotEmpty) {
-      // 检查当前路由是否需要跳过自动导航
-      final router = ref.read(routerProvider);
-      final currentLocation = router.routerDelegate.currentConfiguration.uri
-          .toString();
-      logService.i(LogConfig.moduleApp, '当前位置: $currentLocation');
-
-      // 如果当前已经在分享相关页面，不自动导航
-      if (_skipAutoNavigateRoutes.any(
-        (route) => currentLocation.startsWith(route),
-      )) {
-        logService.i(LogConfig.moduleApp, '跳过自动导航，已在 $currentLocation');
-        return;
-      }
-
-      _navigating = true;
-      // Use WidgetsBinding to ensure we're not in a build phase
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        try {
-          logService.i(
-            LogConfig.moduleApp,
-            '导航到 /share，共 ${sharedMedia.length} 项',
-          );
-          router.go('/share');
-        } catch (e, stackTrace) {
-          logService.e(LogConfig.moduleApp, '导航到分享页面失败', e, stackTrace);
-        } finally {
-          _navigating = false;
-        }
-      });
+    if (open) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => notify());
+    } else {
+      notify();
     }
   }
 
   @override
   void dispose() {
     logService.d(LogConfig.moduleApp, 'App dispose');
-    _shareHandlerService.sharedMediaNotifier.removeListener(_onSharedMedia);
+    if (widget.enableBackgroundInitialization) _shareHandlerService.detach();
     super.dispose();
   }
 

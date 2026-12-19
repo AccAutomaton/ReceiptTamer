@@ -132,8 +132,7 @@ class MainActivity : FlutterActivity() {
     private val ocrExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // 处理分享Intent的标志
-    private var pendingShareIntent: android.content.Intent? = null
+    private var inbox: ReceiptShareInbox? = null
 
     private fun applyLegacyGestureNavigationEdgeToEdge() {
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.P) {
@@ -152,12 +151,14 @@ class MainActivity : FlutterActivity() {
         // 库会在 Flutter 引擎启动期间加载完成
         preloadMnnLibraryAsync(applicationInfo.nativeLibraryDir)
 
-        // 保存分享Intent，以便Flutter准备好后处理
-        if (intent?.action in listOf(android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE)) {
-            pendingShareIntent = intent
-            LogHelper.d("APP", "onCreate: 保存分享Intent: ${intent?.action}")
-        }
+        // 由收件箱单独处理分享，避免把文件 URI 当成 Flutter 路由。
+        val share = intent?.takeIf { ReceiptShareInbox.accepts(it) }
+        if (share != null) setIntent(android.content.Intent(android.content.Intent.ACTION_MAIN))
         super.onCreate(savedInstanceState)
+        if (share != null && savedInstanceState == null &&
+            share.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            inbox?.accept(share)
+        }
         // Flutter 的 edgeToEdge 模式从 Android 10 才生效；FlutterActivity 又会在
         // onCreate 中重设 decor flags，因此在 super 之后为 Android 8/9 的厂商
         // 手势导航提供 best-effort 兜底。Android 10+ 交由 Flutter 标准路径处理。
@@ -195,6 +196,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        inbox?.detach()
+        inbox = null
         AssistantProgress.detach()
         LogHelper.d("APP", "onDestroy: Activity销毁")
         // 关闭C++层日志桥接
@@ -218,10 +221,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         AssistantProgress.consumeOpen(this, intent)
-        // 保存分享Intent，以便Flutter准备好后处理
-        if (intent.action in listOf(android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE)) {
-            pendingShareIntent = intent
-            LogHelper.d("APP", "onNewIntent: 保存分享Intent: ${intent.action}")
+        // 由收件箱单独处理分享，避免把文件 URI 当成 Flutter 路由。
+        if (ReceiptShareInbox.accepts(intent)) {
+            inbox?.accept(intent)
+            return
         }
         super.onNewIntent(intent)
         // 更新当前Activity的intent，让插件能够访问新的Intent数据
@@ -230,6 +233,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        inbox = ReceiptShareInbox(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         DeepSeekVault.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         AssistantProgress.attach(this, flutterEngine.dartExecutor.binaryMessenger)
 

@@ -12,19 +12,15 @@ import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
-import 'package:receipt_tamer/data/services/share_handler_service.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/order_selector_screen.dart';
-import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dialog.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
@@ -472,25 +468,12 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
 
           AppNotice.success(context, AppConstants.successSaved);
 
-          // 助手草稿和系统分享队列相互独立。
-          final isFromShare =
-              !widget.fromAssistant && widget.initialFilePath != null;
-
-          if (isFromShare) {
-            final shareService = ShareHandlerService();
-            shareService.completePendingSharedMedia(widget.initialFilePath!);
-            if (shareService.hasPendingSharedMedia) {
-              // 还有待处理的文件，显示继续对话框
-              _showContinueDialog();
-            } else {
-              // 已完成全部分享导入。
-              context.go('/');
-            }
+          // 队列和助手都只消耗本次实际保存的原件。换图后原件仍可继续处理。
+          final original = widget.initialFilePath;
+          if (context.canPop()) {
+            context.pop(original == null || _filePath == original);
           } else {
-            // 用户在表单中换文件时，助手保留原附件。
-            context.pop(
-              !widget.fromAssistant || _filePath == widget.initialFilePath,
-            );
+            context.go('/');
           }
         } else {
           AppNotice.error(context, AppConstants.errorSavingData);
@@ -546,63 +529,6 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       ],
     );
     if (mounted && name != null) _sellerNameController.text = name;
-  }
-
-  void _showContinueDialog() {
-    final service = ShareHandlerService();
-    final items = service.pendingSharedMedia;
-
-    if (items == null || items.isEmpty) {
-      context.go('/');
-      return;
-    }
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => GlassAlertDialog(
-        title: const Text('继续添加'),
-        content: Text('还有 ${items.length} 个待处理的文件。\n\n是否继续添加下一个发票？'),
-        actions: [
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              final abandon = await confirmAbandonSharedImport(
-                context,
-                pendingCount: items.length,
-              );
-              if (!abandon || !mounted) return;
-              service.clearPendingSharedMedia();
-              context.go('/');
-            },
-            child: const Text('放弃全部'),
-          ),
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              context.go('/');
-            },
-            child: const Text('稍后处理'),
-          ),
-          HyperAction(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              // 获取下一个待处理的文件
-              final nextItem = items.first;
-              final remainingItems = items.skip(1).toList();
-
-              // 导航到下一个发票编辑页面
-              context.go(
-                '/invoices/new?sharedPath=${Uri.encodeComponent(nextItem.path)}&remainingCount=${remainingItems.length}',
-              );
-            },
-            child: const Text('继续添加'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override

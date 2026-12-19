@@ -89,9 +89,7 @@ dependencies:
   # URL Launcher
   url_launcher: ^6.3.0
 
-  # Share Handling
-  share_handler: ^0.0.19
-  receive_sharing_intent: ^1.8.1
+  # Markdown rendering
   flutter_markdown: ^0.7.7+1
   markdown: ^7.2.2
 

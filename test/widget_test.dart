@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:receipt_tamer/app.dart';
@@ -29,20 +28,17 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.d
 
 void main() {
   const llmChannel = MethodChannel('com.acautomaton.receipt.tamer/llm');
-  const shareMethodChannel = MethodChannel('receive_sharing_intent/messages');
-  const shareEventChannel = MethodChannel(
-    'receive_sharing_intent/events-media',
+  const shareMethodChannel = MethodChannel(
+    'com.acautomaton.receipt.tamer/inbox',
   );
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shareMethodChannel, (call) async {
-          if (call.method == 'getInitialMedia') return '[]';
+          if (call.method == 'open') return {'paths': <String>[]};
           return null;
         });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(shareEventChannel, (_) async => null);
   });
 
   tearDown(() {
@@ -50,8 +46,6 @@ void main() {
         .setMockMethodCallHandler(llmChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shareMethodChannel, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(shareEventChannel, null);
   });
 
   testWidgets('App smoke test', (WidgetTester tester) async {
