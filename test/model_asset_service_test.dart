@@ -57,24 +57,55 @@ void main() {
     },
   );
 
-  test('legacy APK-extracted model directory is recognized as installed', () async {
-    final legacyModelDir = Directory(
-      p.join(filesDir.path, ModelAssetService.modelDirName),
-    )..createSync(recursive: true);
-    await _writeModelFiles(legacyModelDir, weightBytes: [1, 2, 3]);
+  test(
+    'damaged ZIP retains the original package and installed files without a staging directory',
+    () async {
+      final model = Directory(
+        p.join(filesDir.path, ModelAssetService.modelDirName),
+      )..createSync();
+      await _writeModelFiles(model, weightBytes: [5, 6, 7]);
+      final damaged = File(p.join(tempDir.path, 'broken.zip'))
+        ..writeAsStringSync('broken');
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        minWeightBytes: 3,
+      );
+      await expectLater(
+        service.importZip(zipPath: damaged.path),
+        throwsA(anything),
+      );
+      expect(await damaged.readAsString(), 'broken');
+      expect(await cacheDir.list().toList(), isEmpty);
+      expect(await File(p.join(model.path, 'llm.mnn.weight')).readAsBytes(), [
+        5,
+        6,
+        7,
+      ]);
+    },
+  );
 
-    final service = ModelAssetService(
-      filesDirOverride: filesDir,
-      cacheDirOverride: cacheDir,
-      minWeightBytes: 1,
-    );
+  test(
+    'legacy APK-extracted model directory is recognized as installed',
+    () async {
+      final legacyModelDir = Directory(
+        p.join(filesDir.path, ModelAssetService.modelDirName),
+      )..createSync(recursive: true);
+      await _writeModelFiles(legacyModelDir, weightBytes: [1, 2, 3]);
 
-    final status = await service.getStatus();
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        minWeightBytes: 1,
+      );
 
-    expect(status.installed, isTrue);
-    expect(status.modelPath, legacyModelDir.path);
-    expect(status.sizeBytes, greaterThan(0));
-  });
+      final status = await service.getStatus();
+
+      expect(status.installed, isTrue);
+      expect(status.modelPath, legacyModelDir.path);
+      expect(status.sizeBytes, greaterThan(0));
+    },
+  );
 
   test(
     'online install downloads required model files from Hugging Face sources',
@@ -379,6 +410,156 @@ void main() {
       isFalse,
     );
   });
+  test(
+    'a cancelled response supplies its own validator to the next install',
+    () async {
+      final url = Uri.parse('https://example.invalid/demo');
+      var first = true;
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        minWeightBytes: 3,
+        repositoryUrls: [url],
+        client: _ResponseClient((request) async {
+          final name = request.url.pathSegments.last;
+          if (name != 'llm.mnn.weight') {
+            final bytes = _modelFileBytes(name);
+            return http.StreamedResponse(
+              Stream.value(bytes),
+              200,
+              contentLength: bytes.length,
+            );
+          }
+          if (first) {
+            first = false;
+            return http.StreamedResponse(
+              Stream.fromIterable([
+                [1, 2],
+                [3],
+              ]),
+              200,
+              contentLength: 3,
+              headers: {'etag': '"qa1"'},
+            );
+          }
+          expect(request.headers['range'], 'bytes=2-');
+          expect(request.headers['if-range'], '"qa1"');
+          return http.StreamedResponse(
+            Stream.value([3]),
+            206,
+            headers: {'content-range': 'bytes 2-2/3', 'etag': '"qa1"'},
+          );
+        }),
+      );
+      final cancel = ModelDownloadCancellation();
+      await expectLater(
+        service.downloadDefaultModel(
+          cancellation: cancel,
+          onProgress: (event) {
+            if (event.fileName == 'llm.mnn.weight') {
+              expect(event.totalBytes, 3);
+              expect(event.downloadedBytes, 2);
+              cancel.cancel();
+            }
+          },
+        ),
+        throwsA(isA<ModelDownloadCancelledException>()),
+      );
+      expect((await service.getStatus()).installed, isFalse);
+      final result = await service.downloadDefaultModel();
+      expect(
+        await File(p.join(result.modelPath, 'llm.mnn.weight')).readAsBytes(),
+        [1, 2, 3],
+      );
+      expect((await Directory(result.modelPath).list().length), 4);
+      expect(await service.getExistingDownloadSize(), 0);
+    },
+  );
+
+  test(
+    'user cancellation aborts even before headers, without mirror fallback',
+    () async {
+      final arrived = Completer<void>();
+      final cancel = ModelDownloadCancellation();
+      var requests = 0;
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        client: _ResponseClient((request) async {
+          requests++;
+          arrived.complete();
+          await (request as http.AbortableRequest).abortTrigger;
+          throw http.RequestAbortedException(request.url);
+        }),
+      );
+      final work = service.downloadDefaultModel(cancellation: cancel);
+      await arrived.future;
+      cancel.cancel();
+      await expectLater(
+        work.timeout(const Duration(seconds: 2)),
+        throwsA(isA<ModelDownloadCancelledException>()),
+      );
+      expect(requests, 1);
+      expect((await service.getStatus()).installed, isFalse);
+    },
+  );
+
+  test(
+    'truncated response cannot replace an installed model or claim success',
+    () async {
+      final model = Directory(
+        p.join(filesDir.path, ModelAssetService.modelDirName),
+      )..createSync();
+      await _writeModelFiles(model, weightBytes: [9, 9, 9]);
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        minWeightBytes: 1,
+        repositoryUrls: [Uri.parse('https://example.invalid/demo')],
+        client: _ResponseClient((request) async {
+          final name = request.url.pathSegments.last;
+          final bytes = _modelFileBytes(name);
+          return http.StreamedResponse(
+            Stream.value(bytes),
+            200,
+            contentLength: name == 'llm.mnn.weight' ? 100 : bytes.length,
+          );
+        }),
+      );
+      await expectLater(service.downloadDefaultModel(), throwsFormatException);
+      expect(await File(p.join(model.path, 'llm.mnn.weight')).readAsBytes(), [
+        9,
+        9,
+        9,
+      ]);
+      expect((await service.getStatus()).installed, isTrue);
+    },
+  );
+
+  test(
+    'unknown-length download still reports current bytes and can be cancelled',
+    () async {
+      final cancel = ModelDownloadCancellation();
+      final service = ModelAssetService(
+        filesDirOverride: filesDir,
+        cacheDirOverride: cacheDir,
+        client: _ResponseClient(
+          (_) async => http.StreamedResponse(Stream.value([1, 2, 3]), 200),
+        ),
+      );
+      await expectLater(
+        service.downloadDefaultModel(
+          cancellation: cancel,
+          onProgress: (event) {
+            expect(event.totalBytes, 0);
+            expect(event.downloadedBytes, 3);
+            cancel.cancel();
+          },
+        ),
+        throwsA(isA<ModelDownloadCancelledException>()),
+      );
+    },
+  );
 }
 
 Future<String> _createModelZip(
@@ -449,4 +630,12 @@ class _ChunkedClient extends http.BaseClient {
       contentLength: totalLength,
     );
   }
+}
+
+class _ResponseClient extends http.BaseClient {
+  _ResponseClient(this.respond);
+  final Future<http.StreamedResponse> Function(http.BaseRequest) respond;
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      respond(request);
 }

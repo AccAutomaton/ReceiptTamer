@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:file_picker/file_picker.dart';
@@ -49,7 +50,22 @@ class ModelDownloadCancelledException implements Exception {
   String toString() => 'Model download cancelled';
 }
 
+class ModelImportCancelledException implements Exception {
+  const ModelImportCancelledException();
+}
+
+/// May abort the active request before response headers or a body chunk arrive.
+class ModelDownloadCancellation {
+  final _stop = Completer<void>();
+  bool get cancelled => _stop.isCompleted;
+  void cancel() {
+    if (!cancelled) _stop.complete();
+  }
+}
+
 class ModelDownloadProgress {
+  // These values describe the current file. The server does not announce the
+  // size of the next file until it is requested. A zero total is indeterminate.
   final int downloadedBytes;
   final int totalBytes;
   final double progress;
@@ -108,17 +124,17 @@ class ModelAssetService {
   ModelAssetService({
     http.Client? client,
     List<Uri>? repositoryUrls,
-    Directory? filesDirOverride,
-    Directory? cacheDirOverride,
+    this._filesDirOverride,
+    this._cacheDirOverride,
     ServiceLogSink? logSink,
     this.minWeightBytes = 400000000,
     this.disposeBeforeDelete,
     this.beforePromoteForTesting,
   }) : _client = client ?? http.Client(),
        _repositoryUrls = repositoryUrls ?? defaultRepositoryUrls,
-       _filesDirOverride = filesDirOverride,
-       _cacheDirOverride = cacheDirOverride,
        _logSink = logSink ?? defaultServiceLogSink;
+
+  void dispose() => _client.close();
 
   Future<ModelAssetStatus> getStatus() async {
     final modelDir = await _modelDir();
@@ -143,7 +159,11 @@ class ModelAssetService {
     Uri? repositoryUrl,
     void Function(ModelDownloadProgress progress)? onProgress,
     bool Function()? shouldCancel,
+    ModelDownloadCancellation? cancellation,
+    void Function()? onInstalling,
   }) async {
+    bool cancelled() =>
+        cancellation?.cancelled == true || shouldCancel?.call() == true;
     Object? lastError;
     final repositories = repositoryUrl != null
         ? [repositoryUrl]
@@ -155,8 +175,11 @@ class ModelAssetService {
           repositoryUrl,
           resume: resume,
           onProgress: onProgress,
-          shouldCancel: shouldCancel,
+          shouldCancel: cancelled,
+          abortTrigger: cancellation?._stop.future,
         );
+        _throwIfCancelled(cancelled);
+        onInstalling?.call();
         final result = await _installModelDirectory(
           modelDir,
           appOwnedSource: true,
@@ -169,13 +192,16 @@ class ModelAssetService {
       } on ModelDownloadCancelledException {
         _logW('本地 MNN 模型下载已取消: 下载源=${repositoryUrl.host}');
         rethrow;
+      } on http.RequestAbortedException {
+        throw const ModelDownloadCancelledException();
       } catch (e, stackTrace) {
+        _throwIfCancelled(cancelled);
         lastError = e;
         _logW('模型下载失败，尝试下一个源: $repositoryUrl, error=$e');
         _logD(stackTrace.toString());
       }
     }
-    throw StateError('模型下载失败: $lastError');
+    throw lastError ?? StateError('未配置下载源');
   }
 
   Future<int> getExistingDownloadSize() async {
@@ -185,7 +211,10 @@ class ModelAssetService {
     );
     if (!await downloadDir.exists()) return 0;
     var total = 0;
-    await for (final entity in downloadDir.list(recursive: true)) {
+    await for (final entity in downloadDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is File &&
           (entity.path.endsWith('.part') ||
               requiredModelFiles.contains(path.basename(entity.path)))) {
@@ -195,35 +224,33 @@ class ModelAssetService {
     return total;
   }
 
-  Future<ModelInstallResult> importZip({String? zipPath}) async {
+  Future<ModelInstallResult> importZip({
+    String? zipPath,
+    void Function()? onInstalling,
+  }) async {
     String? selectedPath = zipPath;
     if (selectedPath == null) {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['zip'],
       );
-      selectedPath = result?.files.single.path;
+      if (result == null || result.files.isEmpty) {
+        throw const ModelImportCancelledException();
+      }
+      selectedPath = result.files.single.path;
     }
     if (selectedPath == null || selectedPath.isEmpty) {
-      throw StateError('未选择模型压缩包');
+      throw const FormatException('无法读取所选文件');
     }
 
     final sourceZip = File(selectedPath);
     if (!await sourceZip.exists()) {
-      throw StateError('模型压缩包不存在: $selectedPath');
+      throw const FormatException('找不到所选文件，请重新选择');
     }
 
+    onInstalling?.call();
     _logI('开始导入本地 MNN 模型 ZIP: fileName=${path.basename(selectedPath)}');
-    final cacheDir = await _cacheDir();
-    await cacheDir.create(recursive: true);
-    final copiedZip = File(
-      path.join(
-        cacheDir.path,
-        'import_${DateTime.now().millisecondsSinceEpoch}.zip',
-      ),
-    );
-    await sourceZip.copy(copiedZip.path);
-    return _installZip(copiedZip, appOwnedZip: true);
+    return _installZip(sourceZip);
   }
 
   Future<bool> deleteDownloadedModel() async {
@@ -248,6 +275,7 @@ class ModelAssetService {
     required bool resume,
     void Function(ModelDownloadProgress progress)? onProgress,
     bool Function()? shouldCancel,
+    Future<void>? abortTrigger,
   }) async {
     final cacheDir = await _cacheDir();
     final downloadDir = Directory(
@@ -255,7 +283,6 @@ class ModelAssetService {
     );
     await downloadDir.create(recursive: true);
 
-    var completedBytes = 0;
     for (var index = 0; index < requiredModelFiles.length; index++) {
       _throwIfCancelled(shouldCancel);
       final fileName = requiredModelFiles[index];
@@ -265,11 +292,11 @@ class ModelAssetService {
 
       if (resume && await _isModelFileValid(targetFile, fileName)) {
         _logI('跳过已验证模型文件: fileName=$fileName, 下载源=${repositoryUrl.host}');
-        completedBytes += await targetFile.length();
+        final bytes = await targetFile.length();
         onProgress?.call(
           ModelDownloadProgress(
-            downloadedBytes: completedBytes,
-            totalBytes: completedBytes,
+            downloadedBytes: bytes,
+            totalBytes: bytes,
             progress: 1.0,
             speedBytesPerSecond: 0,
             wasResumed: true,
@@ -287,7 +314,7 @@ class ModelAssetService {
         fileUrl,
         targetFile,
         resume: resume,
-        completedBytes: completedBytes,
+        abortTrigger: abortTrigger,
         onProgress: onProgress,
         shouldCancel: shouldCancel,
         fileIndex: fileIndex,
@@ -299,7 +326,6 @@ class ModelAssetService {
         throw StateError('模型文件校验失败: $fileName');
       }
       _logI('模型文件校验通过: fileName=$fileName');
-      completedBytes += await targetFile.length();
     }
 
     return downloadDir;
@@ -309,7 +335,7 @@ class ModelAssetService {
     Uri url,
     File targetFile, {
     required bool resume,
-    required int completedBytes,
+    Future<void>? abortTrigger,
     void Function(ModelDownloadProgress progress)? onProgress,
     bool Function()? shouldCancel,
     required int fileIndex,
@@ -330,14 +356,25 @@ class ModelAssetService {
 
     final metadata = await _readDownloadMetadata(metaFile);
     if (metadata['url'] != null && metadata['url'] != url.toString()) {
-      await _deleteIfExists(partFile);
-      await _deleteIfExists(metaFile);
+      // Never append bytes from another mirror. Keep them until the new
+      // source returns an accepted response.
       metadata.clear();
     }
 
-    final request = http.Request('GET', url);
+    final timeout = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      url,
+      abortTrigger: abortTrigger == null
+          ? timeout.future
+          : Future.any([timeout.future, abortTrigger]),
+    );
+    request.headers['accept-encoding'] = 'identity';
     final partLength = await partFile.exists() ? await partFile.length() : 0;
-    final validator = metadata['etag'] ?? metadata['lastModified'];
+    final strongEtag = metadata['etag']?.startsWith('W/') == true
+        ? null
+        : metadata['etag'];
+    final validator = strongEtag ?? metadata['lastModified'];
 
     if (resume && partLength > 0 && validator != null) {
       request.headers['range'] = 'bytes=$partLength-';
@@ -349,31 +386,79 @@ class ModelAssetService {
       'partBytes=$partLength, Range=${request.headers['range'] ?? 'none'}',
     );
     _throwIfCancelled(shouldCancel);
-    final response = await _client.send(request);
-    final appending = response.statusCode == 206 && partLength > 0;
+    const idleLimit = Duration(seconds: 30);
+    final response = await _client
+        .send(request)
+        .timeout(
+          idleLimit,
+          onTimeout: () {
+            timeout.complete();
+            throw TimeoutException('连接下载源超时');
+          },
+        );
+    final appending =
+        response.statusCode == 206 && request.headers.containsKey('range');
     final restarting = response.statusCode == 200;
     _logI(
       '模型文件响应: fileName=$fileName, HTTP ${response.statusCode}, '
       '断点续传=$appending, 重新下载=$restarting',
     );
     if (!appending && !restarting) {
-      throw HttpException(
-        'HTTP ${response.statusCode}',
-        uri: response.request?.url ?? url,
-      );
-    }
-    if (appending) {
-      final rangeStart = _resolveContentRangeStart(response);
-      if (rangeStart != null && rangeStart != partLength) {
-        throw HttpException(
-          'Unexpected Content-Range start $rangeStart for $partLength bytes',
-          uri: response.request?.url ?? url,
+      await response.stream.listen(null).cancel();
+      if (response.statusCode == 416 && request.headers.containsKey('range')) {
+        // A cancelled request may have written the entire file before promotion.
+        return _downloadFileToCache(
+          url,
+          targetFile,
+          resume: false,
+          onProgress: onProgress,
+          shouldCancel: shouldCancel,
+          abortTrigger: abortTrigger,
+          fileIndex: fileIndex,
+          fileCount: fileCount,
+          fileName: fileName,
+          sourceHost: sourceHost,
         );
+      }
+      throw HttpException('HTTP ${response.statusCode}', uri: url);
+    }
+    final startingBytes = appending ? partLength : 0;
+    final totalBytes = _resolveTotalBytes(response, startingBytes);
+    if (appending) {
+      final range = RegExp(
+        r'^bytes (\d+)-(\d+)/(\d+)$',
+        caseSensitive: false,
+      ).firstMatch(response.headers['content-range'] ?? '');
+      final newValidator = strongEtag != null
+          ? response.headers['etag']
+          : response.headers['last-modified'];
+      if (range == null ||
+          int.tryParse(range[1]!) != partLength ||
+          int.tryParse(range[2]!) != totalBytes - 1 ||
+          totalBytes <= startingBytes ||
+          (newValidator != null && newValidator != validator)) {
+        await response.stream.listen(null).cancel();
+        await _deleteIfExists(metaFile);
+        throw const FormatException('下载位置不一致，请重新下载');
       }
     }
 
-    final startingBytes = appending ? partLength : 0;
-    final totalBytes = _resolveTotalBytes(response, startingBytes);
+    // Persist the validator before writing any bytes. On cancellation the next
+    // request can safely send Range + If-Range for this exact source.
+    if (!appending) await _deleteIfExists(partFile);
+    final etag =
+        response.headers['etag'] ?? (appending ? metadata['etag'] : null);
+    final modified =
+        response.headers['last-modified'] ??
+        (appending ? metadata['lastModified'] : null);
+    await metaFile.writeAsString(
+      jsonEncode({
+        'etag': ?etag,
+        'lastModified': ?modified,
+        'url': url.toString(),
+      }),
+      flush: true,
+    );
     var downloadedBytes = startingBytes;
     var speedBytesPerSecond = 0;
     var lastBytes = downloadedBytes;
@@ -382,8 +467,11 @@ class ModelAssetService {
       mode: appending ? FileMode.append : FileMode.write,
     );
     try {
-      await for (final chunk in response.stream) {
+      await for (final chunk in response.stream.timeout(idleLimit)) {
         _throwIfCancelled(shouldCancel);
+        if (totalBytes > 0 && downloadedBytes + chunk.length > totalBytes) {
+          throw const FormatException('模型文件长度异常');
+        }
         sink.add(chunk);
         downloadedBytes += chunk.length;
 
@@ -395,23 +483,19 @@ class ModelAssetService {
           speedStopwatch.reset();
         }
 
-        if (totalBytes > 0) {
-          onProgress?.call(
-            ModelDownloadProgress(
-              downloadedBytes: completedBytes + downloadedBytes,
-              totalBytes: completedBytes + totalBytes,
-              progress:
-                  (completedBytes + downloadedBytes) /
-                  (completedBytes + totalBytes),
-              speedBytesPerSecond: speedBytesPerSecond,
-              wasResumed: appending,
-              fileIndex: fileIndex,
-              fileCount: fileCount,
-              fileName: fileName,
-              sourceHost: sourceHost,
-            ),
-          );
-        }
+        onProgress?.call(
+          ModelDownloadProgress(
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes,
+            progress: totalBytes > 0 ? downloadedBytes / totalBytes : 0,
+            speedBytesPerSecond: speedBytesPerSecond,
+            wasResumed: appending,
+            fileIndex: fileIndex,
+            fileCount: fileCount,
+            fileName: fileName,
+            sourceHost: sourceHost,
+          ),
+        );
         _throwIfCancelled(shouldCancel);
       }
       await sink.flush();
@@ -419,17 +503,13 @@ class ModelAssetService {
       await sink.close();
     }
 
-    await metaFile.writeAsString(
-      jsonEncode({
-        if (response.headers['etag'] != null) 'etag': response.headers['etag'],
-        if (response.headers['last-modified'] != null)
-          'lastModified': response.headers['last-modified'],
-        'url': url.toString(),
-      }),
-    );
-
+    _throwIfCancelled(shouldCancel);
+    if (totalBytes > 0 && downloadedBytes != totalBytes) {
+      throw const FormatException('模型下载不完整，可重试续传');
+    }
     await _deleteIfExists(targetFile);
     await partFile.rename(targetFile.path);
+    await _deleteIfExists(metaFile);
     _logI(
       '模型文件下载完成: fileName=$fileName, bytes=$downloadedBytes, '
       '断点续传=$appending',
@@ -446,7 +526,9 @@ class ModelAssetService {
   }
 
   int _resolveTotalBytes(http.StreamedResponse response, int startingBytes) {
-    final contentRange = response.headers['content-range'];
+    final contentRange = response.statusCode == 206
+        ? response.headers['content-range']
+        : null;
     if (contentRange != null) {
       final slashIndex = contentRange.lastIndexOf('/');
       if (slashIndex >= 0 && slashIndex < contentRange.length - 1) {
@@ -454,21 +536,47 @@ class ModelAssetService {
         if (parsed != null && parsed > 0) return parsed;
       }
     }
-    final contentLength = response.contentLength ?? 0;
-    return startingBytes + contentLength;
+    final length = response.contentLength;
+    return length == null ? 0 : startingBytes + length;
   }
 
-  int? _resolveContentRangeStart(http.StreamedResponse response) {
-    final contentRange = response.headers['content-range'];
-    if (contentRange == null) return null;
-    final match = RegExp(r'bytes\s+(\d+)-').firstMatch(contentRange);
-    return int.tryParse(match?.group(1) ?? '');
-  }
+  // Read the selected ZIP without making a second copy of the weights.
+  // Check each output before promotion so short writes cannot look installed.
+  static Future<void> _extract(String zip, String output) =>
+      Isolate.run(() async {
+        final input = InputFileStream(zip);
+        try {
+          final archive = ZipDecoder().decodeStream(input);
+          if (archive.isEmpty) throw const FormatException('ZIP 为空或已损坏');
+          for (final entry in archive) {
+            if (entry.isSymbolicLink) {
+              throw const FormatException('模型包中包含链接');
+            }
+            if (!entry.isFile) continue;
+            final target = path.normalize(
+              path.join(output, entry.name.replaceAll('\\', '/')),
+            );
+            if (!path.isWithin(output, target)) {
+              throw const FormatException('模型包目录无效');
+            }
+            final file = File(target);
+            await file.parent.create(recursive: true);
+            final stream = OutputFileStream(target);
+            try {
+              entry.writeContent(stream);
+            } finally {
+              await stream.close();
+            }
+            if (await file.length() != entry.size) {
+              throw const FormatException('ZIP 文件不完整');
+            }
+          }
+        } finally {
+          await input.close();
+        }
+      });
 
-  Future<ModelInstallResult> _installZip(
-    File zipFile, {
-    required bool appOwnedZip,
-  }) async {
+  Future<ModelInstallResult> _installZip(File zipFile) async {
     final cacheDir = await _cacheDir();
     final extractDir = Directory(
       path.join(
@@ -481,11 +589,11 @@ class ModelAssetService {
       _logI('开始解压模型 ZIP: fileName=${path.basename(zipFile.path)}');
       await _deleteDirectoryIfExists(extractDir);
       await extractDir.create(recursive: true);
-      await extractFileToDisk(zipFile.path, extractDir.path);
+      await _extract(zipFile.path, extractDir.path);
 
       final extractedModelDir = await _findExtractedModelDir(extractDir);
       if (extractedModelDir == null) {
-        throw StateError('压缩包中未找到有效的 MNN 模型文件');
+        throw const FormatException('ZIP 中缺少完整的 MNN 模型文件');
       }
       _logI('模型 ZIP 解压校验通过: modelDir=${extractedModelDir.path}');
 
@@ -495,9 +603,6 @@ class ModelAssetService {
       );
     } finally {
       await _deleteDirectoryIfExists(extractDir);
-      if (appOwnedZip) {
-        await _deleteIfExists(zipFile);
-      }
     }
   }
 
@@ -526,6 +631,7 @@ class ModelAssetService {
       try {
         await _deleteDirectoryIfExists(backupDir);
         if (await finalDir.exists()) {
+          await disposeBeforeDelete?.call();
           await finalDir.rename(backupDir.path);
           backupCreated = true;
         }
@@ -579,7 +685,10 @@ class ModelAssetService {
     }
 
     final candidates = <Directory>[];
-    await for (final entity in extractDir.list(recursive: false)) {
+    await for (final entity in extractDir.list(
+      recursive: false,
+      followLinks: false,
+    )) {
       if (entity is Directory && await _isModelDirValid(entity)) {
         candidates.add(entity);
       }
@@ -601,7 +710,10 @@ class ModelAssetService {
   }
 
   Future<bool> _isModelFileValid(File file, String fileName) async {
-    if (!await file.exists()) return false;
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return false;
+    }
     final length = await file.length();
     if (length <= 0) return false;
     if (fileName == 'llm.mnn.weight') {
@@ -609,7 +721,7 @@ class ModelAssetService {
     }
     if (fileName == 'llm_config.json') {
       try {
-        jsonDecode(await file.readAsString());
+        if (jsonDecode(await file.readAsString()) is! Map) return false;
       } catch (_) {
         return false;
       }
@@ -654,7 +766,10 @@ class ModelAssetService {
   }
 
   Future<void> _copyDirectory(Directory source, Directory destination) async {
-    await for (final entity in source.list(recursive: false)) {
+    await for (final entity in source.list(
+      recursive: false,
+      followLinks: false,
+    )) {
       final targetPath = path.join(
         destination.path,
         path.basename(entity.path),
@@ -672,7 +787,7 @@ class ModelAssetService {
   Future<int> _directorySize(Directory dir) async {
     if (!await dir.exists()) return 0;
     var total = 0;
-    await for (final entity in dir.list(recursive: true)) {
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is File) {
         total += await entity.length();
       }
