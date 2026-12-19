@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -159,7 +160,7 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: Text(_getAppBarTitle()),
         actions: [
           if (_currentPath.isNotEmpty)

@@ -1,9 +1,11 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 
 void main() {
@@ -80,7 +82,7 @@ void main() {
     }
   });
 
-  testWidgets('真实 AppBar 在大一号正文下保留标题原字号与限幅', (tester) async {
+  testWidgets('真实 HyperBar 在大一号正文下保留标题原字号与限幅', (tester) async {
     late double enlargedBodySize;
     late double originalTitleSize;
     late double reportedAccessibilityScale;
@@ -104,7 +106,7 @@ void main() {
             );
           },
           home: Scaffold(
-            appBar: AppBar(
+            appBar: HyperBar(
               title: AppTypography.preserveOriginalSize(
                 child: Builder(
                   builder: (context) {

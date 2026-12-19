@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:receipt_tamer/core/services/pdfrx_font_service.dart';
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -260,10 +261,10 @@ class FullScreenImagePreview extends StatelessWidget {
     if (!file.existsSync()) {
       content = Scaffold(
         backgroundColor: Colors.black,
-        appBar: AppBar(
+        appBar: HyperBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: Colors.white),
+
           systemOverlayStyle: systemUiStyle,
         ),
         body: const Center(
@@ -274,13 +275,14 @@ class FullScreenImagePreview extends StatelessWidget {
       content = Scaffold(
         backgroundColor: Colors.black,
         extendBodyBehindAppBar: true,
-        appBar: AppBar(
+        appBar: HyperBar(
           backgroundColor: Colors.transparent,
-          elevation: 0,
-          iconTheme: const IconThemeData(color: Colors.white),
+
+          foregroundColor: Colors.white,
           systemOverlayStyle: systemUiStyle,
           actions: [
             HyperIconAction(
+              tooltip: '分享',
               icon: const HyperIcon(Icons.share),
               onPressed: () async {
                 try {
@@ -331,16 +333,17 @@ class FullScreenPdfPreview extends StatelessWidget {
     if (!file.existsSync()) {
       return Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,
-        appBar: AppBar(title: const Text('PDF 预览')),
+        appBar: HyperBar(title: const Text('PDF 预览')),
         body: const Center(child: Text('PDF文件不存在')),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: const Text('PDF 预览'),
         actions: [
           HyperIconAction(
+            tooltip: '分享',
             icon: const HyperIcon(Icons.share),
             onPressed: () async {
               try {

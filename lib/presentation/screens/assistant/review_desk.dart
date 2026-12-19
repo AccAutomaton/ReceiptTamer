@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -141,7 +142,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
       final total = task?.files.length ?? widget.files.length;
       final count = task?.done ?? 0;
       return Scaffold(
-        appBar: AppBar(title: const Text('处理单据')),
+        appBar: HyperBar(title: const Text('处理单据')),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -514,12 +515,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
   Widget build(BuildContext context) =>
       _instance != LedgerCoordinator.generation
       ? Scaffold(
-          appBar: AppBar(title: const Text('核对已结束')),
+          appBar: HyperBar(title: const Text('核对已结束')),
           body: const Center(child: Text('账本已还原，请重新选择单据。')),
         )
       : _receipt != null
       ? Scaffold(
-          appBar: AppBar(title: const Text('已自动保存')),
+          appBar: HyperBar(title: const Text('已自动保存')),
           body: const Center(child: Text('可返回助手查看本批回执和待办。')),
         )
       : _processing || _interruption != null
@@ -529,7 +530,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
           child: AbsorbPointer(
             absorbing: committing,
             child: Scaffold(
-              appBar: AppBar(
+              appBar: HyperBar(
                 title: Text(
                   linking
                       ? '核对关联'

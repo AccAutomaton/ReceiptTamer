@@ -11,6 +11,7 @@ import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -178,14 +179,14 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
     if (_isLoading) {
       return Scaffold(
-        appBar: AppBar(title: const Text(AppConstants.titleInvoiceDetail)),
+        appBar: HyperBar(title: const Text(AppConstants.titleInvoiceDetail)),
         body: const Center(child: HyperProgress()),
       );
     }
 
     if (_invoice == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text(AppConstants.titleInvoiceDetail)),
+        appBar: HyperBar(title: const Text(AppConstants.titleInvoiceDetail)),
         body: EmptyState(
           icon: Icons.description_outlined,
           title: _loadError ?? '发票不存在或已被删除',
@@ -205,9 +206,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         : null;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: const Text(AppConstants.titleInvoiceDetail),
-        elevation: 0,
+
         actions: [
           HyperIconAction(
             icon: const HyperIcon(Icons.edit),

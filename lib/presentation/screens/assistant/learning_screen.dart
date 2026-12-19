@@ -6,6 +6,7 @@ import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -218,8 +219,8 @@ class _LearningScreenState extends State<LearningScreen> {
         if (!popped && _selected != null) _back();
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: BackButton(onPressed: _back),
+        appBar: HyperBar(
+          leading: HyperBack(onPressed: _back),
           title: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(seller == null ? '自动保存与关联' : '核对店铺'),

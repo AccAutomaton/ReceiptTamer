@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -56,7 +58,7 @@ class QuickExportView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scale = AppTypography.accessibilityScaleOf(context);
     return GlassPageScaffold(
-      appBar: AppBar(title: Text('$material导出')),
+      appBar: HyperBar(title: Text('$material导出')),
       body: LayoutBuilder(
         builder: (context, bounds) {
           // Keep a usable viewport with the keyboard up or large type. The
@@ -425,11 +427,10 @@ class QuickExportFilters<T extends Enum> extends StatelessWidget {
           ],
         ),
         if (start != null || end != null)
-          Chip(
+          HyperDateTag(
             label: Text(dates),
             onDeleted: clearDates,
             deleteButtonTooltipMessage: '清除日期筛选',
-            deleteIcon: const HyperIcon(Icons.close_rounded, size: 18),
           ),
       ],
     );

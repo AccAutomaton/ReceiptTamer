@@ -7,6 +7,8 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/cleanup_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -230,7 +232,7 @@ class _InvoiceCleanupScreenState extends ConsumerState<InvoiceCleanupScreen> {
     final state = ref.watch(cleanupProvider);
 
     final page = Scaffold(
-      appBar: AppBar(title: const Text('选择要删除的发票')),
+      appBar: HyperBar(title: const Text('选择要删除的发票')),
       body: FloatingOverlayLayout(
         top: Column(
           mainAxisSize: MainAxisSize.min,
@@ -357,12 +359,12 @@ class _InvoiceCleanupScreenState extends ConsumerState<InvoiceCleanupScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Chip(
+              child: HyperDateTag(
                 label: Text(
                   '${DateFormatter.formatDisplay(state.startDate!)} - ${DateFormatter.formatDisplay(state.endDate!)}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                deleteIcon: const HyperIcon(Icons.close, size: 16),
+
                 onDeleted: isBusy
                     ? null
                     : () {

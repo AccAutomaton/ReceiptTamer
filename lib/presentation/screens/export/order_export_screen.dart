@@ -6,6 +6,8 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -123,7 +125,7 @@ class _OrderExportScreenState extends ConsumerState<OrderExportScreen> {
     final state = ref.watch(exportProvider);
 
     return GlassPageScaffold(
-      appBar: AppBar(title: const Text('选择要导出的订单')),
+      appBar: HyperBar(title: const Text('选择要导出的订单')),
       body: FloatingOverlayLayout(
         top: Column(
           mainAxisSize: MainAxisSize.min,
@@ -200,12 +202,12 @@ class _OrderExportScreenState extends ConsumerState<OrderExportScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Chip(
+              child: HyperDateTag(
                 label: Text(
                   '${DateFormatter.formatDisplay(state.startDate!)} - ${DateFormatter.formatDisplay(state.endDate!)}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                deleteIcon: const HyperIcon(Icons.close, size: 16),
+
                 onDeleted: () {
                   ref.read(exportProvider.notifier).clearDateRange();
                 },

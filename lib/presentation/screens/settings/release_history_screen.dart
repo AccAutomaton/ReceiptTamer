@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -206,7 +207,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('更新历史'), elevation: 0),
+      appBar: HyperBar(title: const Text('更新历史')),
       body: ScrollEdgeFog(
         showBottom: false,
         child: _buildBody(theme, colorScheme),

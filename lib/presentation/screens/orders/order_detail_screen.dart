@@ -9,6 +9,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -201,14 +202,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
     if (_isLoading) {
       return Scaffold(
-        appBar: AppBar(title: const Text(AppConstants.titleOrderDetail)),
+        appBar: HyperBar(title: const Text(AppConstants.titleOrderDetail)),
         body: const Center(child: HyperProgress()),
       );
     }
 
     if (_order == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text(AppConstants.titleOrderDetail)),
+        appBar: HyperBar(title: const Text(AppConstants.titleOrderDetail)),
         body: EmptyState(
           icon: Icons.receipt_long_outlined,
           title: _loadError ?? '订单不存在或已被删除',
@@ -229,9 +230,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final mealTime = DateFormatter.mealTimeFromString(order.mealTime);
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: const Text(AppConstants.titleOrderDetail),
-        elevation: 0,
+
         actions: [
           HyperIconAction(
             icon: const HyperIcon(Icons.edit),

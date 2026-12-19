@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 
@@ -221,10 +222,10 @@ class FullScreenImagePreview extends StatelessWidget {
     if (!file.existsSync()) {
       content = Scaffold(
         backgroundColor: Colors.black,
-        appBar: AppBar(
+        appBar: HyperBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: Colors.white),
+
           systemOverlayStyle: systemUiStyle,
         ),
         body: const Center(
@@ -235,13 +236,14 @@ class FullScreenImagePreview extends StatelessWidget {
       content = Scaffold(
         backgroundColor: Colors.black,
         extendBodyBehindAppBar: true,
-        appBar: AppBar(
+        appBar: HyperBar(
           backgroundColor: Colors.transparent,
-          elevation: 0,
-          iconTheme: const IconThemeData(color: Colors.white),
+
+          foregroundColor: Colors.white,
           systemOverlayStyle: systemUiStyle,
           actions: [
             HyperIconAction(
+              tooltip: '分享',
               icon: const HyperIcon(Icons.share),
               onPressed: () async {
                 try {

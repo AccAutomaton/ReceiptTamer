@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
@@ -506,15 +507,11 @@ class _ModelProviderCardState extends State<ModelProviderCard>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('本机用量', style: theme.textTheme.titleMedium),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('今日')),
-                ButtonSegment(value: true, label: Text('本月')),
-              ],
-              selected: {_month},
-              onSelectionChanged: (selection) =>
-                  setState(() => _month = selection.single),
+            HyperSegments<bool>(
+              compact: true,
+              options: const {false: '今日', true: '本月'},
+              selected: _month,
+              onChanged: (value) => setState(() => _month = value),
             ),
           ],
         ),

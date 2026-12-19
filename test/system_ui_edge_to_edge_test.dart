@@ -1,8 +1,11 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart'
     as invoice_preview;
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart'
@@ -72,7 +75,7 @@ void main() {
       );
 
       final expected = AppSystemUi.overlayStyleFor(Brightness.dark);
-      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      final appBar = tester.widget<HyperBar>(find.byType(HyperBar));
       final systemUiRegion = tester
           .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
             find.byKey(const ValueKey('full_screen_image_system_ui')),

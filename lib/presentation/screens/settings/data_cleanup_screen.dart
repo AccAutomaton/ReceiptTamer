@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -48,7 +49,7 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('清理数据')),
+      appBar: HyperBar(title: const Text('清理数据')),
       body: ScrollEdgeFog(
         showBottom: false,
         child: ListView(

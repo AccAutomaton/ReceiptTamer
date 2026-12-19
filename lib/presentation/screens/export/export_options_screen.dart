@@ -14,6 +14,7 @@ import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -83,7 +84,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         }
       },
       child: GlassPageScaffold(
-        appBar: AppBar(title: const Text('导出选项'), elevation: 0),
+        appBar: HyperBar(title: const Text('导出选项')),
         body: AbsorbPointer(
           absorbing: _isExporting,
           child: FloatingOverlayLayout(

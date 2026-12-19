@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -26,7 +27,7 @@ class ReimbursementCheckScreen extends ConsumerWidget {
     final notifier = ref.read(reimbursementProvider.notifier);
 
     return GlassPageScaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: const Text('检查关联'),
         actions: [
           if (state.hasRange)

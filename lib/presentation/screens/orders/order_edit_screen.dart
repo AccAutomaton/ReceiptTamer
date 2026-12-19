@@ -20,6 +20,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -647,11 +648,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     final isOcrButtonBusy = isRecognizing || isModelLoading;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: Text(
           isEditing ? AppConstants.titleOrderEdit : AppConstants.titleOrderAdd,
         ),
-        elevation: 0,
       ),
       body: ScrollEdgeFog(
         showBottom: false,

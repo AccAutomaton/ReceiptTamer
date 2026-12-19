@@ -4,6 +4,7 @@ import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_parser.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 
@@ -176,18 +177,10 @@ class _IntakeEditorState extends State<IntakeEditor> {
                   ],
                 ),
               if (!draft.isPdf)
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final value in [false, true])
-                      ChoiceChip(
-                        selected: value == _invoice,
-                        label: Text(value ? '发票' : '订单'),
-                        onSelected: (selected) {
-                          if (selected) setState(() => _load(value));
-                        },
-                      ),
-                  ],
+                HyperSegments<bool>(
+                  options: const {false: '订单', true: '发票'},
+                  selected: _invoice,
+                  onChanged: (value) => setState(() => _load(value)),
                 ),
               const SizedBox(height: 14),
               _field(_invoice ? '销售方' : '商家', _name),
@@ -200,17 +193,14 @@ class _IntakeEditorState extends State<IntakeEditor> {
               _field(_invoice ? '开票日期' : '订单日期', _date, date: true),
               if (!_invoice) ...[
                 Text('用餐时段', style: theme.textTheme.labelLarge),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final value in MealTime.values)
-                      ChoiceChip(
-                        selected: _meal == value,
-                        label: Text(DateFormatter.mealTimeToDisplayName(value)),
-                        onSelected: (selected) =>
-                            setState(() => _meal = selected ? value : null),
-                      ),
-                  ],
+                HyperSegments<MealTime>(
+                  options: {
+                    for (final meal in MealTime.values)
+                      meal: DateFormatter.mealTimeToDisplayName(meal),
+                  },
+                  selected: _meal,
+                  onClear: () => setState(() => _meal = null),
+                  onChanged: (value) => setState(() => _meal = value),
                 ),
                 const SizedBox(height: 14),
                 _field('实付配送费（可选）', _delivery, money: true),

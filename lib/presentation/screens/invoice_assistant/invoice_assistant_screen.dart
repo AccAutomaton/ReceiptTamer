@@ -7,6 +7,8 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
@@ -80,7 +82,7 @@ class _InvoiceAssistantScreenState
     final state = ref.watch(invoiceAssistantProvider);
 
     return GlassPageScaffold(
-      appBar: AppBar(title: const Text('待关联发票订单'), elevation: 0),
+      appBar: HyperBar(title: const Text('待关联发票订单')),
       body: FloatingOverlayLayout(
         top: Column(
           mainAxisSize: MainAxisSize.min,
@@ -159,9 +161,9 @@ class _InvoiceAssistantScreenState
       padding: const EdgeInsets.only(top: 8),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Chip(
+        child: HyperDateTag(
           label: Text(dateRangeStr),
-          deleteIcon: const HyperIcon(Icons.close, size: 16),
+
           onDeleted: () =>
               ref.read(invoiceAssistantProvider.notifier).clearDateRange(),
         ),

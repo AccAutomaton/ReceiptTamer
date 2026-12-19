@@ -7,6 +7,8 @@ import 'package:receipt_tamer/application/assistant/rewind.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -197,8 +199,8 @@ class _RewindScreenState extends State<RewindScreen> {
         if (!popped && _nested) _back();
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: BackButton(onPressed: _back),
+        appBar: HyperBar(
+          leading: HyperBack(onPressed: _back),
           title: Text(_preview ? (_redo ? '预览重做' : '预览回退') : '操作历史'),
           actions: [
             if (!_preview)
@@ -228,25 +230,18 @@ class _RewindScreenState extends State<RewindScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                         children: [
                           if (!_preview && widget.batch == null)
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                for (final chat in [false, true])
-                                  ChoiceChip(
-                                    label: Text(chat ? '对话回退' : '账本操作'),
-                                    selected: _chat == chat,
-                                    onSelected: _loading
-                                        ? null
-                                        : (selected) {
-                                            if (!selected) return;
-                                            setState(() {
-                                              _chat = chat;
-                                              _error = null;
-                                            });
-                                            if (!chat) _load();
-                                          },
-                                  ),
-                              ],
+                            HyperSegments<bool>(
+                              options: const {false: '账本操作', true: '对话回退'},
+                              selected: _chat,
+                              onChanged: _loading
+                                  ? null
+                                  : (chat) {
+                                      setState(() {
+                                        _chat = chat;
+                                        _error = null;
+                                      });
+                                      if (!chat) _load();
+                                    },
                             ),
                           if (_loading)
                             const HyperProgress.line()
@@ -418,24 +413,14 @@ class _RewindScreenState extends State<RewindScreen> {
         overflow: TextOverflow.ellipsis,
       );
       if (items.isNotEmpty || missing) {
-        yield Wrap(
-          spacing: 8,
-          children: [
-            for (final mode in _Mode.values)
-              ChoiceChip(
-                label: Text(switch (mode) {
-                  _Mode.both => '一起回退',
-                  _Mode.chat => '仅对话',
-                  _Mode.ledger => '仅账本',
-                }),
-                selected: _mode == mode,
-                onSelected: _saving
-                    ? null
-                    : (selected) {
-                        if (selected) setState(() => _mode = mode);
-                      },
-              ),
-          ],
+        yield HyperSegments<_Mode>(
+          options: const {
+            _Mode.both: '一起回退',
+            _Mode.chat: '仅对话',
+            _Mode.ledger: '仅账本',
+          },
+          selected: _mode,
+          onChanged: _saving ? null : (mode) => setState(() => _mode = mode),
         );
       }
     }

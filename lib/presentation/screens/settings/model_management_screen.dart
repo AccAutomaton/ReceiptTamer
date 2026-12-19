@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -457,7 +458,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.providerOnly ? '模型供应商' : '模型管理')),
+      appBar: HyperBar(title: Text(widget.providerOnly ? '模型供应商' : '模型管理')),
       body: ScrollEdgeFog(
         showBottom: false,
         child: HyperRefresh(

@@ -155,6 +155,21 @@ class HyperFieldTools extends InheritedWidget {
   bool updateShouldNotify(HyperFieldTools oldWidget) => false;
 }
 
+class HyperBarTools extends InheritedWidget {
+  const HyperBarTools({
+    super.key,
+    required this.ink,
+    required this.fill,
+    required super.child,
+  });
+  final Color ink;
+  final Color fill;
+
+  @override
+  bool updateShouldNotify(HyperBarTools oldWidget) =>
+      oldWidget.ink != ink || oldWidget.fill != fill;
+}
+
 class HyperIconAction extends StatelessWidget {
   const HyperIconAction({
     super.key,
@@ -187,6 +202,7 @@ class HyperIconAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
+    final bar = context.dependOnInheritedWidgetOfExactType<HyperBarTools>();
     final inField =
         context.dependOnInheritedWidgetOfExactType<HyperFieldTools>() != null;
     final filled = tone == HyperToolTone.filled;
@@ -206,30 +222,39 @@ class HyperIconAction extends StatelessWidget {
                   ? scheme.onPrimary
                   : inField
                   ? scheme.onSurfaceVariant
-                  : scheme.onSurface);
+                  : bar?.ink ?? scheme.onSurface);
     final side = size.clamp(48.0, double.infinity);
-    Widget result = MiuixIconButton(
-      onPressed: onPressed,
-      enabled: enabled,
-      minHeight: side,
-      minWidth: side,
-      cornerRadius: side / 2,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: fill,
-          shape: MiuixSquircleBorder(cornerRadius: radius ?? size / 2),
-        ),
-        child: SizedBox.square(
-          dimension: size,
-          child: Center(
-            child: IconTheme.merge(
-              data: IconThemeData(color: color, size: iconSize ?? 23),
-              child: icon,
-            ),
-          ),
-        ),
-      ),
+    final glyph = IconTheme.merge(
+      data: IconThemeData(color: color, size: iconSize ?? 23),
+      child: icon,
     );
+    Widget result = bar != null && tone == HyperToolTone.plain
+        ? MiuixGlassIconButton(
+            onPressed: onPressed,
+            size: side,
+            fill: bar.fill,
+            inheritTopBarMaterial: false,
+            shadow: null,
+            surfaceAlpha: MediaQuery.highContrastOf(context) ? 1 : .82,
+            child: glyph,
+          )
+        : MiuixIconButton(
+            onPressed: onPressed,
+            enabled: enabled,
+            minHeight: side,
+            minWidth: side,
+            cornerRadius: side / 2,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: fill,
+                shape: MiuixSquircleBorder(cornerRadius: radius ?? size / 2),
+              ),
+              child: SizedBox.square(
+                dimension: size,
+                child: Center(child: glyph),
+              ),
+            ),
+          );
     if (onPressed != null && onLongPress != null) {
       result = GestureDetector(onLongPress: onLongPress, child: result);
     }

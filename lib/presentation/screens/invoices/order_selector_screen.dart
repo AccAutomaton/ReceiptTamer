@@ -8,6 +8,8 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -266,9 +268,9 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: HyperBar(
         title: const Text('选择关联订单'),
-        elevation: 0,
+
         actions: [
           HyperAction(
             tone: HyperTone.text,
@@ -336,32 +338,17 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
           children: [
             // Invoice relation filter
             Expanded(
-              child: SegmentedButton<InvoiceRelationFilter>(
-                segments: const [
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.all,
-                    label: Text('全部'),
-                  ),
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.withoutInvoice,
-                    label: Text('未关联'),
-                  ),
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.withInvoice,
-                    label: Text('已关联'),
-                  ),
-                ],
-                selected: {_relationFilter},
-                onSelectionChanged: (Set<InvoiceRelationFilter> selection) {
-                  setState(() => _relationFilter = selection.first);
+              child: HyperSegments<InvoiceRelationFilter>(
+                options: const {
+                  InvoiceRelationFilter.all: '全部',
+                  InvoiceRelationFilter.withoutInvoice: '未关联',
+                  InvoiceRelationFilter.withInvoice: '已关联',
+                },
+                selected: _relationFilter,
+                onChanged: (value) {
+                  setState(() => _relationFilter = value);
                   _loadOrders();
                 },
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  textStyle: WidgetStateProperty.all(
-                    const TextStyle(fontSize: 12),
-                  ),
-                ),
               ),
             ),
 
@@ -393,9 +380,9 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
       padding: const EdgeInsets.only(top: 8),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Chip(
+        child: HyperDateTag(
           label: Text(dateRangeStr),
-          deleteIcon: const HyperIcon(Icons.close, size: 16),
+
           onDeleted: _clearDateFilter,
         ),
       ),

@@ -9,6 +9,8 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -57,7 +59,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final colorScheme = theme.colorScheme;
 
     return GlassPageScaffold(
-      appBar: AppBar(title: const Text(AppConstants.titleExport), elevation: 0),
+      appBar: HyperBar(title: const Text(AppConstants.titleExport)),
       body: FloatingOverlayLayout(
         top: Column(
           mainAxisSize: MainAxisSize.min,
@@ -136,12 +138,12 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Chip(
+              child: HyperDateTag(
                 label: Text(
                   '${DateFormatter.formatDisplay(_startDate!)} - ${DateFormatter.formatDisplay(_endDate!)}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                deleteIcon: const HyperIcon(Icons.close, size: 16),
+
                 onDeleted: _clearDateRange,
               ),
             ),

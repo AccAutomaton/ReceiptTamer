@@ -9,6 +9,7 @@ import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -42,7 +43,7 @@ class ShareTargetScreen extends ConsumerWidget {
     final hasMixed = service.hasMixedTypes(sharedItems);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('导入分享内容'), elevation: 0),
+      appBar: HyperBar(title: const Text('导入分享内容')),
       body: SafeArea(
         child: Column(
           children: [

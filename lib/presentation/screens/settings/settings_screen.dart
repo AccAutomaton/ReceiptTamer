@@ -12,6 +12,7 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
@@ -262,7 +263,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final colorScheme = theme.colorScheme;
 
     return GlassPageScaffold(
-      appBar: AppBar(title: const Text('设置'), elevation: 0),
+      appBar: HyperBar(title: const Text('设置')),
       body: ScrollEdgeFog(
         topHeight: 16,
         bottomHeight: 34,

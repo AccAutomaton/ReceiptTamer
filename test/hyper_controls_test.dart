@@ -3,11 +3,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 
 void main() {
+  testWidgets('窄屏和大字的分段选项均可阅读和切换', (tester) async {
+    for (final scale in [1.0, 2.0]) {
+      var selection = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: SizedBox(
+                width: scale == 1 ? 350 : 280,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return HyperSegments<int>(
+                      options: const {1: '一起回退', 2: '仅对话', 3: '仅账本'},
+                      selected: selection,
+                      onChanged: (value) => setState(() => selection = value),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(MiuixGlassSegmentedTabRow),
+        scale == 1 ? findsOneWidget : findsNothing,
+      );
+      final choice = find.text('仅账本');
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      expect(selection, 3);
+      expect(find.text('一起回退'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('开关可点文字、点滑块或拖动，每次只执行一次', (tester) async {
     final changes = <bool>[];
     var enabled = false;

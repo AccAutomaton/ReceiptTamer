@@ -10,6 +10,7 @@ import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -250,7 +251,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
         }
       },
       child: GlassPageScaffold(
-        appBar: AppBar(title: const Text('导出完成')),
+        appBar: HyperBar(title: const Text('导出完成')),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
