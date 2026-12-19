@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_theme.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 
 const Key ledgerGoldenBoundaryKey = ValueKey('ledger_golden_boundary');
@@ -104,7 +105,10 @@ extension LedgerGoldenTester on WidgetTester {
             platformBrightness: variant.brightness,
             textScaler: TextScaler.linear(variant.textScale),
           );
-          return MediaQuery(data: media, child: appChild!);
+          return MediaQuery(
+            data: media,
+            child: HyperTheme(child: appChild!),
+          );
         },
         home: RepaintBoundary(key: ledgerGoldenBoundaryKey, child: child),
       ),

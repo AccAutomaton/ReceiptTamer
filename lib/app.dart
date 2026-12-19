@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_theme.dart';
 
 import 'application/assistant/task_hub.dart';
 import 'router/app_router.dart';
@@ -193,7 +194,7 @@ class _AppState extends ConsumerState<App> {
         value: AppSystemUi.overlayStyleFor(Theme.of(context).brightness),
         child: AppTypography.applyUiTextSize(
           context: context,
-          child: child ?? const SizedBox.shrink(),
+          child: HyperTheme(child: child ?? const SizedBox.shrink()),
         ),
       ),
       onNavigationNotification: _handleNavigationNotification,

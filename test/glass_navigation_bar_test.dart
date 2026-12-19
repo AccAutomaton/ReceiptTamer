@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 void main() {
@@ -129,25 +130,45 @@ void main() {
 
     expect(find.text('新增'), findsNothing);
     expect(find.byIcon(Icons.add_rounded), findsNothing);
+    final nav = tester.widget<MiuixGlassNavigationBar>(
+      find.byType(MiuixGlassNavigationBar),
+    );
     final island = tester.widget<GlassSurface>(
       find.byKey(const ValueKey('glass_nav_island')),
     );
     expect(island.blurSigma, lessThanOrEqualTo(12));
     expect(island.preset, GlassSurfacePreset.navigation);
     expect(island.boxShadow, isNull);
-
-    final selection = find.byKey(const ValueKey('navigation-selection'));
-    expect(selection, findsOneWidget);
-    expect(
-      tester.getCenter(selection).dx,
-      tester.getCenter(find.text('首页')).dx,
-    );
+    expect(nav.selectedIndex, 0);
+    expect(nav.items.map((item) => item.label), ['首页', '订单', '助手', '发票', '报销']);
+    expect(nav.alpha, inExclusiveRange(0, 1));
+    expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.byType(AssistantSymbol), findsOneWidget);
     for (final label in ['首页', '订单', '助手', '发票', '报销']) {
       await tester.tap(find.text(label));
     }
     expect(selections, [0, 1, 2, 3, 4]);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('按住底栏滑动，松开时只切换到最终项目，取消不切换', (tester) async {
+    final selected = <int>[];
+    await pumpDock(tester, onSelect: selected.add);
+    for (final cancel in [true, false]) {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('首页')),
+      );
+      await gesture.moveTo(tester.getCenter(find.text('助手')));
+      await gesture.moveTo(tester.getCenter(find.text('发票')));
+      expect(selected, isEmpty);
+      if (cancel) {
+        await gesture.cancel();
+      } else {
+        await gesture.up();
+      }
+      await tester.pumpAndSettle();
+    }
+    expect(selected, [3]);
   });
 
   testWidgets('TalkBack 可以操作所有标签，并获知助手位置和选中状态', (tester) async {

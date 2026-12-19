@@ -1,7 +1,8 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 part 'navigation_symbols.dart';
 
@@ -33,7 +34,7 @@ class GlassNavigationBar extends StatelessWidget {
   final ValueChanged<int> onDestinationSelected;
 
   static const double islandHeight = AppGlassTokens.navHeight;
-  static const double compactIslandHeight = 64;
+  static const double compactIslandHeight = 60;
   static const double gap = 10;
 
   static bool _compact(BuildContext context) =>
@@ -90,172 +91,104 @@ class GlassNavigationBar extends StatelessWidget {
   }
 
   Widget _buildIsland(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final solid = MediaQuery.highContrastOf(context);
+    final dark = AppPalette.isDark(context);
+    final active = solid
+        ? colors.onPrimary
+        : dark
+        ? const Color(0xFFADD2FF)
+        : const Color(0xFF0458CF);
+
+    final nav = MiuixGlassNavigationBar(
+      height: _height(context),
+      selectedIndex: selectedIndex,
+      onSelect: onDestinationSelected,
+      alpha: AppGlassTokens.navigationFillFor(context).a,
+      shadow: null,
+      selectedColor: active,
+      unselectedColor: colors.onSurface,
+      indicatorColor: solid
+          ? colors.primary
+          : colors.primary.withValues(alpha: dark ? .22 : .11),
+      indicatorPressedColor: solid
+          ? colors.primary
+          : colors.primary.withValues(alpha: .24),
+      items: [
+        for (final tab in MainDestination.values)
+          MiuixGlassNavigationItem(
+            label: tab.label,
+            icon: Center(
+              child: SizedBox.square(
+                dimension: tab == MainDestination.assistant ? 27 : 24,
+                child: tab == MainDestination.assistant
+                    ? (solid && tab.index == selectedIndex
+                          ? Icon(Icons.auto_awesome_rounded, color: active)
+                          : const AssistantSymbol())
+                    : CustomPaint(
+                        painter: _NavigationSymbol(
+                          tab,
+                          tab.index == selectedIndex
+                              ? active
+                              : colors.onSurface,
+                          tab.index == selectedIndex,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    // Keep sampling live during kinetic scrolling. A full-screen
+    // MiuixLayerBackdropCapture would snapshot every frame on the UI thread.
     return GlassSurface(
       key: const ValueKey('glass_nav_island'),
       borderRadius: BorderRadius.circular(AppRadii.nav),
-      fillColor: AppGlassTokens.navigationFillFor(context),
-      blurSigma: AppGlassTokens.navigationBlur,
       preset: GlassSurfacePreset.navigation,
-      padding: const EdgeInsets.all(6),
+      blurSigma: AppGlassTokens.navigationBlur,
+      fillColor: Colors.transparent,
+      edgeIntensity: .84,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _NavigationIndicator(selectedIndex: selectedIndex),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final destination in MainDestination.values)
-                Expanded(
-                  child: _NavButton(
-                    key: ValueKey('glass_nav_${destination.name}'),
-                    destination: destination,
-                    selected: destination.index == selectedIndex,
-                    onTap: () => onDestinationSelected(destination.index),
-                  ),
-                ),
-            ],
+          // Miuix measures the system font scale at 1sp for its 11/16sp labels.
+          ExcludeSemantics(
+            child: AppTypography.preserveOriginalSize(child: nav),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavigationIndicator extends StatelessWidget {
-  const _NavigationIndicator({required this.selectedIndex});
-  final int selectedIndex;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = AppPalette.isDark(context);
-    final highContrast = MediaQuery.highContrastOf(context);
-    return AnimatedAlign(
-      alignment: AlignmentDirectional(
-        2 * selectedIndex / (MainDestination.values.length - 1) - 1,
-        0,
-      ),
-      duration: AppMotion.adaptive(context, AppMotion.emphasized),
-      curve: AppMotion.curve,
-      child: FractionallySizedBox(
-        widthFactor: 1 / MainDestination.values.length,
-        heightFactor: 1,
-        child: DecoratedBox(
-          key: const ValueKey('navigation-selection'),
-          decoration: BoxDecoration(
-            color: highContrast ? Theme.of(context).colorScheme.primary : null,
-            gradient: highContrast
-                ? null
-                : LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: dark
-                        ? const [Color(0x8A4F6994), Color(0x6B385180)]
-                        : const [Color(0xC0DBEAFF), Color(0x98C3DCFF)],
-                  ),
-            borderRadius: BorderRadius.circular(AppRadii.nav),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavButton extends StatelessWidget {
-  const _NavButton({
-    super.key,
-    required this.destination,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final MainDestination destination;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final assistant = destination == MainDestination.assistant;
-    final radius = BorderRadius.circular(AppRadii.nav);
-    final largeText = MediaQuery.textScalerOf(context).scale(10) > 16;
-    final highContrast = MediaQuery.highContrastOf(context);
-    final foreground = selected
-        ? highContrast
-              ? colors.onPrimary
-              : AppPalette.isDark(context)
-              ? const Color(0xFFBBDCFF)
-              : const Color(0xFF004CC4)
-        : colors.onSurface;
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: destination.label,
-      hint: assistant ? '打开单据助手对话' : null,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: AnimatedContainer(
-        duration: AppMotion.adaptive(context, AppMotion.fast),
-        curve: AppMotion.curve,
-        decoration: BoxDecoration(borderRadius: radius),
-        transformAlignment: Alignment.center,
-        transform: Matrix4.diagonal3Values(
-          selected ? 1.035 : 1,
-          selected ? 1.035 : 1,
-          1,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: onTap,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+          // Miuix handles sliding across tabs. Retain full-height screen
+          // reader targets and the app's tap-again shortcut for the active tab.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox.square(
-                  dimension: largeText
-                      ? 22
-                      : assistant
-                      ? 27
-                      : 24,
-                  child: assistant
-                      ? highContrast && selected
-                            ? Icon(
-                                Icons.auto_awesome_rounded,
-                                color: foreground,
-                                size: 22,
-                              )
-                            : const AssistantSymbol()
-                      : CustomPaint(
-                          painter: _NavigationSymbol(
-                            destination,
-                            foreground,
-                            selected,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 2),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      destination.label,
-                      maxLines: 1,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: foreground,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        height: 1.1,
+                for (final tab in MainDestination.values)
+                  Expanded(
+                    child: Semantics(
+                      key: ValueKey('glass_nav_${tab.name}'),
+                      container: true,
+                      button: true,
+                      selected: tab.index == selectedIndex,
+                      label: tab.label,
+                      hint: tab == MainDestination.assistant
+                          ? '打开单据助手对话'
+                          : null,
+                      onTap: () => onDestinationSelected(tab.index),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        excludeFromSemantics: true,
+                        onTap: tab.index == selectedIndex
+                            ? () => onDestinationSelected(tab.index)
+                            : null,
+                        child: const SizedBox.expand(),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

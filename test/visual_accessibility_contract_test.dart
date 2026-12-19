@@ -151,20 +151,11 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
 
-      final animatedFinder = find.ancestor(
-        of: find.text('订单'),
-        matching: find.byType(AnimatedContainer),
-      );
-      expect(
-        tester.widget<AnimatedContainer>(animatedFinder).duration,
-        AppMotion.fast,
-      );
-
       await pumpNavigation(theme: theme, disableAnimations: true);
-      expect(
-        tester.widget<AnimatedContainer>(animatedFinder).duration,
-        Duration.zero,
-      );
+      await tester.tap(find.text('报销'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.binding.transientCallbackCount, 0);
     }
   });
 

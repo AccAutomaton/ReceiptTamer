@@ -812,7 +812,7 @@ class AppGlassTokens {
   static const lightNavigation = Color(0x66FFFFFF);
   static const darkNavigation = Color(0x80232429);
   static const navigationBlur = 7.0;
-  static const navHeight = 66.0;
+  static const navHeight = 62.0;
 
   static Color navigationFillFor(BuildContext context) =>
       MediaQuery.highContrastOf(context)

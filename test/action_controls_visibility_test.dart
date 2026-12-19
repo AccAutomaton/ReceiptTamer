@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -170,20 +171,18 @@ void main() {
     expect(iconStyle.foregroundColor!.resolve(<WidgetState>{}), AppPalette.ink);
 
     final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
-    final material = tester.widget<Material>(
-      find.descendant(of: assistant, matching: find.byType(Material)).first,
+    await tester.pumpAndSettle();
+    final nav = find.byType(MiuixGlassNavigationBar);
+    final control = tester.widget<MiuixGlassNavigationBar>(nav);
+    expect(control.shadow, isNull);
+    expect(control.selectedIndex, MainDestination.assistant.index);
+    final indicator = find.descendant(
+      of: nav,
+      matching: find.byType(AnimatedContainer),
     );
-    expect(material.elevation, 0);
-    final button = tester.widget<AnimatedContainer>(
-      find.descendant(of: assistant, matching: find.byType(AnimatedContainer)),
-    );
-    final fill = button.decoration! as BoxDecoration;
-    expect(fill.color, isNull);
+    expect(indicator, findsOneWidget);
     expect(find.byType(AssistantSymbol), findsOneWidget);
-    expect(
-      tester.getCenter(find.byKey(const ValueKey('navigation-selection'))),
-      tester.getCenter(assistant),
-    );
+    expect(tester.getCenter(indicator), tester.getCenter(assistant));
     expect(
       find.descendant(of: assistant, matching: find.byType(GlassSurface)),
       findsNothing,
