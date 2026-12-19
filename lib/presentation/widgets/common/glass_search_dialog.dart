@@ -1,10 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 Future<String?> showGlassSearchDialog({
   required BuildContext context,
@@ -68,97 +67,25 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      shadowColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: RepaintBoundary(
-          child: GlassSurface(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            fillColor: AppGlassTokens.sheetFillFor(context),
-            blurSigma: 12,
-            preset: GlassSurfacePreset.dialog,
-            borderRadius: BorderRadius.circular(AppRadii.glassLarge),
-            edgeIntensity: 0.48,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppPalette.actionSoftFillFor(
-                          context,
-                          alpha: 0.82,
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadii.control),
-                        border: Border.all(
-                          color: AppPalette.actionOutlineFor(
-                            context,
-                            alpha: 0.34,
-                          ),
-                        ),
-                      ),
-                      child: HyperIcon(
-                        Icons.search,
-                        color: AppPalette.actionPrimaryFor(context),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                AppTextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  hint: widget.hint,
-                  prefixIcon: HyperIcon(
-                    Icons.search,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    AppButton(
-                      text: '取消',
-                      type: AppButtonType.text,
-                      onPressed: () => Navigator.of(context).pop(),
-                      isDense: true,
-                    ),
-                    const SizedBox(width: 8),
-                    AppButton(
-                      text: '搜索',
-                      icon: const HyperIcon(Icons.search, size: 18),
-                      onPressed: _submit,
-                      isDense: true,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
+    return GlassAlertDialog(
+      title: Text(widget.title),
+      scrollable: true,
+      content: AppTextField(
+        controller: _controller,
+        focusNode: _focusNode,
+        hint: widget.hint,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _submit(),
       ),
+      actions: [
+        AppButton(
+          text: '取消',
+          type: AppButtonType.text,
+          onPressed: () => Navigator.pop(context),
+          isDense: true,
+        ),
+        AppButton(text: '搜索', onPressed: _submit, isDense: true),
+      ],
     );
   }
 }

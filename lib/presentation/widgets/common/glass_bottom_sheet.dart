@@ -1,8 +1,7 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
@@ -14,9 +13,10 @@ Future<T?> showGlassBottomSheet<T>({
     context: context,
     useRootNavigator: true,
     useSafeArea: true,
+    isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.34),
-    builder: builder,
+    builder: (context) => SafeArea(top: false, child: builder(context)),
   );
 }
 
@@ -102,7 +102,28 @@ class GlassBottomSheet extends StatelessWidget {
           blurSigma: 10,
           borderRadius: borderRadius,
           edgeIntensity: 0.48,
-          child: Padding(padding: padding, child: child),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 9, bottom: 3),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: .18),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: const SizedBox(width: 38, height: 4),
+                  ),
+                ),
+              ),
+              Flexible(
+                child: Padding(padding: padding, child: child),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -128,40 +149,27 @@ class GlassActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: AppEntityTokens.fillFor(context),
-      borderRadius: BorderRadius.circular(AppRadii.card),
-      clipBehavior: Clip.antiAlias,
-      child: HyperPress(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              FeatureIcon(icon, color: color, size: 38),
-              const SizedBox(width: 12),
-              Expanded(child: Text(title, style: theme.textTheme.bodyLarge)),
-              if (value != null) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    value!,
-                    textAlign: TextAlign.end,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppPalette.textSecondaryFor(context),
-                    ),
+    return MiuixArrowPreference(
+      title: title,
+      startAction: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 7),
+        child: FeatureIcon(icon, color: color, size: 38),
+      ),
+      insideMargin: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      endActions: value == null
+          ? null
+          : [
+              Flexible(
+                child: Text(
+                  value!,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-              ],
-              const SizedBox(width: 8),
-              HyperIcon(
-                Icons.chevron_right_rounded,
-                color: theme.colorScheme.outline,
               ),
             ],
-          ),
-        ),
-      ),
+      onClick: onTap,
     );
   }
 }

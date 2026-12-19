@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
@@ -428,90 +427,79 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     showGlassBottomSheet<void>(
       context: context,
       builder: (context) => GlassBottomSheet(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(AppRadii.chip),
-                ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('筛选订单', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              HyperPreference(
+                leading: const HyperIcon(Icons.list),
+                title: const Text('全部订单'),
+                onTap: () {
+                  _applyRelationFilter(_OrderLedgerFilter.all);
+                  Navigator.pop(context);
+                },
               ),
-            ),
-            Text('筛选订单', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            HyperPreference(
-              leading: const HyperIcon(Icons.list),
-              title: const Text('全部订单'),
-              onTap: () {
-                _applyRelationFilter(_OrderLedgerFilter.all);
-                Navigator.pop(context);
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.today),
-              title: const Text('今日订单'),
-              onTap: () {
-                setState(() {
-                  _activeFilter = _OrderLedgerFilter.custom;
-                  _selectedMonthRange = null;
-                  _activeSearchQuery = null;
-                  _isTodayFilter = true;
-                });
-                ref.read(orderProvider.notifier).loadTodayOrders();
-                Navigator.pop(context);
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.calendar_month),
-              title: const Text('本月订单'),
-              onTap: () {
-                final now = DateTime.now();
-                setState(() {
-                  _activeFilter = _OrderLedgerFilter.month;
-                  _selectedMonthRange = MonthRangeResult(
-                    startDate: DateTime(now.year, now.month),
-                    endDate: DateTime(now.year, now.month + 1, 0),
-                  );
-                  _activeSearchQuery = null;
-                  _isTodayFilter = false;
-                });
-                ref.read(orderProvider.notifier).loadThisMonthOrders();
-                Navigator.pop(context);
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.date_range),
-              title: const Text('按月份范围'),
-              onTap: () async {
-                Navigator.pop(context);
-                await _pickMonthRange();
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.link_off),
-              title: const Text('未关联发票'),
-              onTap: () {
-                _applyRelationFilter(_OrderLedgerFilter.unlinked);
-                Navigator.pop(context);
-              },
-            ),
-            HyperPreference(
-              leading: const HyperIcon(Icons.link),
-              title: const Text('已关联发票'),
-              onTap: () {
-                _applyRelationFilter(_OrderLedgerFilter.linked);
-                Navigator.pop(context);
-              },
-            ),
-          ],
+              HyperPreference(
+                leading: const HyperIcon(Icons.today),
+                title: const Text('今日订单'),
+                onTap: () {
+                  setState(() {
+                    _activeFilter = _OrderLedgerFilter.custom;
+                    _selectedMonthRange = null;
+                    _activeSearchQuery = null;
+                    _isTodayFilter = true;
+                  });
+                  ref.read(orderProvider.notifier).loadTodayOrders();
+                  Navigator.pop(context);
+                },
+              ),
+              HyperPreference(
+                leading: const HyperIcon(Icons.calendar_month),
+                title: const Text('本月订单'),
+                onTap: () {
+                  final now = DateTime.now();
+                  setState(() {
+                    _activeFilter = _OrderLedgerFilter.month;
+                    _selectedMonthRange = MonthRangeResult(
+                      startDate: DateTime(now.year, now.month),
+                      endDate: DateTime(now.year, now.month + 1, 0),
+                    );
+                    _activeSearchQuery = null;
+                    _isTodayFilter = false;
+                  });
+                  ref.read(orderProvider.notifier).loadThisMonthOrders();
+                  Navigator.pop(context);
+                },
+              ),
+              HyperPreference(
+                leading: const HyperIcon(Icons.date_range),
+                title: const Text('按月份范围'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _pickMonthRange();
+                },
+              ),
+              HyperPreference(
+                leading: const HyperIcon(Icons.link_off),
+                title: const Text('未关联发票'),
+                onTap: () {
+                  _applyRelationFilter(_OrderLedgerFilter.unlinked);
+                  Navigator.pop(context);
+                },
+              ),
+              HyperPreference(
+                leading: const HyperIcon(Icons.link),
+                title: const Text('已关联发票'),
+                onTap: () {
+                  _applyRelationFilter(_OrderLedgerFilter.linked);
+                  Navigator.pop(context);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

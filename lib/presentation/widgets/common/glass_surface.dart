@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
@@ -127,51 +128,54 @@ class _GlassMaterial extends StatelessWidget {
         child: child,
       );
     }
-    final surfaceBody = DecoratedBox(
-      decoration: BoxDecoration(
-        color: highContrast && isFloating
-            ? AppEntityTokens.fillFor(context)
-            : fillColor,
-        borderRadius: borderRadius,
-        border: isFloating || borderColor != null
-            ? Border.all(color: rim, width: 0.8)
-            : null,
-        gradient: isFloating && edge > 0 && !highContrast
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.alphaBlend(
-                    Colors.white.withValues(
-                      alpha: (isDark ? 0.07 : 0.42) * edge,
-                    ),
-                    fillColor,
-                  ),
-                  fillColor,
-                  Color.alphaBlend(
-                    Colors.white.withValues(
-                      alpha: (isDark ? 0.02 : 0.14) * edge,
-                    ),
-                    fillColor,
-                  ),
-                ],
-                stops: const [0, 0.6, 1],
-              )
-            : null,
-      ),
-      // Keep ink from tiles and actions above the glass fill.
+    if (!isFloating || highContrast) {
+      final shape = MiuixGlassShape(borderRadius: borderRadius);
+      return ClipPath(
+        clipper: ShapeBorderClipper(shape: shape),
+        child: MiuixSurface(
+          color: highContrast && isFloating
+              ? AppEntityTokens.fillFor(context)
+              : fillColor,
+          cornerRadius: borderRadius.topLeft.x,
+          border: borderColor != null || highContrast && isFloating
+              ? Border.all(color: rim, width: .8)
+              : null,
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
+      );
+    }
+    final shape = MiuixGlassShape(
+      borderRadius: borderRadius,
+      smoothing: preset == GlassSurfacePreset.floating ? .55 : 1,
+    );
+    final large =
+        preset == GlassSurfacePreset.dialog ||
+        preset == GlassSurfacePreset.sheet;
+    final panel = MiuixGlassPanel(
+      shape: shape,
+      fill: fillColor,
+      shading: false,
+      shadow: null,
+      stroke: edge <= 0
+          ? null
+          : large
+          ? MiuixGlassStrokes.big(isDark)
+          : MiuixGlassStrokes.small(isDark),
       child: Material(type: MaterialType.transparency, child: child),
     );
-    final clippedBody = !isFloating || highContrast || effectiveBlurSigma <= 0
-        ? surfaceBody
-        : BackdropFilter.grouped(
-            filter: ui.ImageFilter.blur(
-              sigmaX: effectiveBlurSigma,
-              sigmaY: effectiveBlurSigma,
+    // Clip the live blur to exactly the same path that draws the glass edge.
+    // Sampling the whole screen each frame isn't needed for a local overlay.
+    return ClipPath(
+      clipper: ShapeBorderClipper(shape: shape),
+      child: effectiveBlurSigma <= 0
+          ? panel
+          : BackdropFilter.grouped(
+              filter: ui.ImageFilter.blur(
+                sigmaX: effectiveBlurSigma,
+                sigmaY: effectiveBlurSigma,
+              ),
+              child: panel,
             ),
-            child: surfaceBody,
-          );
-
-    return ClipRRect(borderRadius: borderRadius, child: clippedBody);
+    );
   }
 }

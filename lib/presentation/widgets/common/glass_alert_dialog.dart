@@ -34,79 +34,103 @@ class GlassAlertDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final borderRadius =
-        _borderRadiusFromShape() ?? BorderRadius.circular(AppRadii.glassLarge);
-    final body = _buildBody(theme, colorScheme);
+    final media = MediaQuery.of(context);
+    final radius = _borderRadiusFromShape() ?? BorderRadius.circular(32);
+    final centered =
+        media.size.shortestSide >= 600 ||
+        media.orientation == Orientation.landscape;
+    final caption = title == null
+        ? null
+        : Padding(
+            padding: titlePadding ?? const EdgeInsets.fromLTRB(22, 22, 22, 0),
+            child: DefaultTextStyle.merge(
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w500,
+              ),
+              child: Semantics(header: true, child: title!),
+            ),
+          );
+    final body = content == null
+        ? null
+        : Padding(
+            padding:
+                contentPadding ??
+                EdgeInsets.fromLTRB(22, title == null ? 20 : 14, 22, 12),
+            child: DefaultTextStyle.merge(
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface,
+                height: 1.46,
+              ),
+              child: content!,
+            ),
+          );
+    final commands = actions;
+    final footer = commands == null || commands.isEmpty
+        ? null
+        : Padding(
+            padding:
+                actionsPadding ?? const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: HyperDialogActions(
+              child: _DialogButtons(children: commands),
+            ),
+          );
     return Dialog(
+      alignment: centered ? Alignment.center : Alignment.bottomCenter,
       backgroundColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      insetPadding: insetPadding ?? const EdgeInsets.symmetric(horizontal: 32),
+      insetPadding:
+          insetPadding ??
+          EdgeInsets.symmetric(horizontal: centered ? 24 : 12, vertical: 12),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: 500),
         child: RepaintBoundary(
           child: GlassSurface(
-            borderRadius: borderRadius,
+            borderRadius: radius,
             fillColor: AppGlassTokens.sheetFillFor(context),
             blurSigma: 12,
             preset: GlassSurfacePreset.dialog,
-            edgeIntensity: 0.48,
-            child: scrollable ? SingleChildScrollView(child: body) : body,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scale = MediaQuery.textScalerOf(context).scale(16);
+                final short = constraints.maxHeight < scale * 9 + 116;
+                if (short) {
+                  return SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [?caption, ?body, ?footer],
+                    ),
+                  );
+                }
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!scrollable && caption != null) caption,
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (scrollable && caption != null) caption,
+                            ?body,
+                          ],
+                        ),
+                      ),
+                    ),
+                    ?footer,
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildBody(ThemeData theme, ColorScheme colorScheme) {
-    final children = <Widget>[];
-
-    if (title != null) {
-      children.add(
-        Padding(
-          padding: titlePadding ?? const EdgeInsets.fromLTRB(24, 22, 24, 0),
-          child: DefaultTextStyle.merge(
-            style: theme.textTheme.titleLarge,
-            child: title!,
-          ),
-        ),
-      );
-    }
-
-    if (content != null) {
-      final contentWidget = DefaultTextStyle.merge(
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurface,
-        ),
-        child: content!,
-      );
-
-      children.add(
-        Padding(
-          padding: contentPadding ?? const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: contentWidget,
-        ),
-      );
-    }
-
-    if (actions != null && actions!.isNotEmpty) {
-      children.add(
-        Padding(
-          padding: actionsPadding ?? const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: HyperDialogActions(
-            child: OverflowBar(
-              alignment: MainAxisAlignment.center,
-              spacing: 8,
-              overflowSpacing: 8,
-              children: actions!,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Column(mainAxisSize: MainAxisSize.min, children: children);
   }
 
   BorderRadius? _borderRadiusFromShape() {
@@ -116,5 +140,40 @@ class GlassAlertDialog extends StatelessWidget {
       if (radius is BorderRadius) return radius;
     }
     return null;
+  }
+}
+
+class _DialogButtons extends StatelessWidget {
+  const _DialogButtons({required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.textScalerOf(context).scale(16);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            children.length > 2 || size * 5 + 36 > constraints.maxWidth / 2;
+        if (stacked) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                children[i],
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(child: children[i]),
+            ],
+          ],
+        );
+      },
+    );
   }
 }

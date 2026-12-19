@@ -15,6 +15,39 @@ import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dar
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 void main() {
+  testWidgets('小屏大字下能滚动到末项并启用已关联筛选', (tester) async {
+    _setViewport(tester);
+    tester.view.physicalSize = const Size(340, 460);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          invoiceRepositoryProvider.overrideWithValue(
+            _InvoiceListRepository(_manyInvoices),
+          ),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: const InvoicesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('筛选'));
+    await tester.pumpAndSettle();
+    final last = find.text('已关联订单');
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('筛选发票'), findsNothing);
+    expect(find.bySemanticsLabel('清除筛选：已关联'), findsOneWidget);
+  });
   testWidgets('发票筛选条在账页滚动时保持固定', (tester) async {
     _setViewport(tester);
 

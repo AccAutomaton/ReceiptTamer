@@ -1,7 +1,9 @@
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
@@ -35,16 +37,9 @@ void main() {
       ),
     );
     expect(find.byType(BackdropFilter), findsNothing);
-    final surfaces = tester.widgetList<DecoratedBox>(
-      find.descendant(
-        of: find.byType(GlassSurface),
-        matching: find.byType(DecoratedBox),
-      ),
-    );
-    expect(
-      surfaces.map((w) => (w.decoration as BoxDecoration).color),
-      contains(AppEntityTokens.lightFill),
-    );
+    final surface = tester.widget<MiuixSurface>(find.byType(MiuixSurface));
+    expect(surface.color, AppEntityTokens.lightFill);
+    expect(surface.color!.a, 1);
     expect(
       AppGlassTokens.lightFill.a,
       lessThan(AppGlassTokens.lightModalFill.a),
@@ -69,10 +64,22 @@ void main() {
 
     expect(find.text('玻璃内容'), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.byType(ClipRRect), findsOneWidget);
-
-    final clip = tester.widget<ClipRRect>(find.byType(ClipRRect).first);
-    expect(clip.borderRadius, BorderRadius.circular(24));
+    final clip = tester.widget<ClipPath>(
+      find.descendant(
+        of: find.byType(GlassSurface),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ClipPath &&
+              widget.clipper is ShapeBorderClipper &&
+              (widget.clipper! as ShapeBorderClipper).shape is MiuixGlassShape,
+        ),
+      ),
+    );
+    final path = clip.clipper! as ShapeBorderClipper;
+    expect(
+      (path.shape as MiuixGlassShape).resolve(TextDirection.ltr),
+      BorderRadius.circular(24),
+    );
   });
 
   testWidgets('panel surface uses an opaque flat entity default', (
@@ -86,31 +93,12 @@ void main() {
       ),
     );
 
-    final decorations = find
-        .descendant(
-          of: find.byType(GlassSurface),
-          matching: find.byType(DecoratedBox),
-        )
-        .evaluate()
-        .map((element) => (element.widget as DecoratedBox).decoration)
-        .whereType<BoxDecoration>();
-    final decoration = decorations.firstWhere(
-      (decoration) => decoration.color == AppEntityTokens.lightFill,
-    );
-
-    expect(decoration.color, AppEntityTokens.lightFill);
-    expect(decoration.color!.a, 1);
-    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.glassLarge));
-    expect(decoration.border, isNull);
-    expect(decoration.gradient, isNull);
-    expect(decoration.boxShadow, isNull);
-    expect(
-      find.descendant(
-        of: find.byType(GlassSurface),
-        matching: find.byType(ColoredBox),
-      ),
-      findsNothing,
-    );
+    final surface = tester.widget<MiuixSurface>(find.byType(MiuixSurface));
+    expect(surface.color, AppEntityTokens.lightFill);
+    expect(surface.color!.a, 1);
+    expect(surface.cornerRadius, AppRadii.glassLarge);
+    expect(surface.border, isNull);
+    expect(surface.shadowElevation, 0);
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
@@ -129,17 +117,8 @@ void main() {
     );
 
     final opaqueFill = tester
-        .widgetList<DecoratedBox>(
-          find.descendant(
-            of: find.byType(GlassSurface),
-            matching: find.byType(DecoratedBox),
-          ),
-        )
-        .map((widget) => widget.decoration)
-        .whereType<BoxDecoration>()
-        .map((decoration) => decoration.color)
-        .whereType<Color>()
-        .firstWhere((color) => color.a == 1);
+        .widget<MiuixSurface>(find.byType(MiuixSurface))
+        .color!;
     expect(opaqueFill.a, 1);
     expect(find.byType(BackdropFilter), findsNothing);
   });
@@ -171,18 +150,13 @@ void main() {
         backdropFilter.filter,
         ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
       );
-      final decoration = tester
-          .widgetList<DecoratedBox>(
-            find.descendant(
-              of: find.byType(GlassSurface),
-              matching: find.byType(DecoratedBox),
-            ),
-          )
-          .map((widget) => widget.decoration)
-          .whereType<BoxDecoration>()
-          .firstWhere((value) => value.color == fillColor);
-      expect(decoration.color!.a, inInclusiveRange(0.8, 0.95));
-      expect(decoration.boxShadow, isNull);
+      final glass = tester.widget<MiuixGlassPanel>(
+        find.byType(MiuixGlassPanel),
+      );
+      expect(glass.fill, fillColor);
+      expect(glass.fill!.a, inInclusiveRange(.8, .95));
+      expect(glass.shadow, isNull);
+      expect(glass.stroke, isNotNull);
     }
 
     await pumpPreset(GlassSurfacePreset.floating);
