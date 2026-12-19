@@ -238,7 +238,7 @@
       "id": "25-cleanup-mode",
       "kind": "route",
       "location": "/settings/cleanup",
-      "title": "清理数据",
+      "title": "数据清理",
       "fixture": "ledger_july_redacted_v1",
       "states": ["ready", "warning", "dark"]
     },

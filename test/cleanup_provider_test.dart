@@ -407,12 +407,40 @@ void main() {
       expect(find.text('Shop 2'), findsOneWidget);
       expect(find.text('¥20.00'), findsOneWidget);
       final button = find.widgetWithText(HyperAction, '确认删除');
-      await tester.scrollUntilVisible(button, -120, scrollable: list);
+      expect(button.hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(find.text('其中 1 条订单在筛选范围外。'), findsOneWidget);
-      expect(find.text('删除订单金额合计：¥30.00'), findsOneWidget);
+      expect(find.text('2 条订单'), findsOneWidget);
+      expect(find.text('同时删除 1 张发票'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(Dialog), matching: find.text('¥30.00')),
+        findsNWidgets(2),
+      );
+      final review = find.text('核对明细');
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('直接选择 · 1 条订单'), findsOneWidget);
+      final scroll = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(
+        find.text('筛选范围外 · 1 条订单'),
+        120,
+        scrollable: scroll,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Seller 7'),
+        120,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('同时删除 · 1 张发票'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('取消'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

@@ -20,7 +20,9 @@ import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
-import 'package:receipt_tamer/presentation/widgets/common/relation_candidate.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+
+import 'cleanup_review.dart';
 
 class CleanupScreen extends ConsumerStatefulWidget {
   const CleanupScreen({super.key, required this.mode});
@@ -31,6 +33,7 @@ class CleanupScreen extends ConsumerStatefulWidget {
 }
 
 class _CleanupScreenState extends ConsumerState<CleanupScreen> {
+  bool _initialized = false;
   bool _checking = false;
   bool _changing = false;
 
@@ -48,6 +51,7 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _initialized = true;
       _actions.setMode(widget.mode);
       _actions.loadAvailableItems();
     });
@@ -60,27 +64,66 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
       initialStartDate: state.startDate,
       initialEndDate: state.endDate,
     );
-    if (result != null && mounted) {
-      await _actions.setDateRange(result.startDate, result.endDate);
-    }
+    if (result == null || !mounted) return;
+    await _applyDates(result.startDate, result.endDate);
   }
 
-  Future<void> _change(Future<String?> Function() update) async {
+  Future<void> _applyDates(DateTime? start, DateTime? end) async {
+    final state = ref.read(cleanupProvider);
+    if (state.startDate == start && state.endDate == end) return;
+    if (state.totalSelectedCount > 0) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => GlassAlertDialog(
+          title: Text(start == null ? '清除日期筛选？' : '更换日期？'),
+          content: Text(
+            '将取消勾选 ${state.totalSelectedCount} $_unit$_noun，单据仍会保留。',
+          ),
+          actions: [
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            HyperAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('继续'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          proceed != true ||
+          !identical(state, ref.read(cleanupProvider))) {
+        return;
+      }
+    }
+    await _actions.setDateRange(start, end);
+  }
+
+  Future<void> _change(Future<void> Function() update) async {
     if (_changing || _checking) return;
     setState(() => _changing = true);
     try {
-      final message = await update();
-      if (message != null && mounted) {
-        AppNotice.show(
-          context,
-          message,
-          tone: AppNoticeTone.linkage,
-          duration: const Duration(seconds: 2),
-        );
+      await update();
+      if (mounted && ref.read(cleanupProvider).errorMessage != null) {
+        _showError();
       }
     } finally {
       if (mounted) setState(() => _changing = false);
     }
+  }
+
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _showError() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   bool _canDelete(CleanupState state) =>
@@ -97,17 +140,26 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
     if (!_canDelete(state)) return;
     setState(() => _checking = true);
     try {
-      final int relatedCount;
+      AppNotice.dismissPassive();
+      final RelatedRecords linked;
       try {
-        relatedCount = _orders
-            ? await _actions.getRelatedInvoiceCount()
-            : await _actions.getRelatedOrderCount();
+        linked = await _actions.reviewRelated();
+      } on LedgerChanged {
+        if (!mounted) return;
+        _showError();
+        AppNotice.warning(context, '账本已变化，请重新选择');
+        await _actions.loadAvailableItems();
+        return;
       } catch (error, trace) {
         logService.e(LogConfig.moduleUi, '核对清理范围失败', error, trace);
         if (mounted) AppNotice.error(context, '无法核对关联记录，请重试');
         return;
       }
       if (!mounted || !identical(state, ref.read(cleanupProvider))) return;
+      final relatedCount = linked.invoices.length + linked.orders.length;
+      final relatedAmount =
+          linked.invoices.fold<double>(0, (sum, i) => sum + i.totalAmount) +
+          linked.orders.fold<double>(0, (sum, o) => sum + o.amount);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => GlassAlertDialog(
@@ -116,7 +168,10 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('确定要删除 ${state.totalSelectedCount} $_unit$_noun吗？'),
+              _amountLine(
+                '${state.totalSelectedCount} $_unit$_noun',
+                state.selectedTotalAmount,
+              ),
               if (state.cascadeIds.isNotEmpty)
                 Text(
                   '直接选择 ${state.visibleSelectedIds.length} $_unit，关联带入 ${state.cascadeIds.length} $_unit。',
@@ -126,13 +181,27 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                   '其中 ${state.hiddenCascadeCount} $_unit$_noun在筛选范围外。',
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-              Text(
-                '删除$_noun金额合计：${DateFormatter.formatAmount(state.selectedTotalAmount)}',
+              if (relatedCount > 0) ...[
+                const SizedBox(height: 10),
+                if (state.deleteRelatedItems)
+                  _amountLine(
+                    '同时删除 $relatedCount ${_orders ? '张' : '条'}$_other',
+                    relatedAmount,
+                    warning: true,
+                  )
+                else
+                  Text(
+                    '保留 $relatedCount ${_orders ? '张' : '条'}关联$_other，仅解除关联。',
+                  ),
+              ],
+              HyperAction(
+                tone: HyperTone.text,
+                padding: EdgeInsets.zero,
+                icon: const HyperIcon(Icons.list_alt_rounded),
+                onPressed: () => showCleanupReview(context, state, linked),
+                child: const Text('核对明细'),
               ),
-              if (state.deleteRelatedItems && relatedCount > 0)
-                Text('将同时删除 $relatedCount ${_orders ? '张' : '条'}关联$_other。'),
-              const SizedBox(height: 12),
-              const Text('此操作不可撤销。'),
+              const Text('删除后无法恢复。'),
             ],
           ),
           actions: [
@@ -158,18 +227,39 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
       if (!mounted) return;
       final current = ref.read(cleanupProvider);
       if (result == null) {
-        if (current.errorMessage != null) {
-          AppNotice.error(context, '删除失败：${current.errorMessage}');
-        }
+        _showError();
         return;
       }
       final shouldLeave =
-          _available(current) == 0 && current.refreshWarningMessage == null;
+          _available(current) == 0 &&
+          current.startDate == null &&
+          current.refreshWarningMessage == null;
       await _showResultDialog(result);
       if (mounted && shouldLeave) context.pop();
     } finally {
       if (mounted) setState(() => _checking = false);
     }
+  }
+
+  Widget _amountLine(String label, double amount, {bool warning = false}) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.titleMedium?.copyWith(
+      color: warning ? theme.colorScheme.error : theme.colorScheme.onSurface,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
+          children: [
+            Text(label, style: style),
+            Text(DateFormatter.formatAmount(amount), style: style),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _showResultDialog(CleanupResult result) async {
@@ -190,13 +280,10 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                 Text('已删除 ${result.invoicesDeleted} 张发票'),
               Text('已删除 ${result.filesDeleted} 个文件'),
               if (result.spaceFreedBytes > 0)
-                Text('释放空间: ${_formatBytes(result.spaceFreedBytes)}'),
+                Text('释放空间 ${_formatBytes(result.spaceFreedBytes)}'),
               if (result.filesFailedToDelete > 0) ...[
                 const SizedBox(height: 8),
-                Text(
-                  '${result.filesFailedToDelete} 个附件未能删除，'
-                  '数据已安全清理，可稍后清理孤儿文件。',
-                ),
+                Text('${result.filesFailedToDelete} 个附件未能删除，单据记录已清理。'),
               ],
             ],
           ),
@@ -239,13 +326,17 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(cleanupProvider);
+    final data = ref.watch(cleanupProvider);
+    final state = _initialized && data.mode == widget.mode
+        ? data
+        : CleanupState(mode: widget.mode, isLoading: true);
     final busy = state.isLoading || state.isDeleting || _changing || _checking;
     final hasItems = _available(state) > 0;
     final hidden = state.cascadeIds.difference(state.visibleIds);
     final colors = Theme.of(context).colorScheme;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final summary = _buildSummary(state);
+    final hasSelection =
+        state.totalSelectedCount > 0 && state.errorMessage == null;
     return PopScope(
       canPop: !state.isDeleting,
       onPopInvokedWithResult: (didPop, result) {
@@ -270,19 +361,20 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
           bottom: false,
           child: LayoutBuilder(
             builder: (context, bounds) {
-              final inline =
+              final compact =
                   bounds.maxHeight < 380 ||
                   scale > 1.4 ||
                   bounds.maxWidth < 334;
               return FloatingOverlayLayout(
-                bottom: inline ? null : summary,
+                bottomMargin: EdgeInsets.fromLTRB(12, 0, 12, compact ? 6 : 12),
+                overlayPadding: EdgeInsets.all(compact ? 6 : 12),
+                bottom: hasSelection
+                    ? _buildSummary(state, compact: compact)
+                    : null,
                 bodyBuilder: (context, padding) => CustomScrollView(
+                  controller: _scroll,
                   slivers: [
-                    _buildControls(
-                      state,
-                      busy: busy,
-                      summary: inline ? summary : null,
-                    ),
+                    _buildControls(state, busy: busy),
                     if (state.isLoading)
                       const SliverToBoxAdapter(
                         child: Padding(
@@ -290,14 +382,26 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                           child: Center(child: HyperProgress()),
                         ),
                       )
-                    else if (!hasItems)
+                    else if (!hasItems &&
+                        state.errorMessage == null &&
+                        state.refreshWarningMessage == null)
                       SliverToBoxAdapter(
                         child: EmptyState(
-                          icon: Icons.inbox_outlined,
-                          title: '暂无$_noun数据',
+                          icon: _orders
+                              ? Icons.receipt_long_rounded
+                              : Icons.article_rounded,
+                          title: state.startDate != null
+                              ? '所选日期内没有$_noun'
+                              : '暂无$_noun数据',
+                          actionLabel: state.startDate != null
+                              ? '清除日期筛选'
+                              : null,
+                          onAction: state.startDate != null && !busy
+                              ? () => _applyDates(null, null)
+                              : null,
                         ),
                       )
-                    else ...[
+                    else if (hasItems) ...[
                       if (hidden.isNotEmpty) ...[
                         SliverToBoxAdapter(
                           child: Padding(
@@ -354,7 +458,7 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                     ],
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: inline
+                        height: !hasSelection
                             ? MediaQuery.paddingOf(context).bottom + 16
                             : padding.bottom,
                       ),
@@ -369,17 +473,14 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
     );
   }
 
-  Widget _buildControls(
-    CleanupState state, {
-    required bool busy,
-    required Widget? summary,
-  }) {
+  Widget _buildControls(CleanupState state, {required bool busy}) {
     final hasItems = _available(state) > 0;
     final total = state.totalSelectedCount;
+    final all = hasItems && state.visibleIds.every(state.isSelected);
     final colors = Theme.of(context).colorScheme;
     return SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -391,10 +492,7 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                 value: state.deleteRelatedItems,
                 onChanged: busy
                     ? null
-                    : (_) => _change(() async {
-                        await _actions.toggleDeleteRelatedItems();
-                        return null;
-                      }),
+                    : (_) => _change(_actions.toggleDeleteRelatedItems),
               ),
             ),
             const SizedBox(height: 8),
@@ -407,9 +505,11 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: busy || !hasItems
                       ? null
-                      : () => _change(_actions.selectAll),
+                      : () => _change(
+                          all ? _actions.invertSelection : _actions.selectAll,
+                        ),
                   icon: const HyperIcon(Icons.select_all, size: 18),
-                  child: const Text('全选'),
+                  child: Text(all ? '取消全选' : '全选'),
                 ),
                 HyperAction(
                   tone: HyperTone.text,
@@ -434,49 +534,47 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
                 alignment: Alignment.centerLeft,
                 child: HyperDateTag(
                   label: Text(
-                    '${DateFormatter.formatDisplay(state.startDate!)} - ${DateFormatter.formatDisplay(state.endDate!)}',
+                    DateUtils.isSameDay(state.startDate, state.endDate)
+                        ? DateFormatter.formatDisplay(state.startDate!)
+                        : '${DateFormatter.formatDisplay(state.startDate!)} 至 ${DateFormatter.formatDisplay(state.endDate!)}',
                   ),
-                  onDeleted: busy ? null : _actions.clearDateRange,
+                  onDeleted: busy ? null : () => _applyDates(null, null),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    '当前范围 ${_available(state)} $_unit',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  Text(
-                    '直接选择 ${state.visibleSelectedIds.length} $_unit',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (total > 0 && state.deleteRelatedItems)
+            if (hasItems)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
                     Text(
-                      '关联带入 ${state.cascadeIds.length} $_unit',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: colors.tertiary),
+                      '当前范围 ${_available(state)} $_unit',
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                ],
+                    if (total > 0)
+                      Text(
+                        '直接选择 ${state.visibleSelectedIds.length} $_unit',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (state.cascadeIds.isNotEmpty)
+                      Text(
+                        '关联带入 ${state.cascadeIds.length} $_unit',
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: colors.tertiary),
+                      ),
+                  ],
+                ),
               ),
-            ),
             if (state.errorMessage case final message?)
-              _notice(
-                '操作失败：$message',
-                '重试',
-                busy ? null : _actions.loadAvailableItems,
-              ),
+              _notice(message, '重试', busy ? null : _actions.loadAvailableItems),
             if (state.refreshWarningMessage case final message?)
               _notice(
                 message,
                 '重试刷新',
                 busy ? null : _actions.retryRefreshAfterCleanup,
               ),
-            if (summary != null)
-              AppCard(margin: EdgeInsets.zero, child: summary),
           ],
         ),
       ),
@@ -523,15 +621,6 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
         : hidden
         ? state.cascadeInvoices[id]
         : state.availableInvoices[index!];
-    final rawDate = order?.orderDate ?? invoice?.invoiceDate;
-    final date = rawDate == null ? null : DateTime.tryParse(rawDate);
-    final formatted = date == null
-        ? rawDate ?? '-'
-        : DateFormatter.formatDisplay(date);
-    final mealTime = DateFormatter.mealTimeToDisplayName(
-      DateFormatter.mealTimeFromString(order?.mealTime),
-    );
-    final name = order?.shopName ?? invoice?.sellerName ?? '';
     final count =
         (_orders ? state.orderInvoiceCount[id] : state.invoiceOrderCount[id]) ??
         0;
@@ -541,18 +630,11 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
     ].join(' · ');
     void toggle() => _change(() => _actions.toggleSelection(id));
     if (order == null && invoice == null) return Text('$_noun #$id');
-    return RelationCandidate(
-      showChevron: false,
+    return CleanupReceipt(
+      order: order,
+      invoice: invoice,
       selected: selected,
       selectionColor: cascade ? colors.tertiary : null,
-      title: name.isNotEmpty
-          ? name
-          : _orders
-          ? '未命名店铺'
-          : '未填写销售方',
-      date: _orders ? '$formatted $mealTime' : formatted,
-      number: order?.orderNumber ?? invoice!.invoiceNumber,
-      amount: order?.amount ?? invoice!.totalAmount,
       status: status.isEmpty
           ? null
           : Text(
@@ -571,24 +653,37 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
     );
   }
 
-  Widget _buildSummary(CleanupState state) {
-    final colors = Theme.of(context).colorScheme;
+  Widget _buildSummary(CleanupState state, {required bool compact}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final hidden = state.hiddenCascadeCount;
-    final totals = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    final count = state.totalSelectedCount;
+    final amount = DateFormatter.formatAmount(state.selectedTotalAmount);
+    final labels = [
+      Text(
+        compact ? '$count $_unit$_noun' : '将删除 $count $_unit$_noun',
+        style: theme.textTheme.titleSmall,
+      ),
+      if (hidden > 0)
         Text(
-          '将删除 ${state.totalSelectedCount} $_unit$_noun',
-          style: Theme.of(context).textTheme.titleSmall,
+          '含范围外 $hidden $_unit',
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
         ),
-        if (hidden > 0)
-          Text('含范围外 $hidden $_unit', style: TextStyle(color: colors.error)),
-        Text(
-          '合计: ${DateFormatter.formatAmount(state.selectedTotalAmount)}',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-      ],
+      Text(amount, style: theme.textTheme.bodyMedium),
+    ];
+    final totals = Semantics(
+      liveRegion: true,
+      child: compact
+          ? Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              children: labels,
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: labels,
+            ),
     );
     final action = HyperAction(
       backgroundColor: colors.error,
@@ -598,20 +693,45 @@ class _CleanupScreenState extends ConsumerState<CleanupScreen> {
               dimension: 16,
               child: HyperProgress(strokeWidth: 2, color: Colors.white),
             )
+          : compact
+          ? null
           : const HyperIcon(Icons.delete_outline),
-      child: Text(state.isDeleting ? '删除中...' : '确认删除'),
+      child: Text(state.isDeleting ? '删除中…' : '确认删除'),
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        if (bounds.maxWidth <
-            MediaQuery.textScalerOf(context).scale(16) * 16 + 40) {
+        final unit = MediaQuery.textScalerOf(context).scale(16);
+        if (bounds.maxWidth < unit * 10 + 56) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [totals, const SizedBox(height: 8), action],
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  children: [
+                    Text('$count $_unit', style: theme.textTheme.bodySmall),
+                    if (hidden > 0)
+                      Text(
+                        '范围外 $hidden $_unit',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.error,
+                        ),
+                      ),
+                    Text(amount, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              action,
+            ],
           );
         }
         return Row(
           children: [
+            const SizedBox(width: 6),
             Expanded(child: totals),
             const SizedBox(width: 8),
             action,
