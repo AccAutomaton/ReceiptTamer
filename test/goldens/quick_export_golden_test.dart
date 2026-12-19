@@ -1,0 +1,213 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/screens/export/invoice_quick_select_screen.dart';
+import 'package:receipt_tamer/presentation/screens/export/meal_proof_order_select_screen.dart';
+
+import 'fixtures/ledger_visual_fixtures.dart';
+import 'harness/ledger_golden_harness.dart';
+
+class _Invoices extends LedgerFixtureInvoiceRepository {
+  _Invoices()
+    : super(
+        items: [
+          for (var i = 1; i <= 12; i++)
+            Invoice(
+              id: i,
+              sellerName: i == 1 ? '山野餐饮管理有限公司（城南分公司）' : '云帆餐饮第 $i 分店',
+              invoiceNumber: '2026070900000000${1300 + i}',
+              totalAmount: 12.50 + i,
+              invoiceDate: '2026-07-09',
+              createdAt: '2026-07-09T12:00:00',
+            ),
+        ],
+      );
+
+  @override
+  Future<List<Invoice>> search({
+    String? keyword,
+    String? invoiceNumber,
+    String? sellerName,
+    int? orderId,
+    double? minAmount,
+    double? maxAmount,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? hasLinkedOrder,
+    int? limit,
+    int? offset,
+  }) async => items
+      .where(
+        (item) => hasLinkedOrder == null || item.id!.isOdd == hasLinkedOrder,
+      )
+      .toList();
+
+  @override
+  Future<Map<int, int>> getOrderCountsForInvoices(List<int> invoiceIds) async =>
+      {for (final id in invoiceIds) id: id.isOdd ? 2 : 0};
+}
+
+class _Orders extends LedgerFixtureOrderRepository {
+  @override
+  Future<List<Order>> searchWithInvoiceRelation({
+    String? keyword,
+    double? minAmount,
+    double? maxAmount,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? hasInvoice,
+    int? excludeInvoiceId,
+  }) async => items
+      .where((item) => hasInvoice == null || item.hasInvoice == hasInvoice)
+      .toList();
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  Widget page,
+  LedgerGoldenVariant variant,
+) async {
+  addTearDown(tester.resetLedgerGoldenView);
+  await tester.pumpLedgerGolden(
+    variant: variant,
+    child: ProviderScope(
+      overrides: [
+        invoiceRepositoryProvider.overrideWithValue(_Invoices()),
+        orderRepositoryProvider.overrideWithValue(_Orders()),
+      ],
+      child: Builder(
+        builder: (context) =>
+            AppTypography.applyUiTextSize(context: context, child: page),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUpAll(loadLedgerGoldenFonts);
+
+  testWidgets('快捷发票导出在关联筛选后保留隐藏选择、合计与时间标注', (tester) async {
+    final variant = LedgerGoldenVariants.androidRegularLight;
+    await _pump(tester, const InvoiceQuickSelectScreen(), variant);
+    await tester.tap(find.text('山野餐饮管理有限公司（城南分公司）'));
+    await tester.tap(find.text('标注订单时间'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 张'), findsOneWidget);
+    expect(find.text('合计 ¥13.50'), findsOneWidget);
+    await expectLater(
+      find.byKey(ledgerGoldenBoundaryKey),
+      matchesGoldenFile('baselines/quick-invoices-${variant.fileStem}.png'),
+    );
+    await tester.tap(find.text('未关联订单').first);
+    await tester.pumpAndSettle();
+    expect(find.text('筛选外 1 张'), findsOneWidget);
+    expect(find.text('合计 ¥13.50'), findsOneWidget);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 7 张'), findsOneWidget);
+    await tester.tap(find.text('反选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 张'), findsOneWidget);
+    await tester.tap(find.byTooltip('清空选择'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 张'), findsOneWidget);
+    final scroll = find.byType(CustomScrollView);
+    await tester.drag(scroll, const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    final last = find.text('云帆餐饮第 12 分店');
+    expect(last.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(last).dy,
+      lessThan(tester.getTopLeft(find.text('标注订单时间')).dy),
+    );
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('合计 ¥24.50'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('键盘弹出时可搜索、清除并回到关联筛选，时间标注保持不变', (tester) async {
+    const variant = LedgerGoldenVariant(
+      id: 'android_compact',
+      size: Size(360, 720),
+      brightness: Brightness.light,
+      textScale: 1.3,
+    );
+    await _pump(tester, const InvoiceQuickSelectScreen(), variant);
+    await tester.tap(find.text('标注订单时间'));
+    await tester.pumpAndSettle();
+
+    final search = find.byType(TextField);
+    await tester.tap(search);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.enterText(search, '第 10 分店');
+    await tester.pumpAndSettle();
+    expect(find.text('云帆餐饮第 10 分店'), findsOneWidget);
+    expect(find.text('云帆餐饮第 2 分店'), findsNothing);
+    await tester.enterText(search, '不存在的记录');
+    await tester.pumpAndSettle();
+    expect(find.text('没有找到符合条件的发票'), findsOneWidget);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已关联订单').first);
+    await tester.pumpAndSettle();
+    expect(find.text('当前 6 / 共 12 张'), findsOneWidget);
+    final time = find
+        .ancestor(
+          of: find.text('标注订单时间'),
+          matching: find.byType(MergeSemantics),
+        )
+        .first;
+    expect(
+      tester
+          .widget<Checkbox>(
+            find.descendant(of: time, matching: find.byType(Checkbox)),
+          )
+          .value,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('快捷用餐证明在小屏和大字时能选择、编辑备注与打开详情入口', (tester) async {
+    const variant = LedgerGoldenVariant(
+      id: 'android_compact',
+      size: Size(360, 800),
+      brightness: Brightness.dark,
+      textScale: 2,
+    );
+    await _pump(tester, const MealProofOrderSelectScreen(), variant);
+    await tester.tap(find.text('添加备注'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '项目午餐');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('项目午餐'), findsOneWidget);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 3 笔'), findsOneWidget);
+    expect(find.text('合计 ¥154.64'), findsOneWidget);
+    await expectLater(
+      find.byKey(ledgerGoldenBoundaryKey),
+      matchesGoldenFile('baselines/quick-orders-${variant.fileStem}.png'),
+    );
+    await tester.tap(find.text('无发票'));
+    await tester.pumpAndSettle();
+    expect(find.text('筛选外 2 笔'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -680));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('查看订单详情').hitTestable(), findsOneWidget);
+    expect(find.text('导出用餐证明').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

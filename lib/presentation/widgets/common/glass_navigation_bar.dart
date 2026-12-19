@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 part 'navigation_symbols.dart';
 
@@ -59,7 +60,6 @@ class GlassNavigationBar extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final horizontal = (width * 0.066).clamp(12.0, 32.0);
     final bottom = _bottom(context);
-    final surface = Theme.of(context).colorScheme.surface;
     return Stack(
       alignment: Alignment.bottomCenter,
       children: [
@@ -70,22 +70,7 @@ class GlassNavigationBar extends StatelessWidget {
           right: 0,
           bottom: 0,
           height: bottom + 6,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    surface.withValues(alpha: 0),
-                    surface.withValues(alpha: 0.62),
-                    surface.withValues(alpha: 0.84),
-                  ],
-                  stops: const [0, 0.55, 1],
-                ),
-              ),
-            ),
-          ),
+          child: const GestureAreaFade(),
         ),
         SafeArea(
           top: false,

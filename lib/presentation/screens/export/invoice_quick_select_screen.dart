@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
+import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
@@ -16,11 +15,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
-import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/persistent_selection.dart';
 
@@ -70,7 +65,7 @@ class _InvoiceQuickSelectScreenState
   void initState() {
     super.initState();
     // 独立发票导出默认查看全部发票；日期在这里仅是可选筛选。
-    Future(() => _loadInvoices());
+    _loadInvoices();
   }
 
   @override
@@ -197,7 +192,7 @@ class _InvoiceQuickSelectScreenState
       initialEndDate: _endDate,
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _startDate = result.startDate;
         _endDate = result.endDate;
@@ -356,537 +351,77 @@ class _InvoiceQuickSelectScreenState
 
   @override
   Widget build(BuildContext context) {
-    return GlassPageScaffold(
-      appBar: AppBar(title: const Text('发票导出'), elevation: 0),
-      body: FloatingOverlayLayout(
-        top: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildFilterSection(context),
-            if (_startDate != null || _endDate != null)
-              _buildDateFilterChip(context),
-            _buildSelectButtonsRow(context),
-          ],
-        ),
-        bodyBuilder: (context, contentPadding) =>
-            _buildInvoiceList(context, contentPadding),
-        bottom: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildExportOptions(context),
-            const SizedBox(height: 12),
-            _buildBottomBar(context),
-          ],
-        ),
+    final filtered =
+        _searchKeyword.isNotEmpty ||
+        _startDate != null ||
+        _orderRelationFilter != OrderRelationFilter.all;
+    final hidden = _selection.isEmpty
+        ? 0
+        : _selection.length -
+              _invoices.where((e) => _selection.containsId(e.id)).length;
+    return QuickExportView(
+      material: '发票',
+      filters: QuickExportFilters<OrderRelationFilter>(
+        searchController: _searchController,
+        hint: '销售方或发票号',
+        onSearch: _onSearchChanged,
+        choices: const {
+          OrderRelationFilter.all: '全部',
+          OrderRelationFilter.withOrder: '已关联订单',
+          OrderRelationFilter.withoutOrder: '未关联订单',
+        },
+        filter: _orderRelationFilter,
+        onFilter: (next) {
+          setState(() => _orderRelationFilter = next);
+          _loadInvoices();
+        },
+        start: _startDate,
+        end: _endDate,
+        pickDates: _showDateRangePicker,
+        clearDates: _clearDateFilter,
       ),
-    );
-  }
-
-  Widget _buildFilterSection(BuildContext context) {
-    return Column(
-      children: [
-        // Search field
-        TextField(
-          controller: _searchController,
-          decoration: InputDecoration(
-            hintText: '搜索销售方名称或发票号码',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _searchController.clear();
-                      _searchKeyword = '';
-                      _loadInvoices();
-                    },
-                  )
-                : null,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            isDense: true,
-          ),
-          onChanged: _onSearchChanged,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _loadInvoices(),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Filter chips row - 三段式筛选 + 日期筛选按钮
-        Row(
-          children: [
-            // Order relation filter - 三段式筛选
-            Expanded(
-              child: SegmentedButton<OrderRelationFilter>(
-                segments: const [
-                  ButtonSegment(
-                    value: OrderRelationFilter.all,
-                    label: Text('全部'),
-                  ),
-                  ButtonSegment(
-                    value: OrderRelationFilter.withOrder,
-                    label: Text('已关联订单'),
-                  ),
-                  ButtonSegment(
-                    value: OrderRelationFilter.withoutOrder,
-                    label: Text('未关联订单'),
-                  ),
-                ],
-                selected: {_orderRelationFilter},
-                onSelectionChanged: (Set<OrderRelationFilter> selection) {
-                  setState(() => _orderRelationFilter = selection.first);
-                  _loadInvoices();
-                },
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  textStyle: WidgetStateProperty.all(
-                    const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // Date filter button
-            IconButton.outlined(
-              onPressed: _showDateRangePicker,
-              icon: const Icon(Icons.date_range),
-              tooltip: '日期筛选',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDateFilterChip(BuildContext context) {
-    final startStr = _startDate != null
-        ? DateFormatter.formatDisplay(_startDate!)
-        : '';
-    final endStr = _endDate != null
-        ? DateFormatter.formatDisplay(_endDate!)
-        : '';
-    final dateRangeStr = startStr == endStr ? startStr : '$startStr - $endStr';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Chip(
-          label: Text(dateRangeStr),
-          deleteIcon: const Icon(Icons.close, size: 16),
-          onDeleted: _clearDateFilter,
-        ),
+      emptyTitle: filtered ? '没有找到符合条件的发票' : '暂无发票',
+      loading: _isLoading,
+      exporting: _isExporting,
+      selection: (
+        total: _totalInvoiceCount,
+        count: _selection.length,
+        unit: '张',
+        hidden: hidden,
+        amount: _selection.sum((e) => e.totalAmount),
       ),
-    );
-  }
-
-  Widget _buildSelectButtonsRow(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasSelection = _selection.isNotEmpty;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          TextButton.icon(
-            onPressed: _invoices.isEmpty ? null : _selectAll,
-            icon: const Icon(Icons.select_all, size: 18),
-            label: const Text('全选'),
-          ),
-          TextButton.icon(
-            onPressed: _invoices.isEmpty ? null : _invertSelection,
-            icon: const Icon(Icons.flip, size: 18),
-            label: const Text('反选'),
-          ),
-          const Spacer(),
-          GestureDetector(
-            onTap: hasSelection ? _clearSelection : null,
-            child: Text(
-              hasSelection
-                  ? '已选 ${_selection.length}/$_totalInvoiceCount ✕'
-                  : '已选 ${_selection.length}/$_totalInvoiceCount',
-              style: TextStyle(
-                color: hasSelection
-                    ? AppPalette.amountFor(context)
-                    : colorScheme.onSurfaceVariant,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 构建导出选项卡片
-  Widget _buildExportOptions(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '导出选项',
-          style: theme.textTheme.titleSmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildTimeLabelOptionRow(context),
-        const SizedBox(height: 8),
-        ExportRemarkField(
-          title: '发票备注',
-          value: _remarkContent,
-          onChanged: (next) => setState(() => _remarkContent = next),
-        ),
-      ],
-    );
-  }
-
-  /// 构建时间标注选项行
-  Widget _buildTimeLabelOptionRow(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: _showTimeLabel,
-      label: '标注订单时间',
-      onTap: () => setState(() => _showTimeLabel = !_showTimeLabel),
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: () => setState(() => _showTimeLabel = !_showTimeLabel),
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _showTimeLabel
-                      ? AppPalette.amountFor(context)
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: _showTimeLabel
-                        ? AppPalette.amountFor(context)
-                        : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: _showTimeLabel
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '标注订单时间',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInvoiceList(BuildContext context, EdgeInsets contentPadding) {
-    if (_isLoading) {
-      return Padding(
-        padding: contentPadding,
-        child: const Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    if (_invoices.isEmpty) {
-      return Padding(
-        padding: contentPadding,
-        child: EmptyState(
-          icon: Icons.receipt_long,
-          title:
-              _searchKeyword.isNotEmpty ||
-                  _startDate != null ||
-                  _orderRelationFilter != OrderRelationFilter.all
-              ? '没有找到符合条件的发票'
-              : '暂无发票',
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        0,
-        contentPadding.top + 8,
-        0,
-        contentPadding.bottom + 8,
-      ),
+      onSelectAll: _selectAll,
+      onInvert: _invertSelection,
+      onClear: _clearSelection,
+      remark: _remarkContent,
+      onRemark: (next) => setState(() => _remarkContent = next),
+      showTime: _showTimeLabel,
+      onToggleTime: () => setState(() => _showTimeLabel = !_showTimeLabel),
+      onExport: _confirmAndExport,
       itemCount: _invoices.length,
       itemBuilder: (context, index) {
-        final invoice = _invoices[index];
-        final invoiceId = invoice.id;
-        final isSelected =
-            invoiceId != null && _selection.containsId(invoiceId);
-        final orderCount = invoiceId != null
-            ? _invoiceOrderCounts[invoiceId]
-            : null;
-
-        return _InvoiceSelectCard(
-          invoice: invoice,
-          isSelected: isSelected,
-          orderCount: orderCount,
-          onTap: invoiceId != null ? () => _toggleSelection(invoice) : null,
-          onOpenDetails: () => _showInvoiceDetail(invoice),
+        final item = _invoices[index];
+        final id = item.id;
+        final rawDate = item.invoiceDate;
+        final parsed = DateTime.tryParse(rawDate ?? '');
+        final date = parsed == null
+            ? rawDate ?? '-'
+            : DateFormatter.formatDisplay(parsed);
+        final count = _invoiceOrderCounts[id] ?? 0;
+        return QuickExportRow(
+          name: item.sellerName.isEmpty ? '未命名店铺' : item.sellerName,
+          number: item.invoiceNumber,
+          date: date,
+          amount: item.totalAmount,
+          relation: count > 0 ? '已关联 $count 笔订单' : '未关联订单',
+          selected: _selection.containsId(id),
+          onSelect: id == null ? null : () => _toggleSelection(item),
+          detailsLabel: '查看发票详情',
+          onDetails: () {
+            if (id != null && id > 0) context.push('/invoices/$id');
+          },
         );
       },
-    );
-  }
-
-  Widget _buildBottomBar(BuildContext context) {
-    final theme = Theme.of(context);
-
-    // Calculate total amount of selected invoices
-    final totalAmount = _selection.sum((invoice) => invoice.totalAmount);
-
-    final hasSelection = _selection.isNotEmpty;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                hasSelection ? '已选择 ${_selection.length} 张发票' : '未选择发票',
-                style: theme.textTheme.titleMedium,
-              ),
-              if (hasSelection)
-                Text(
-                  '合计 ${DateFormatter.formatAmount(totalAmount)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppPalette.amountFor(context),
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        AppButton(
-          text: '导出发票',
-          onPressed: _isExporting ? null : _confirmAndExport,
-          type: AppButtonType.primary,
-          isLoading: _isExporting,
-        ),
-      ],
-    );
-  }
-
-  void _showInvoiceDetail(Invoice invoice) {
-    // Navigate to invoice detail screen
-    if (invoice.id != null && invoice.id! > 0) {
-      context.push('/invoices/${invoice.id}');
-    }
-  }
-}
-
-/// Invoice select card widget for displaying invoice info with selection support
-/// 单击选择，并通过显式按钮查看详情。
-class _InvoiceSelectCard extends StatelessWidget {
-  final Invoice invoice;
-  final bool isSelected;
-  final int? orderCount;
-  final VoidCallback? onTap;
-  final VoidCallback? onOpenDetails;
-
-  const _InvoiceSelectCard({
-    required this.invoice,
-    required this.isSelected,
-    this.orderCount,
-    this.onTap,
-    this.onOpenDetails,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    final invoiceDate =
-        invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty
-        ? DateTime.tryParse(invoice.invoiceDate!)
-        : null;
-    final formattedDate = invoiceDate != null
-        ? DateFormatter.formatDisplay(invoiceDate)
-        : invoice.invoiceDate ?? '-';
-
-    final hasLinkedOrders = orderCount != null && orderCount! > 0;
-
-    return Semantics(
-      label:
-          '发票 ${invoice.sellerName.isEmpty ? '未命名店铺' : invoice.sellerName}，点按选择，使用详情按钮查看详情',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AppPalette.selectedFillFor(context)
-                : AppPalette.cardFillFor(context),
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(
-              color: isSelected
-                  ? AppPalette.actionPrimaryFor(context)
-                  : colorScheme.outlineVariant.withValues(alpha: 0.3),
-              width: isSelected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Checkbox
-              Checkbox(
-                value: isSelected,
-                onChanged: onTap != null ? (_) => onTap!() : null,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Invoice info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Seller name
-                    Text(
-                      invoice.sellerName.isEmpty ? '未命名店铺' : invoice.sellerName,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-
-                    // Invoice date
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 14,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          formattedDate,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                    if (invoice.invoiceNumber.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.receipt,
-                            size: 14,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              invoice.invoiceNumber,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-
-                    // Order relation info
-                    const SizedBox(height: 2),
-                    if (hasLinkedOrders) ...[
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.link,
-                            size: 14,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '已关联${orderCount!}条订单',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.link_off,
-                            size: 14,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '未关联订单',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-
-              // Amount
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    DateFormatter.formatAmount(invoice.totalAmount),
-                    style: AppTypography.amount(context, fontSize: 17),
-                  ),
-                  IconButton(
-                    onPressed: onOpenDetails,
-                    tooltip: '查看发票详情',
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

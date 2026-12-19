@@ -178,3 +178,30 @@ class _FogLayer extends StatelessWidget {
     );
   }
 }
+
+/// Drawn just under the system gesture handle. Unlike an edge guard this is
+/// translucent all the way to the screen edge and never intercepts touches.
+class GestureAreaFade extends StatelessWidget {
+  const GestureAreaFade({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              surface.withValues(alpha: 0),
+              surface.withValues(alpha: 0.62),
+              surface.withValues(alpha: 0.84),
+            ],
+            stops: const [0, 0.55, 1],
+          ),
+        ),
+      ),
+    );
+  }
+}

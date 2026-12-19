@@ -93,6 +93,16 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
               ),
             ),
           ),
+        if (widget.bottom != null &&
+            widget.navigationGap == 0 &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomMargin.bottom + 6,
+            child: const GestureAreaFade(),
+          ),
         if (widget.bottom != null && widget.navigationGap > 0)
           Positioned(
             left: 0,

@@ -123,6 +123,7 @@ class LedgerFilterChip extends StatelessWidget {
       button: true,
       selected: selected,
       label: semanticLabel ?? label,
+      onTap: onPressed,
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,

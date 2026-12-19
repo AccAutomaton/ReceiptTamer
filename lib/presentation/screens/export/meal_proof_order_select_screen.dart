@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
+import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
@@ -16,11 +15,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
-import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/persistent_selection.dart';
 
@@ -174,7 +169,7 @@ class _MealProofOrderSelectScreenState
       initialEndDate: _endDate,
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _startDate = result.startDate;
         _endDate = result.endDate;
@@ -327,438 +322,76 @@ class _MealProofOrderSelectScreenState
 
   @override
   Widget build(BuildContext context) {
-    return GlassPageScaffold(
-      appBar: AppBar(title: const Text('用餐证明导出'), elevation: 0),
-      body: FloatingOverlayLayout(
-        top: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildFilterSection(context),
-            if (_startDate != null || _endDate != null)
-              _buildDateFilterChip(context),
-            _buildSelectButtonsRow(context),
-          ],
-        ),
-        bodyBuilder: (context, contentPadding) =>
-            _buildOrderList(context, contentPadding),
-        bottom: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildExportOptions(context),
-            const SizedBox(height: 12),
-            _buildBottomBar(context),
-          ],
-        ),
+    final filtered =
+        _searchKeyword.isNotEmpty ||
+        _startDate != null ||
+        _relationFilter != InvoiceRelationFilter.all;
+    final hidden = _selection.isEmpty
+        ? 0
+        : _selection.length -
+              _orders.where((e) => _selection.containsId(e.id)).length;
+    return QuickExportView(
+      material: '用餐证明',
+      filters: QuickExportFilters<InvoiceRelationFilter>(
+        searchController: _searchController,
+        hint: '店铺或订单号',
+        onSearch: _onSearchChanged,
+        choices: const {
+          InvoiceRelationFilter.all: '全部',
+          InvoiceRelationFilter.withInvoice: '有发票',
+          InvoiceRelationFilter.withoutInvoice: '无发票',
+        },
+        filter: _relationFilter,
+        onFilter: (next) {
+          setState(() => _relationFilter = next);
+          _loadOrders();
+        },
+        start: _startDate,
+        end: _endDate,
+        pickDates: _showDateRangePicker,
+        clearDates: _clearDateFilter,
       ),
-    );
-  }
-
-  Widget _buildFilterSection(BuildContext context) {
-    return Column(
-      children: [
-        // Search field
-        TextField(
-          controller: _searchController,
-          decoration: InputDecoration(
-            hintText: '搜索店铺名称或订单号',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _searchController.clear();
-                      _searchKeyword = '';
-                      _loadOrders();
-                    },
-                  )
-                : null,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            isDense: true,
-          ),
-          onChanged: _onSearchChanged,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _loadOrders(),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Filter chips row
-        Row(
-          children: [
-            // Invoice relation filter
-            Expanded(
-              child: SegmentedButton<InvoiceRelationFilter>(
-                segments: const [
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.all,
-                    label: Text('全部'),
-                  ),
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.withInvoice,
-                    label: Text('有发票'),
-                  ),
-                  ButtonSegment(
-                    value: InvoiceRelationFilter.withoutInvoice,
-                    label: Text('无发票'),
-                  ),
-                ],
-                selected: {_relationFilter},
-                onSelectionChanged: (Set<InvoiceRelationFilter> selection) {
-                  setState(() => _relationFilter = selection.first);
-                  _loadOrders();
-                },
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  textStyle: WidgetStateProperty.all(
-                    const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // Date filter button
-            IconButton.outlined(
-              onPressed: _showDateRangePicker,
-              icon: const Icon(Icons.date_range),
-              tooltip: '日期筛选',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDateFilterChip(BuildContext context) {
-    final startStr = _startDate != null
-        ? DateFormatter.formatDisplay(_startDate!)
-        : '';
-    final endStr = _endDate != null
-        ? DateFormatter.formatDisplay(_endDate!)
-        : '';
-    final dateRangeStr = startStr == endStr ? startStr : '$startStr - $endStr';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Chip(
-          label: Text(dateRangeStr),
-          deleteIcon: const Icon(Icons.close, size: 16),
-          onDeleted: _clearDateFilter,
-        ),
+      emptyTitle: filtered ? '没有找到符合条件的订单' : '暂无订单',
+      loading: _isLoading,
+      exporting: _isExporting,
+      selection: (
+        total: _totalOrderCount,
+        count: _selection.length,
+        unit: '笔',
+        hidden: hidden,
+        amount: _selection.sum((e) => e.amount),
       ),
-    );
-  }
-
-  Widget _buildSelectButtonsRow(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasSelection = _selection.isNotEmpty;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          TextButton.icon(
-            onPressed: _orders.isEmpty ? null : _selectAll,
-            icon: const Icon(Icons.select_all, size: 18),
-            label: const Text('全选'),
-          ),
-          TextButton.icon(
-            onPressed: _orders.isEmpty ? null : _invertSelection,
-            icon: const Icon(Icons.flip, size: 18),
-            label: const Text('反选'),
-          ),
-          const Spacer(),
-          GestureDetector(
-            onTap: hasSelection ? _clearSelection : null,
-            child: Text(
-              hasSelection
-                  ? '已选 ${_selection.length}/$_totalOrderCount ✕'
-                  : '已选 ${_selection.length}/$_totalOrderCount',
-              style: TextStyle(
-                color: hasSelection
-                    ? AppPalette.amountFor(context)
-                    : colorScheme.onSurfaceVariant,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOrderList(BuildContext context, EdgeInsets contentPadding) {
-    if (_isLoading) {
-      return Padding(
-        padding: contentPadding,
-        child: const Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    if (_orders.isEmpty) {
-      return Padding(
-        padding: contentPadding,
-        child: EmptyState(
-          icon: Icons.receipt_long,
-          title:
-              _searchKeyword.isNotEmpty ||
-                  _startDate != null ||
-                  _relationFilter != InvoiceRelationFilter.all
-              ? '没有找到符合条件的订单'
-              : '暂无订单',
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        0,
-        contentPadding.top + 8,
-        0,
-        contentPadding.bottom + 8,
-      ),
+      onSelectAll: _selectAll,
+      onInvert: _invertSelection,
+      onClear: _clearSelection,
+      remark: _remarkContent,
+      onRemark: (next) => setState(() => _remarkContent = next),
+      onExport: _confirmAndExport,
       itemCount: _orders.length,
       itemBuilder: (context, index) {
-        final order = _orders[index];
-        final orderId = order.id;
-        final isSelected = orderId != null && _selection.containsId(orderId);
-
-        return _MealProofOrderCard(
-          order: order,
-          isSelected: isSelected,
-          onTap: orderId != null ? () => _toggleSelection(order) : null,
-          onOpenDetails: () => _showOrderDetail(order),
+        final item = _orders[index];
+        final id = item.id;
+        final rawDate = item.orderDate;
+        final parsed = DateTime.tryParse(rawDate ?? '');
+        final date = parsed == null
+            ? rawDate ?? '-'
+            : DateFormatter.formatDisplay(parsed);
+        final meal = DateFormatter.mealTimeToDisplayName(
+          DateFormatter.mealTimeFromString(item.mealTime),
+        );
+        return QuickExportRow(
+          name: item.shopName.isEmpty ? '未命名店铺' : item.shopName,
+          number: item.orderNumber,
+          date: '$date  $meal',
+          amount: item.amount,
+          selected: _selection.containsId(id),
+          onSelect: id == null ? null : () => _toggleSelection(item),
+          detailsLabel: '查看订单详情',
+          onDetails: () {
+            if (id != null && id > 0) context.push('/orders/$id');
+          },
         );
       },
-    );
-  }
-
-  /// 构建导出选项卡片
-  Widget _buildExportOptions(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '导出选项',
-          style: theme.textTheme.titleSmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ExportRemarkField(
-          title: '用餐证明备注',
-          value: _remarkContent,
-          onChanged: (next) => setState(() => _remarkContent = next),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBottomBar(BuildContext context) {
-    final theme = Theme.of(context);
-
-    // Calculate total amount of selected orders
-    final totalAmount = _selection.sum((order) => order.amount);
-
-    final hasSelection = _selection.isNotEmpty;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                hasSelection ? '已选择 ${_selection.length} 个订单' : '未选择订单',
-                style: theme.textTheme.titleMedium,
-              ),
-              if (hasSelection)
-                Text(
-                  '合计 ${DateFormatter.formatAmount(totalAmount)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppPalette.amountFor(context),
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        AppButton(
-          text: '导出用餐证明',
-          onPressed: _isExporting ? null : _confirmAndExport,
-          type: AppButtonType.primary,
-          isLoading: _isExporting,
-        ),
-      ],
-    );
-  }
-
-  void _showOrderDetail(Order order) {
-    // Navigate to order detail screen
-    if (order.id != null && order.id! > 0) {
-      context.push('/orders/${order.id}');
-    }
-  }
-}
-
-/// Meal proof order card widget for displaying order info with selection support
-/// 单击选择，并通过显式按钮查看详情。
-class _MealProofOrderCard extends StatelessWidget {
-  final Order order;
-  final bool isSelected;
-  final VoidCallback? onTap;
-  final VoidCallback? onOpenDetails;
-
-  const _MealProofOrderCard({
-    required this.order,
-    required this.isSelected,
-    this.onTap,
-    this.onOpenDetails,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    final orderDate = order.orderDate != null && order.orderDate!.isNotEmpty
-        ? DateTime.tryParse(order.orderDate!)
-        : null;
-    final mealTime = DateFormatter.mealTimeFromString(order.mealTime);
-    final formattedDate = orderDate != null
-        ? DateFormatter.formatDisplay(orderDate)
-        : order.orderDate ?? '-';
-    final formattedMealTime = DateFormatter.mealTimeToDisplayName(mealTime);
-
-    return Semantics(
-      label:
-          '订单 ${order.shopName.isEmpty ? '未命名店铺' : order.shopName}，点按选择，使用详情按钮查看详情',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AppPalette.selectedFillFor(context)
-                : AppPalette.cardFillFor(context),
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(
-              color: isSelected
-                  ? AppPalette.actionPrimaryFor(context)
-                  : colorScheme.outlineVariant.withValues(alpha: 0.3),
-              width: isSelected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Checkbox
-              Checkbox(
-                value: isSelected,
-                onChanged: onTap != null ? (_) => onTap!() : null,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Order info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Shop name
-                    Text(
-                      order.shopName.isEmpty ? '未命名店铺' : order.shopName,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-
-                    // Order date and meal time
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 14,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '$formattedDate $formattedMealTime',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                    if (order.orderNumber.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.receipt,
-                            size: 14,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              order.orderNumber,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-
-              // Amount
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    DateFormatter.formatAmount(order.amount),
-                    style: AppTypography.amount(context, fontSize: 17),
-                  ),
-                  IconButton(
-                    onPressed: onOpenDetails,
-                    tooltip: '查看订单详情',
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
