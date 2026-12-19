@@ -239,21 +239,17 @@ class BackupValidationResult {
 class BackupService {
   BackupService({
     DatabaseHelper? databaseHelper,
-    Future<Directory> Function()? appDocumentsDirectoryProvider,
-    Future<Directory> Function()? temporaryDirectoryProvider,
-    Future<String> Function()? databasePathProvider,
+    this._appDocumentsDirectoryProvider,
+    this._temporaryDirectoryProvider,
+    this._databasePathProvider,
     Future<Database> Function()? openCurrentDatabase,
     Future<void> Function()? closeCurrentDatabase,
-    Future<String> Function()? appVersionProvider,
+    this._appVersionProvider,
     Future<void> Function(File stagedDatabase, File liveDatabase)?
     atomicDatabaseFileReplacer,
   }) : _dbHelper = databaseHelper ?? DatabaseHelper(),
-       _appDocumentsDirectoryProvider = appDocumentsDirectoryProvider,
-       _temporaryDirectoryProvider = temporaryDirectoryProvider,
-       _databasePathProvider = databasePathProvider,
        _openCurrentDatabaseOverride = openCurrentDatabase,
        _closeCurrentDatabaseOverride = closeCurrentDatabase,
-       _appVersionProvider = appVersionProvider,
        _atomicDatabaseFileReplacerOverride = atomicDatabaseFileReplacer;
 
   final DatabaseHelper _dbHelper;
@@ -679,7 +675,7 @@ class BackupService {
       logService.e(LogConfig.moduleBackup, '验证备份失败', e, stackTrace);
       return BackupValidationResult(
         isValid: false,
-        errorMessage: '验证备份文件失败: $e',
+        errorMessage: '无法校验备份，请确认文件完整且可读取。',
       );
     } finally {
       await prepared?.dispose();
@@ -702,8 +698,8 @@ class BackupService {
         await backupFile.readAsBytes(),
         verify: true,
       );
-    } catch (e) {
-      throw _BackupValidationException('备份文件无法解压或已损坏: $e');
+    } catch (_) {
+      throw const _BackupValidationException('文件无法解压，请选择完整的 ZIP 备份。');
     }
 
     ArchiveFile? manifestFile;
@@ -755,7 +751,11 @@ class BackupService {
     }
 
     if (manifestFile == null) {
-      throw const _BackupValidationException('备份文件缺少 manifest.json');
+      throw _BackupValidationException(
+        archive.isEmpty
+            ? '压缩包为空或已损坏，请选择完整的 ZIP 备份。'
+            : '缺少备份清单，请选择由 ReceiptTamer 创建的 ZIP 文件。',
+      );
     }
     if (databaseArchiveFile == null) {
       throw _BackupValidationException('备份文件缺少 $expectedDatabaseEntry');
@@ -768,8 +768,8 @@ class BackupService {
         throw const FormatException('manifest.json 根节点必须是对象');
       }
       metadata = BackupMetadata.fromJson(decoded);
-    } catch (e) {
-      throw _BackupValidationException('manifest.json 格式无效: $e');
+    } catch (_) {
+      throw const _BackupValidationException('备份清单无法读取，请选择其他备份。');
     }
 
     if (metadata.version != '1.0' && metadata.version != '2.0') {

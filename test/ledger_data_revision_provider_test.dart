@@ -6,9 +6,34 @@ import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
+import 'package:receipt_tamer/presentation/providers/ledger_refresh.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 
 void main() {
+  test(
+    'committed changes invalidate cached details even if the list cannot refresh',
+    () async {
+      final orders = _RevisionOrderRepository([_order(id: 1)]);
+      final container = ProviderContainer(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orders),
+          invoiceRepositoryProvider.overrideWithValue(
+            _RevisionInvoiceRepository([_invoice(id: 7)]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final detail = orderByIdProvider(1);
+      await container.read(detail.future);
+      orders._orders.clear();
+      orders.failReads = true;
+      expect(await refreshLedgerProviders(container), isFalse);
+      expect(container.read(ledgerDataRevisionProvider), 1);
+      expect(await container.read(detail.future), isNull);
+      expect(container.read(invoiceProvider).invoices.single.id, 7);
+    },
+  );
+
   test(
     'ordinary order and invoice reads do not advance the revision',
     () async {
@@ -187,11 +212,15 @@ class _RevisionOrderRepository extends OrderRepository {
   _RevisionOrderRepository(List<Order> orders) : _orders = [...orders];
 
   List<Order> _orders;
+  bool failReads = false;
   bool acceptWrites = true;
   int _nextId = 2;
 
   @override
-  Future<List<Order>> getAll({int? limit, int? offset}) async => [..._orders];
+  Future<List<Order>> getAll({int? limit, int? offset}) async {
+    if (failReads) throw StateError('failed after commit');
+    return [..._orders];
+  }
 
   @override
   Future<Order?> getById(int id) async {
