@@ -19,6 +19,7 @@ class HyperFlow extends StatefulWidget {
     this.leading,
     this.background,
     this.onRefresh,
+    this.smallTitleLimit = 24,
     this.pinContent = false,
   });
 
@@ -30,6 +31,7 @@ class HyperFlow extends StatefulWidget {
 
   /// Reserve only the current bar height for filter rows outside the scrollable.
   final bool pinContent;
+  final double smallTitleLimit;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -57,7 +59,7 @@ class _HyperFlowState extends State<HyperFlow> {
     final mi = MiuixTheme.of(context);
     final system = MediaQuery.textScalerOf(context);
     final large = system.scale(34).clamp(30.0, 44.0);
-    final small = system.scale(19).clamp(17.0, 24.0);
+    final small = system.scale(19).clamp(17.0, widget.smallTitleLimit);
     const line = 1.29;
     final compact =
         widget.pinContent && MediaQuery.sizeOf(context).height < 590;
@@ -94,6 +96,9 @@ class _HyperFlowState extends State<HyperFlow> {
                 actions: widget.actions,
               )
             : MiuixGlassTopAppBar(
+                // The library caches title width by string. Recreate that
+                // measurement when system typography changes at runtime.
+                key: ValueKey((large, small, mi.fontWeightAdjustment)),
                 title: widget.title,
                 scrollBehavior: _behavior,
                 navigationIcon: widget.leading,

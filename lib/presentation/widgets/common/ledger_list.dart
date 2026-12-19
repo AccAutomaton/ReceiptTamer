@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,6 +51,8 @@ class LedgerList<T> extends ConsumerStatefulWidget {
 
 class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
   final _scroll = ScrollController();
+  final _visibleMonth = ValueNotifier<int>(0);
+  bool _monthUpdatePending = false;
   final _anchors = <DateTime?, GlobalKey>{};
   Map<DateTime?, List<T>> _groups = {};
   LedgerFilter _filter = const LedgerFilter.all();
@@ -63,6 +66,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_scheduleMonthUpdate);
     ref.listenManual(ledgerDataRevisionProvider, (_, _) => _reload());
     _reload();
   }
@@ -78,6 +82,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
 
   @override
   void dispose() {
+    _visibleMonth.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -116,6 +121,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
         _groups = groups;
         _anchors.removeWhere((month, _) => !groups.containsKey(month));
       });
+      _scheduleMonthUpdate();
     } catch (error, stackTrace) {
       if (!mounted || id != _loadId) return;
       logService.e(
@@ -153,8 +159,36 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     return groups;
   }
 
+  // Resolve actual sliver offsets after layout. Month rows vary in height with
+  // the merchant, invoice number, screen width and the system type scale.
+  void _scheduleMonthUpdate() {
+    if (_monthUpdatePending) return;
+    _monthUpdatePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _monthUpdatePending = false;
+      if (!mounted || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      final months = _groups.keys.whereType<DateTime>();
+      if (months.length < 2 || !position.hasContentDimensions) return;
+      if (position.maxScrollExtent > 0 && position.extentAfter < 1) {
+        _visibleMonth.value = months.length - 1;
+        return;
+      }
+      final top = position.pixels + position.viewportDimension * .02 + 1;
+      var current = 0;
+      for (final (index, month) in months.indexed) {
+        final sliver = _anchors[month]?.currentContext?.findRenderObject();
+        if (sliver is! RenderSliver || sliver.geometry == null) continue;
+        if (sliver.constraints.precedingScrollExtent > top) break;
+        current = index;
+      }
+      _visibleMonth.value = current;
+    });
+  }
+
   Future<void> _jump(int index) async {
     final request = ++_jumpId;
+    _visibleMonth.value = index;
     await revealMonthAnchor(
       controller: _scroll,
       targetIndex: index,
@@ -183,6 +217,19 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     final showStrip =
         !widget.scoped &&
         (_filter.kind != LedgerFilterKind.all || (_counts?.total ?? 0) > 0);
+    final strip = showStrip
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: filters,
+          )
+        : null;
+    // In a short landscape window leave enough room between the top bar
+    // and the floating navigation to actually inspect a ledger row.
+    final media = MediaQuery.of(context);
+    final inline =
+        media.size.height - media.padding.vertical < 400 &&
+        !_failed &&
+        (!_loading || _groups.isNotEmpty);
     return LedgerPage(
       title: widget.title,
       invoice: widget.invoice,
@@ -191,18 +238,14 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       onFilter: () => filters.open(context),
       child: Column(
         children: [
-          if (showStrip)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: filters,
-            ),
-          Expanded(child: _body()),
+          if (!inline && strip != null) strip,
+          Expanded(child: _body(inline ? strip : null)),
         ],
       ),
     );
   }
 
-  Widget _body() {
+  Widget _body(Widget? inlineFilters) {
     final type = widget.invoice ? '发票' : '订单';
     if (_failed) {
       return EmptyState(
@@ -228,6 +271,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
         parent: ClampingScrollPhysics(),
       ),
       slivers: [
+        if (inlineFilters != null) SliverToBoxAdapter(child: inlineFilters),
         if (widget.scoped)
           const SliverPadding(padding: EdgeInsets.only(top: 28)),
         for (final group in _groups.entries)
@@ -243,6 +287,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     return HyperRefresh(
       onRefresh: _reload,
       child: MonthFastScrollLayout(
+        visibleIndex: _visibleMonth,
         items: [
           for (final month in months)
             MonthScrollItem(year: month.year, month: month.month),
@@ -256,7 +301,13 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
           fadeTopToTransparent: true,
           topHeight: ledgerMonthFadeSafeTop,
           showBottom: false,
-          child: widget.scoped ? list : LedgerViewportClip(child: list),
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _scheduleMonthUpdate();
+              return false;
+            },
+            child: widget.scoped ? list : LedgerViewportClip(child: list),
+          ),
         ),
       ),
     );

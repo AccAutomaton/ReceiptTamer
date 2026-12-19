@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -38,7 +39,7 @@ Future<void> revealMonthAnchor({
     if (anchorContext == null || !requestIsCurrent()) return false;
     await Scrollable.ensureVisible(
       anchorContext,
-      alignment: 0.02,
+      alignment: 0,
       duration: duration,
       curve: Curves.easeInOut,
     );
@@ -91,6 +92,7 @@ class MonthFastScrollLayout extends StatelessWidget {
   final Widget child;
   final List<MonthScrollItem> items;
   final void Function(int index) onJumpToIndex;
+  final ValueListenable<int>? visibleIndex;
   final double scrollBarWidth;
   final double rightInset;
   final double bottomInset;
@@ -102,6 +104,7 @@ class MonthFastScrollLayout extends StatelessWidget {
     required this.child,
     required this.items,
     required this.onJumpToIndex,
+    this.visibleIndex,
     this.scrollBarWidth = monthFastScrollBarWidth,
     this.rightInset = 0,
     required this.bottomInset,
@@ -114,6 +117,13 @@ class MonthFastScrollLayout extends StatelessWidget {
     if (items.length <= 1) return child;
 
     final effectiveListRightInset = listRightInset ?? scrollBarWidth / 2;
+    Widget bar(int? index) => MonthFastScrollBar(
+      items: items,
+      visibleIndex: index,
+      onJumpToIndex: onJumpToIndex,
+      width: scrollBarWidth,
+      labelBackgroundColor: labelBackgroundColor,
+    );
 
     return Stack(
       clipBehavior: Clip.none,
@@ -128,12 +138,12 @@ class MonthFastScrollLayout extends StatelessWidget {
           top: 0,
           right: rightInset,
           bottom: bottomInset,
-          child: MonthFastScrollBar(
-            items: items,
-            onJumpToIndex: onJumpToIndex,
-            width: scrollBarWidth,
-            labelBackgroundColor: labelBackgroundColor,
-          ),
+          child: visibleIndex == null
+              ? bar(null)
+              : ValueListenableBuilder<int>(
+                  valueListenable: visibleIndex!,
+                  builder: (_, value, _) => bar(value),
+                ),
         ),
       ],
     );
@@ -146,12 +156,14 @@ class MonthFastScrollBar extends StatefulWidget {
   final List<MonthScrollItem> items;
   final void Function(int index) onJumpToIndex;
   final double width;
+  final int? visibleIndex;
   final Color labelBackgroundColor;
 
   const MonthFastScrollBar({
     super.key,
     required this.items,
     required this.onJumpToIndex,
+    this.visibleIndex,
     this.width = 32,
     this.labelBackgroundColor = Colors.transparent,
   });
@@ -164,7 +176,6 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
   bool _isDragging = false;
   int _hoveredIndex = 0;
   int _lastJumpedIndex = -1;
-  double _dragY = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -173,67 +184,91 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
 
     if (widget.items.isEmpty) return const SizedBox.shrink();
 
-    final index = _hoveredIndex.clamp(0, widget.items.length - 1);
+    final index =
+        (_isDragging ? _hoveredIndex : widget.visibleIndex ?? _hoveredIndex)
+            .clamp(0, widget.items.length - 1);
     String name(int i) => '${widget.items[i].year}年${widget.items[i].month}月';
     void jump(int i) {
       setState(() => _hoveredIndex = i);
       widget.onJumpToIndex(i);
     }
 
-    return Semantics(
-      label: '跳转月份',
-      value: name(index),
-      onIncrease: index < widget.items.length - 1
-          ? () => jump(index + 1)
-          : null,
-      increasedValue: index < widget.items.length - 1 ? name(index + 1) : null,
-      onDecrease: index > 0 ? () => jump(index - 1) : null,
-      decreasedValue: index > 0 ? name(index - 1) : null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          GestureDetector(
-            excludeFromSemantics: true,
-            onVerticalDragStart: (details) {
-              _startDrag(details.localPosition.dy);
-            },
-            onVerticalDragUpdate: (details) {
-              _updateDrag(details.localPosition.dy);
-            },
-            onVerticalDragCancel: _endDrag,
-            onTapCancel: _endDrag,
-            onVerticalDragEnd: (details) {
-              _endDrag();
-            },
-            onTapDown: (details) {
-              _startDrag(details.localPosition.dy);
-            },
-            onTapUp: (details) {
-              _endDrag();
-            },
-            child: Container(
-              width: widget.width,
-              height: double.infinity,
-              color: Colors.transparent,
-              child: CustomPaint(
-                painter: _ScrollBarPainter(
-                  items: widget.items,
-                  hoveredIndex: _isDragging ? _hoveredIndex : -1,
-                  colorScheme: colorScheme,
-                  labelBackgroundColor: widget.labelBackgroundColor,
-                  textScaler: textScaler,
+    // Restrict both pointer and accessibility bounds to the track. The
+    // blank space above and below a short rail must not trigger a jump.
+    return Center(
+      widthFactor: 1,
+      child: SizedBox(
+        height: widget.items.length * _monthSlot,
+        child: Semantics(
+          container: true,
+          label: '跳转月份',
+          value: name(index),
+          onIncrease: index < widget.items.length - 1
+              ? () => jump(index + 1)
+              : null,
+          increasedValue: index < widget.items.length - 1
+              ? name(index + 1)
+              : null,
+          onDecrease: index > 0 ? () => jump(index - 1) : null,
+          decreasedValue: index > 0 ? name(index - 1) : null,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              GestureDetector(
+                excludeFromSemantics: true,
+                onVerticalDragStart: (details) {
+                  _startDrag(details.localPosition.dy);
+                },
+                onVerticalDragUpdate: (details) {
+                  _updateDrag(details.localPosition.dy);
+                },
+                onVerticalDragCancel: _endDrag,
+                onTapCancel: _endDrag,
+                onVerticalDragEnd: (details) {
+                  _endDrag();
+                },
+                onTapDown: (details) {
+                  _startDrag(details.localPosition.dy);
+                },
+                onTapUp: (details) {
+                  _endDrag();
+                },
+                child: Container(
+                  width: widget.width,
+                  height: double.infinity,
+                  color: Colors.transparent,
+                  child: CustomPaint(
+                    painter: _ScrollBarPainter(
+                      items: widget.items,
+                      hoveredIndex: _isDragging ? _hoveredIndex : -1,
+                      visibleIndex: index,
+                      colorScheme: colorScheme,
+                      labelBackgroundColor: widget.labelBackgroundColor,
+                      textScaler: textScaler,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              // The bubble indicator (only visible when dragging)
+              if (_isDragging)
+                Positioned(
+                  right: widget.width + 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Align(
+                    alignment: Alignment(
+                      1,
+                      2 * (_hoveredIndex + .5) / widget.items.length - 1,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _buildBubble(colorScheme),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          // The bubble indicator (only visible when dragging)
-          if (_isDragging)
-            Positioned(
-              right: widget.width + 8,
-              top: _dragY - 28,
-              child: _buildBubble(colorScheme),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -280,7 +315,6 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
     setState(() {
       _isDragging = true;
       _hoveredIndex = index;
-      _dragY = localY;
     });
     // Jump immediately on start
     if (index != _lastJumpedIndex) {
@@ -293,7 +327,6 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
     final index = _calculateIndex(localY);
     setState(() {
       _hoveredIndex = index;
-      _dragY = localY;
     });
     // Jump in real-time while dragging
     if (index != _lastJumpedIndex) {
@@ -314,7 +347,7 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
     if (box == null || box.size.height <= 0) return 0;
 
     final track = _monthTrack(box.size, widget.items.length);
-    final ratio = ((localY - track.top) / track.height).clamp(0.0, 1.0);
+    final ratio = (localY / track.height).clamp(0.0, 1.0);
     return (ratio * widget.items.length).floor().clamp(
       0,
       widget.items.length - 1,
@@ -330,18 +363,21 @@ class MonthScrollItem {
   const MonthScrollItem({required this.year, required this.month});
 }
 
+const _monthSlot = 38.0;
+
 /// Custom painter for drawing the scroll bar rail
 /// Painting and hit testing share the same slots, including the first and
 /// last months when most of the rail is empty.
 Rect _monthTrack(Size size, int count) => Rect.fromCenter(
   center: size.center(Offset.zero),
   width: math.max(1.0, size.width - 4),
-  height: math.min(size.height, count * 38.0),
+  height: math.min(size.height, count * _monthSlot),
 );
 
 class _ScrollBarPainter extends CustomPainter {
   final List<MonthScrollItem> items;
   final int hoveredIndex;
+  final int visibleIndex;
   final ColorScheme colorScheme;
   final Color labelBackgroundColor;
   final TextScaler textScaler;
@@ -349,6 +385,7 @@ class _ScrollBarPainter extends CustomPainter {
   _ScrollBarPainter({
     required this.items,
     required this.hoveredIndex,
+    required this.visibleIndex,
     required this.colorScheme,
     required this.labelBackgroundColor,
     required this.textScaler,
@@ -370,6 +407,7 @@ class _ScrollBarPainter extends CustomPainter {
       Paint()..color = fill,
     );
     final stride = (16 / step).ceil();
+    final active = hoveredIndex >= 0 ? hoveredIndex : visibleIndex;
     void label(
       String text,
       double y,
@@ -406,13 +444,19 @@ class _ScrollBarPainter extends CustomPainter {
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
       final year = i == 0 || item.year != items[i - 1].year;
-      final y = track.top + (i + .5) * step;
+      final inset = math.min(9.0, track.height / 2);
+      final y = (track.top + (i + .5) * step).clamp(
+        track.top + inset,
+        track.bottom - inset,
+      );
       final hovered = i == hoveredIndex;
-      if (!hovered && i % stride != 0) continue;
+      if (i != active && (i % stride != 0 || (i - active).abs() < stride)) {
+        continue;
+      }
       if (hovered) {
         canvas.drawCircle(
           Offset(x, y),
-          math.min(12, step / 2),
+          math.min(12, math.max(8, step / 2)),
           Paint()..color = colorScheme.primary,
         );
       }
@@ -426,10 +470,10 @@ class _ScrollBarPainter extends CustomPainter {
         hovered ? 13 : 12,
         hovered
             ? colorScheme.onPrimary
-            : year
+            : i == visibleIndex
             ? colorScheme.primary
             : colorScheme.onSurfaceVariant,
-        math.min(step, 18),
+        math.min(step * stride, 18),
       );
     }
   }
@@ -438,6 +482,7 @@ class _ScrollBarPainter extends CustomPainter {
   bool shouldRepaint(covariant _ScrollBarPainter oldDelegate) {
     return oldDelegate.colorScheme != colorScheme ||
         oldDelegate.hoveredIndex != hoveredIndex ||
+        oldDelegate.visibleIndex != visibleIndex ||
         oldDelegate.items != items ||
         oldDelegate.labelBackgroundColor != labelBackgroundColor ||
         oldDelegate.textScaler != textScaler;

@@ -113,13 +113,25 @@ void main() {
     final scrollView = tester.widget<CustomScrollView>(
       find.byType(CustomScrollView),
     );
-    final railRect = tester.getRect(find.byType(MonthFastScrollBar));
+    final rail = find.byType(MonthFastScrollBar);
+    final railRect = tester.getRect(rail);
+    expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 0);
 
     await tester.tapAt(Offset(railRect.center.dx, railRect.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(scrollView.controller!.offset, 0, reason: '索引下方留白不触发跳转');
+    final track = tester.getRect(find.bySemanticsLabel('跳转月份'));
+    await tester.tapAt(Offset(track.center.dx, track.bottom - 2));
     await tester.pumpAndSettle();
 
     expect(scrollView.controller!.offset, greaterThan(0));
     expect(find.text('2026 年 6 月'), findsOneWidget);
+    expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 1);
+    expect(tester.getSemantics(find.bySemanticsLabel('跳转月份')).value, '2026年6月');
+    scrollView.controller!.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 0);
+    expect(tester.getSemantics(find.bySemanticsLabel('跳转月份')).value, '2026年7月');
   });
 
   testWidgets('invoices ledger has no overflow at 360 width and 2x text', (
