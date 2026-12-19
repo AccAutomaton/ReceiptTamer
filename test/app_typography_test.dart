@@ -9,6 +9,46 @@ import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 
 void main() {
+  testWidgets('运行中更改系统字号时，静态标题和正文一起放大并恢复', (tester) async {
+    var factor = 1.0;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppTypography.preserveOriginalSize(child: const Text('标题')),
+        const Text('正文'),
+      ],
+    );
+    Future<List<double>> measure(double value) async {
+      factor = value;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(
+              textScaler: _LiveSystemScaler(value, () => factor),
+            ),
+            child: Builder(
+              builder: (context) => AppTypography.applyUiTextSize(
+                context: context,
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      );
+      return [
+        tester.getSize(find.text('标题')).height,
+        tester.getSize(find.text('正文')).height,
+      ];
+    }
+
+    final normal = await measure(1);
+    final enlarged = await measure(1.8);
+    expect(enlarged[0], greaterThan(normal[0]));
+    expect(enlarged[1], greaterThan(normal[1]));
+    expect(await measure(1), normal);
+  });
+
   test('Tinos 四种字形在 Flutter 字体清单中保持注册', () {
     final pubspec = File(
       'pubspec.yaml',
@@ -195,3 +235,15 @@ List<TextStyle> _styles(TextTheme theme) => [
   theme.labelMedium!,
   theme.labelSmall!,
 ];
+
+// SystemTextScaler 保留当次设置的比例，但 scale() 通过引擎读取实时字号。
+final class _LiveSystemScaler extends TextScaler {
+  const _LiveSystemScaler(this.textScaleFactor, this._current);
+
+  @override
+  final double textScaleFactor;
+  final double Function() _current;
+
+  @override
+  double scale(double fontSize) => fontSize * _current();
+}

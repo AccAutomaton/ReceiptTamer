@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Rendering cost and semantic role of a surface.
@@ -355,8 +357,12 @@ class AppTypography {
   );
 }
 
+// MediaQueryData 比较新旧设置时需要稳定的比例。系统 scale() 会读取
+// 最新值，在 getter 中调用会使新旧比例一起变化，漏掉运行中的字号更新。
+// 仅缓存比较值，排版仍逐个字号使用系统的非线性缩放。
 final class _UiTextStepScaler extends TextScaler {
-  const _UiTextStepScaler(this.platformScaler);
+  _UiTextStepScaler(this.platformScaler)
+    : textScaleFactor = platformScaler.scale(14) / 14;
 
   final TextScaler platformScaler;
 
@@ -367,7 +373,7 @@ final class _UiTextStepScaler extends TextScaler {
   );
 
   @override
-  double get textScaleFactor => platformScaler.scale(14) / 14;
+  final double textScaleFactor;
 
   @override
   bool operator ==(Object other) =>
@@ -386,10 +392,11 @@ final class _UiTextStepScaler extends TextScaler {
 /// always larger than the platform result, so choosing the smaller effective
 /// size removes only that step or honors the ancestor cap.
 final class _OriginalSizeTextScaler extends TextScaler {
-  const _OriginalSizeTextScaler({
+  _OriginalSizeTextScaler({
     required this.platformScaler,
     required this.effectiveScaler,
-  });
+  }) : textScaleFactor =
+           math.min(platformScaler.scale(14), effectiveScaler.scale(14)) / 14;
 
   final TextScaler platformScaler;
   final TextScaler effectiveScaler;
@@ -402,7 +409,7 @@ final class _OriginalSizeTextScaler extends TextScaler {
   }
 
   @override
-  double get textScaleFactor => scale(14) / 14;
+  final double textScaleFactor;
 
   @override
   bool operator ==(Object other) =>
