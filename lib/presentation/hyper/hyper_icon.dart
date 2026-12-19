@@ -53,7 +53,7 @@ class HyperIcon extends StatelessWidget {
       Icons.check_circle_outline ||
       Icons.check_circle_outline_rounded ||
       Icons.task_alt => os.ok,
-      Icons.done_all || Icons.done_all_rounded => os.markAllAsRead,
+      Icons.done_all || Icons.done_all_rounded => os.selectAll,
       Icons.notifications_outlined ||
       Icons.notifications_active_outlined => os.notifications,
       Icons.description ||
@@ -105,7 +105,7 @@ class HyperIcon extends StatelessWidget {
       Icons.table_chart || Icons.table_chart_rounded => os.gridView,
       Icons.swap_horiz ||
       Icons.swap_horiz_rounded ||
-      Icons.compare_arrows => os.sort,
+      Icons.compare_arrows => os.replace,
       Icons.edit_calendar => os.months,
       Icons.arrow_back || Icons.arrow_back_rounded => os.back,
       Icons.arrow_forward => os.forward,

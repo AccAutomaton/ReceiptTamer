@@ -322,7 +322,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 240));
     expect(cascadeNotice, findsNothing);
 
-    await tester.tap(basisControl);
+    await tester.tap(find.byTooltip('导出选择规则'));
     await tester.pumpAndSettle();
     final basisPicker = find.byKey(
       const ValueKey('reimbursement-basis-picker'),
@@ -399,11 +399,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('reimbursement-order-1')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('reimbursement-basis-invoices')),
-    );
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
     fixture.container.read(invoiceExportProvider.notifier).toggleSelection(101);
     await fixture.container
@@ -437,11 +433,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('按订单导出'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('reimbursement-basis-invoices')),
-    );
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('添加发票'));
     await _pumpRoute(tester);
@@ -483,11 +475,7 @@ void main() {
     expect(fixture.container.read(exportProvider).isSelected(1), isTrue);
     expect(find.byKey(const ValueKey('reimbursement-order-1')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('reimbursement-basis-invoices')),
-    );
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
     final invoices = fixture.container.read(invoiceExportProvider.notifier);
     invoices.toggleSelection(101);
@@ -589,11 +577,7 @@ void main() {
       reason: '尚未打开的导出依据不应被主数据刷新提前初始化',
     );
 
-    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('reimbursement-basis-invoices')),
-    );
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
 
     final invoiceExportNotifier = fixture.container.read(

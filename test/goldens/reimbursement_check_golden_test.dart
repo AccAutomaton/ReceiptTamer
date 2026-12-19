@@ -1,6 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/providers/export_provider.dart';
+import 'package:receipt_tamer/presentation/screens/export/reimbursement_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
+import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_check_screen.dart';
 
@@ -10,6 +17,39 @@ void main() {
   setUpAll(loadLedgerGoldenFonts);
 
   for (final variant in LedgerGoldenVariants.representative) {
+    testWidgets('报销选择、同票联动与底部合计 ${variant.fileStem}', (tester) async {
+      addTearDown(tester.resetLedgerGoldenView);
+      await tester.pumpLedgerGolden(
+        variant: variant,
+        child: ProviderScope(
+          overrides: [exportProvider.overrideWith(_SelectedOrders.new)],
+          child: Builder(
+            builder: (context) => AppTypography.applyUiTextSize(
+              context: context,
+              child: MainShellLayout(
+                selectedIndex: MainDestination.export.index,
+                onDestinationSelected: (_) {},
+                child: const ReimbursementScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.settleLedgerGolden();
+      final next = find.byKey(const ValueKey('reimbursement-export-next'));
+      final nav = find.byType(GlassNavigationBar);
+      expect(
+        tester.getBottomLeft(next).dy,
+        lessThan(tester.getTopLeft(nav).dy),
+      );
+      expect(find.text('按订单导出'), findsOneWidget);
+      expect(find.text('按发票导出'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byKey(ledgerGoldenBoundaryKey),
+        matchesGoldenFile('baselines/reimbursement-${variant.fileStem}.png'),
+      );
+    });
     testWidgets('reimbursement check ${variant.fileStem}', (tester) async {
       addTearDown(tester.resetLedgerGoldenView);
       await tester.pumpLedgerGolden(
@@ -92,4 +132,25 @@ class _GoldenReimbursementNotifier extends ReimbursementNotifier {
 
   @override
   ReimbursementState build() => initialState;
+}
+
+class _SelectedOrders extends ExportNotifier {
+  @override
+  ExportState build() => ExportState(
+    availableOrders: [..._rangeOrders, _outsideOrder],
+    knownOrdersById: {
+      for (final item in [..._rangeOrders, _outsideOrder]) item.id!: item,
+    },
+    orderInvoiceCount: const {101: 1, 102: 1, 103: 0, 104: 1},
+    orderInvoices: const {
+      101: {201},
+      102: {202},
+      104: {201},
+    },
+    selectedIds: const {101},
+    cascadeIds: const {104},
+  );
+
+  @override
+  Future<void> loadAvailableOrders({bool clearSelection = false}) async {}
 }

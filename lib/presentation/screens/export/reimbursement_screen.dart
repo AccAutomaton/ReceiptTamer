@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
@@ -17,11 +20,11 @@ import '../../providers/export_provider.dart';
 import '../../providers/invoice_export_provider.dart';
 import '../../providers/ledger_data_revision_provider.dart';
 import '../../widgets/common/app_button.dart';
-import '../../widgets/common/app_card.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/date_range_picker.dart';
 import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/floating_overlay_layout.dart';
+import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/glass_surface.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
@@ -304,328 +307,146 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     );
   }
 
+  Future<void> _showRules() async {
+    final result = await showGlassContentBottomSheet<_ReimbursementExportBasis>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          key: const ValueKey('reimbursement-basis-picker'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                '导出选择规则',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            for (final option in _ReimbursementExportBasis.values)
+              HyperPreference(
+                key: ValueKey('reimbursement-basis-${option.name}'),
+                selected: option == _basis,
+                leading: HyperIcon(option.icon),
+                title: Text(option.label),
+                detail: Text(option.selectionRule),
+                trailing: option == _basis
+                    ? const HyperIcon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.pop(sheet, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && result != null) _changeBasis(result);
+  }
+
   @override
   Widget build(BuildContext context) {
     final orderState = ref.watch(exportProvider);
     final invoiceState = ref.watch(invoiceExportProvider);
-    final textScale = AppTypography.accessibilityScaleOf(context);
-
-    return Scaffold(
-      extendBody: true,
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        centerTitle: false,
-        titleSpacing: 0,
-        toolbarHeight: textScale >= 1.6 ? 96 : 74,
-        title: _ReimbursementTitleBar(basis: _basis, onChanged: _changeBasis),
+    return HyperFlow(
+      title: '报销',
+      pinContent: true,
+      background: const HyperCanvas(
+        tint: Color(0xFF8DE4C6),
+        light: Color(0xFF97DFFF),
+        height: 390,
+        grouped: true,
       ),
-      body: FloatingOverlayLayout(
-        wrapTopInSurface: false,
-        wrapBottomInSurface: false,
-        topMargin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-        navigationGap: GlassNavigationBar.gap,
-        bottomMargin: EdgeInsets.fromLTRB(
-          14,
-          0,
-          14,
-          GlassNavigationBar.overlayMargin(context),
+      actions: [
+        HyperTool(
+          symbol: MiuixIcons.os4.info,
+          tooltip: '导出选择规则',
+          persistent: true,
+          onPressed: _showRules,
         ),
-        top: _SelectionControls(
-          basis: _basis,
-          orderState: orderState,
-          invoiceState: invoiceState,
-          onSelectAllOrders: _selectAllOrders,
-          onInvertOrders: _invertOrders,
-          onSelectAllInvoices: () =>
-              ref.read(invoiceExportProvider.notifier).selectAll(),
-          onInvertInvoices: () =>
-              ref.read(invoiceExportProvider.notifier).invertSelection(),
-          onChooseDate: _chooseDateRange,
-          onClearDate: _clearDateRange,
-          onClearSelection: _clearSelection,
-          onOpenHistory: () =>
+        const SizedBox(width: 8),
+        HyperTool(
+          symbol: MiuixIcons.os4.folder,
+          tooltip: '导出记录',
+          persistent: true,
+          onPressed: () =>
               showSavedFilesScreen(context, initialSubDir: 'materials'),
         ),
-        bottom: _SelectionBar(
-          basis: _basis,
-          orderState: orderState,
-          invoiceState: invoiceState,
-          onContinue: _continueToOptions,
-        ),
-        bodyBuilder: (context, contentPadding) {
-          return Padding(
-            padding: EdgeInsets.only(top: contentPadding.top),
-            child: AnimatedSwitcher(
-              duration: AppMotion.adaptive(context, AppMotion.standard),
-              child: _basis == _ReimbursementExportBasis.orders
-                  ? _OrderSelectionLedger(
-                      key: const ValueKey('reimbursement-order-ledger'),
-                      bottomClearance: contentPadding.bottom,
-                      state: orderState,
-                      onRefresh: _refresh,
-                      onClearDate: _clearDateRange,
-                      onToggle: _toggleOrder,
-                    )
-                  : _InvoiceSelectionLedger(
-                      key: const ValueKey('reimbursement-invoice-ledger'),
-                      bottomClearance: contentPadding.bottom,
-                      state: invoiceState,
-                      onRefresh: _refresh,
-                      onClearDate: _clearDateRange,
-                      onToggle: _toggleInvoice,
-                    ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ReimbursementTitleBar extends StatelessWidget {
-  const _ReimbursementTitleBar({required this.basis, required this.onChanged});
-
-  final _ReimbursementExportBasis basis;
-  final ValueChanged<_ReimbursementExportBasis> onChanged;
-
-  Future<void> _showBasisPicker(BuildContext context) async {
-    final view = View.of(context);
-    final safeTop = view.padding.top / view.devicePixelRatio;
-    final textScale = AppTypography.accessibilityScaleOf(context);
-    final toolbarHeight = textScale >= 1.6 ? 96.0 : 74.0;
-    final pickerTop = safeTop + (toolbarHeight - 56) / 2 + 56;
-    final selected = await showGeneralDialog<_ReimbursementExportBasis>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: '关闭导出依据选择',
-      barrierColor: Colors.transparent,
-      transitionDuration: AppMotion.adaptive(context, AppMotion.fast),
-      pageBuilder: (context, animation, secondaryAnimation) {
-        return Material(
-          type: MaterialType.transparency,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.only(top: pickerTop),
-              child: SingleChildScrollView(
-                child: _BasisPickerCard(current: basis),
-              ),
-            ),
+        const SizedBox(width: 6),
+      ],
+      content: (context, top) => Padding(
+        padding: EdgeInsets.only(top: top),
+        child: FloatingOverlayLayout(
+          wrapTopInSurface: false,
+          wrapBottomInSurface: false,
+          fadeTop: false,
+          topMargin: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+          topSpacing: 8,
+          navigationGap: GlassNavigationBar.gap,
+          bottomMargin: EdgeInsets.fromLTRB(
+            14,
+            0,
+            14,
+            GlassNavigationBar.overlayMargin(context),
           ),
-        );
-      },
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, -0.035),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
-    );
-    if (selected != null) onChanged(selected);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            left: 16,
-            child: AppTypography.preserveOriginalSize(
-              child: Text(
-                '报销',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  color: AppPalette.textPrimaryFor(context),
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ),
-          Center(
-            child: Semantics(
-              button: true,
-              label: '${basis.label}，切换导出依据',
-              child: Tooltip(
-                message: '切换导出依据',
-                child: Material(
-                  color: AppEntityTokens.fillFor(context),
-                  borderRadius: BorderRadius.circular(AppRadii.button),
-                  clipBehavior: Clip.antiAlias,
-                  child: HyperPress(
-                    key: const ValueKey('reimbursement-export-basis'),
-                    onTap: () => _showBasisPicker(context),
-                    child: SizedBox(
-                      width: 156,
-                      height: 48,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              basis.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.fade,
-                              softWrap: false,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: AppPalette.textPrimaryFor(context),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          HyperIcon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 19,
-                            color: AppPalette.textPrimaryFor(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BasisPickerCard extends StatelessWidget {
-  const _BasisPickerCard({required this.current});
-
-  final _ReimbursementExportBasis current;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = (MediaQuery.sizeOf(context).width - 32)
-        .clamp(220.0, 340.0)
-        .toDouble();
-
-    return Material(
-      color: AppEntityTokens.fillFor(context),
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        side: BorderSide(color: AppEntityTokens.strongBorderFor(context)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        key: const ValueKey('reimbursement-basis-picker'),
-        width: width,
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Column(
+          top: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (
-                var index = 0;
-                index < _ReimbursementExportBasis.values.length;
-                index++
-              ) ...[
-                if (index > 0) const SizedBox(height: 2),
-                _BasisMenuOption(
-                  key: ValueKey(
-                    'reimbursement-basis-${_ReimbursementExportBasis.values[index].name}',
-                  ),
-                  option: _ReimbursementExportBasis.values[index],
-                  selected: _ReimbursementExportBasis.values[index] == current,
-                ),
-              ],
+              HyperSegments<_ReimbursementExportBasis>(
+                key: const ValueKey('reimbursement-export-basis'),
+                options: {
+                  for (final option in _ReimbursementExportBasis.values)
+                    option: option.label,
+                },
+                selected: _basis,
+                onChanged: _changeBasis,
+              ),
+              const SizedBox(height: 4),
+              _SelectionControls(
+                basis: _basis,
+                orderState: orderState,
+                invoiceState: invoiceState,
+                onSelectAllOrders: _selectAllOrders,
+                onInvertOrders: _invertOrders,
+                onSelectAllInvoices: () =>
+                    ref.read(invoiceExportProvider.notifier).selectAll(),
+                onInvertInvoices: () =>
+                    ref.read(invoiceExportProvider.notifier).invertSelection(),
+                onChooseDate: _chooseDateRange,
+                onClearDate: _clearDateRange,
+                onClearSelection: _clearSelection,
+              ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BasisMenuOption extends StatelessWidget {
-  const _BasisMenuOption({
-    super.key,
-    required this.option,
-    required this.selected,
-  });
-
-  final _ReimbursementExportBasis option;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final primary = AppPalette.actionPrimaryFor(context);
-    final foreground = selected ? primary : AppPalette.textPrimaryFor(context);
-
-    return Material(
-      color: selected
-          ? AppPalette.actionContainerFor(context, alpha: 0.72)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(AppRadii.small),
-      clipBehavior: Clip.antiAlias,
-      child: HyperPress(
-        onTap: () => Navigator.of(context).pop(option),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                HyperIcon(option.icon, size: 20, color: foreground),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 10,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        option.label,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: foreground,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      Text(
-                        option.selectionRule,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: selected
-                              ? primary.withValues(alpha: 0.78)
-                              : AppPalette.textSecondaryFor(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 20,
-                  child: selected
-                      ? HyperIcon(Icons.check_rounded, size: 19, color: primary)
-                      : null,
-                ),
-              ],
-            ),
+          bottom: _SelectionBar(
+            basis: _basis,
+            orderState: orderState,
+            invoiceState: invoiceState,
+            onContinue: _continueToOptions,
           ),
+          bodyBuilder: (context, contentPadding) {
+            return Padding(
+              padding: EdgeInsets.only(top: contentPadding.top),
+              child: AnimatedSwitcher(
+                duration: AppMotion.adaptive(context, AppMotion.standard),
+                child: _basis == _ReimbursementExportBasis.orders
+                    ? _OrderSelectionLedger(
+                        key: const ValueKey('reimbursement-order-ledger'),
+                        bottomClearance: contentPadding.bottom,
+                        state: orderState,
+                        onRefresh: _refresh,
+                        onClearDate: _clearDateRange,
+                        onToggle: _toggleOrder,
+                      )
+                    : _InvoiceSelectionLedger(
+                        key: const ValueKey('reimbursement-invoice-ledger'),
+                        bottomClearance: contentPadding.bottom,
+                        state: invoiceState,
+                        onRefresh: _refresh,
+                        onClearDate: _clearDateRange,
+                        onToggle: _toggleInvoice,
+                      ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -644,7 +465,6 @@ class _SelectionControls extends StatelessWidget {
     required this.onChooseDate,
     required this.onClearDate,
     required this.onClearSelection,
-    required this.onOpenHistory,
   });
 
   final _ReimbursementExportBasis basis;
@@ -657,7 +477,6 @@ class _SelectionControls extends StatelessWidget {
   final VoidCallback onChooseDate;
   final VoidCallback onClearDate;
   final VoidCallback onClearSelection;
-  final VoidCallback onOpenHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -701,121 +520,87 @@ class _SelectionControls extends StatelessWidget {
                     invoiceState.isSelected(id);
               }));
 
+    final countLabel = isOrderBasis
+        ? '$totalCount 笔订单 · $selectableCount 笔可选'
+        : '$totalCount 张发票 · $selectableCount 张可选';
+    final summary = hiddenSelectedCount == 0
+        ? '已选 $selectedCount 笔'
+        : '已选 $selectedCount 笔，其中 $hiddenSelectedCount 笔不在当前筛选范围内';
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+      fontFeatures: AppTypography.tabularFigures,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return IgnorePointer(
       ignoring: isLoading,
       child: Opacity(
-        opacity: isLoading ? 0.62 : 1,
-        child: AppCard(
-          margin: EdgeInsets.zero,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        opacity: isLoading ? .62 : 1,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
                 children: [
-                  Expanded(
-                    child: LedgerFilterStrip(
-                      children: [
-                        LedgerFilterChip(
-                          label: '全选 $selectableCount',
-                          icon: Icons.done_all_rounded,
-                          selected: allSelected,
-                          onPressed: isOrderBasis
-                              ? onSelectAllOrders
-                              : onSelectAllInvoices,
-                        ),
-                        LedgerFilterChip(
-                          label: '反选',
-                          icon: Icons.swap_horiz_rounded,
-                          onPressed: isOrderBasis
-                              ? onInvertOrders
-                              : onInvertInvoices,
-                        ),
-                        LedgerFilterChip(
-                          label: hasDate
-                              ? _dateRangeFilterLabel(startDate!, endDate!)
-                              : '日期',
-                          icon: Icons.calendar_month_outlined,
-                          selected: hasDate,
-                          onPressed: onChooseDate,
-                        ),
-                        if (hasDate)
-                          LedgerFilterChip(
-                            key: const ValueKey(
-                              'clear-reimbursement-date-filter',
-                            ),
-                            label: '清除日期',
-                            icon: Icons.close_rounded,
-                            onPressed: onClearDate,
-                          ),
-                        if (selectedCount > 0)
-                          LedgerFilterChip(
-                            key: const ValueKey(
-                              'clear-reimbursement-selection',
-                            ),
-                            label: '',
-                            semanticLabel: '清空选择',
-                            icon: Icons.deselect_rounded,
-                            onPressed: onClearSelection,
-                          ),
-                      ],
-                    ),
+                  LedgerFilterChip(
+                    label: '全选 $selectableCount',
+                    icon: Icons.done_all_rounded,
+                    selected: allSelected,
+                    onPressed: isOrderBasis
+                        ? onSelectAllOrders
+                        : onSelectAllInvoices,
                   ),
-                  const SizedBox(width: 6),
-                  AppIconButton(
-                    onPressed: onOpenHistory,
-                    icon: Icons.history_rounded,
-                    tooltip: '导出记录',
-                    foregroundColor: AppPalette.actionPrimaryFor(context),
-                    size: 48,
+                  LedgerFilterChip(
+                    label: '反选',
+                    icon: Icons.swap_horiz_rounded,
+                    onPressed: isOrderBasis ? onInvertOrders : onInvertInvoices,
+                  ),
+                  LedgerFilterChip(
+                    label: hasDate
+                        ? _dateRangeFilterLabel(startDate!, endDate!)
+                        : '日期',
+                    icon: Icons.calendar_month,
+                    selected: hasDate,
+                    onPressed: onChooseDate,
+                  ),
+                  if (hasDate)
+                    LedgerFilterChip(
+                      key: const ValueKey('clear-reimbursement-date-filter'),
+                      label: '清除日期',
+                      icon: Icons.close_rounded,
+                      onPressed: onClearDate,
+                    ),
+                  if (selectedCount > 0)
+                    LedgerFilterChip(
+                      key: const ValueKey('clear-reimbursement-selection'),
+                      label: '清空',
+                      semanticLabel: '清空选择',
+                      icon: Icons.clear_rounded,
+                      onPressed: onClearSelection,
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 3,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(countLabel, style: labelStyle),
+                  Text(
+                    summary,
+                    key: const ValueKey('reimbursement-selection-summary'),
+                    style: labelStyle?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      isOrderBasis
-                          ? '$totalCount 笔订单 · $selectableCount 笔可选'
-                          : '$totalCount 张发票 · $selectableCount 张可选',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textSecondaryFor(context),
-                        fontFeatures: AppTypography.tabularFigures,
-                      ),
-                    ),
-                  ),
-                  if (hiddenSelectedCount == 0) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      '已选 $selectedCount 笔',
-                      key: const ValueKey('reimbursement-selection-summary'),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: AppPalette.actionPrimaryFor(context),
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: AppTypography.tabularFigures,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              if (hiddenSelectedCount > 0) ...[
-                const SizedBox(height: 4),
-                Text(
-                  '已选 $selectedCount 笔，其中 $hiddenSelectedCount 笔不在当前筛选范围内',
-                  key: const ValueKey('reimbursement-selection-summary'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: AppPalette.actionPrimaryFor(context),
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -855,8 +640,8 @@ class _SelectionBar extends StatelessWidget {
     return GlassSurface(
       preset: GlassSurfacePreset.floating,
       blurSigma: 10,
-      borderRadius: BorderRadius.circular(26),
-      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      borderRadius: BorderRadius.circular(32),
+      padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
       child: Row(
         children: [
           Expanded(
@@ -887,11 +672,11 @@ class _SelectionBar extends StatelessWidget {
           AppButton(
             key: const ValueKey('reimbursement-export-next'),
             text: '下一步',
-            width: 110,
+            width: (MediaQuery.textScalerOf(context).scale(16) * 3 + 36).clamp(
+              105.0,
+              138.0,
+            ),
             isDense: true,
-            trailing: AppTypography.accessibilityScaleOf(context) > 1.4
-                ? null
-                : const HyperIcon(Icons.arrow_forward_rounded, size: 18),
             onPressed:
                 !isLoading &&
                     selectedPrimaryCount > 0 &&
@@ -1010,7 +795,7 @@ class _OrderSelectionLedger extends StatelessWidget {
 
     return Opacity(
       opacity: !selectable
-          ? 0.52
+          ? 0.78
           : state.isLoading
           ? 0.72
           : 1,
@@ -1145,7 +930,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
 
     return Opacity(
       opacity: !selectable
-          ? 0.52
+          ? 0.78
           : state.isLoading
           ? 0.72
           : 1,
@@ -1183,32 +968,29 @@ class _SelectionIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedColor = cascade
-        ? AppPalette.warningMuted
-        : AppPalette.actionPrimaryFor(context);
-
-    return AnimatedContainer(
-      duration: AppMotion.adaptive(context, AppMotion.fast),
-      width: 21,
-      height: 21,
-      decoration: BoxDecoration(
-        color: selected ? selectedColor : Colors.transparent,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: selected
-              ? selectedColor
-              : AppEntityTokens.strongBorderFor(
-                  context,
-                ).withValues(alpha: enabled ? 1 : 0.55),
+    if (cascade && selected) {
+      return const DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: AppPalette.warningMuted,
+        ),
+        child: SizedBox.square(
+          dimension: 24,
+          child: Center(
+            child: HyperIcon(Icons.link_rounded, size: 17, color: Colors.white),
+          ),
+        ),
+      );
+    }
+    // The row owns the tap, long press and accessibility actions.
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: MiuixCheckbox(
+          value: selected,
+          enabled: enabled,
+          onChanged: enabled ? (_) {} : null,
         ),
       ),
-      child: selected
-          ? HyperIcon(
-              cascade ? Icons.link_rounded : Icons.check_rounded,
-              size: 15,
-              color: Theme.of(context).colorScheme.onPrimary,
-            )
-          : null,
     );
   }
 }

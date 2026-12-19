@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
+import '../../hyper/hyper_icon.dart';
 import '../../hyper/hyper_press.dart';
 import '../ledger_mark.dart';
 
@@ -135,12 +136,7 @@ class LedgerFilterChip extends StatelessWidget {
     final foreground = selected
         ? (solid ? scheme.onPrimary : scheme.primary)
         : scheme.onSurface;
-    final vector = switch (icon) {
-      Icons.calendar_month || Icons.date_range => MiuixIcons.os4.months,
-      Icons.close => MiuixIcons.os4.close,
-      Icons.search => MiuixIcons.os4.search,
-      _ => null,
-    };
+    final delete = icon == Icons.close || icon == Icons.close_rounded;
     return Semantics(
       label: semanticLabel ?? label,
       button: true,
@@ -152,7 +148,7 @@ class LedgerFilterChip extends StatelessWidget {
         scale: .95,
         onTap: onPressed,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
           child: Center(
             child: AnimatedContainer(
               duration: AppMotion.adaptive(context, AppMotion.standard),
@@ -171,8 +167,12 @@ class LedgerFilterChip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (vector != null && icon != Icons.close) ...[
-                    MiuixIcon(vector: vector, size: 17, tint: foreground),
+                  if (icon != null && !delete) ...[
+                    HyperIcon(
+                      icon,
+                      size: label.isEmpty ? 20 : 17,
+                      color: foreground,
+                    ),
                     const SizedBox(width: 4),
                   ],
                   Text(
@@ -183,7 +183,7 @@ class LedgerFilterChip extends StatelessWidget {
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
-                  if (icon == Icons.close) ...[
+                  if (delete) ...[
                     const SizedBox(width: 5),
                     MiuixIcon(
                       vector: MiuixIcons.os4.close,
@@ -329,7 +329,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
 /// scale. The regular and stacked calculations mirror [_LedgerMonthHeader]'s
 /// typography and spacing so accessibility text never overflows the sliver.
 bool _stackMonth(double availableWidth, TextScaler scaler) =>
-    availableWidth < 15.5 * scaler.scale(14) || scaler.scale(14) >= 22;
+    availableWidth < 13 * scaler.scale(14) || scaler.scale(14) >= 24;
 
 double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   // Text boxes with explicit line heights can still differ by a few logical
