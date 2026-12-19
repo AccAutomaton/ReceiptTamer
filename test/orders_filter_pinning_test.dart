@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_theme.dart';
@@ -13,6 +14,8 @@ import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provid
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/orders/orders_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
+import 'package:receipt_tamer/presentation/widgets/common/ledger_list.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
@@ -73,6 +76,72 @@ void main() {
     await _pumpOrdersScreen(tester, _OrderRepository(const []));
     expect(tester.getBottomLeft(find.text('添加订单')).dy, lessThan(240));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('底栏分支保留搜索，首页总数入口重新打开全部订单', (tester) async {
+    _setViewport(tester);
+    final router = GoRouter(
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) => shell,
+          branches: [
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/',
+                  builder: (context, _) => TextButton(
+                    onPressed: () =>
+                        openFullLedger(context, MainDestination.orders),
+                    child: const Text('订单总数'),
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/orders',
+                  builder: (_, _) => const OrdersScreen(),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(
+            _SearchOrderRepository(_orders),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    router.go('/orders');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(MiuixTextField), '不存在的订单');
+    await tester.tap(find.widgetWithText(AppButton, '搜索'));
+    await tester.pumpAndSettle();
+    router.go('/');
+    await tester.pumpAndSettle();
+    router.go('/orders');
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配订单'), findsOneWidget);
+    router.go('/');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订单总数'));
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配订单'), findsNothing);
+    expect(find.text('七月订单'), findsOneWidget);
   });
 
   testWidgets('订单筛选条固定在滚动账页之外', (tester) async {

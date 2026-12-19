@@ -23,6 +23,7 @@ import '../../providers/home_overview_provider.dart';
 import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
+import '../../widgets/common/ledger_list.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
 
 /// The app's filing desk: a task directory followed by recent orders.
@@ -208,13 +209,13 @@ class _Overview extends StatelessWidget {
       key: const ValueKey('home-order-stat-column'),
       label: '订单总数',
       value: overview.orderCount,
-      onTap: () => context.go('/orders'),
+      onTap: () => openFullLedger(context, MainDestination.orders),
     );
     final invoices = _Total(
       key: const ValueKey('home-invoice-stat-column'),
       label: '发票总数',
       value: overview.invoiceCount,
-      onTap: () => context.go('/invoices'),
+      onTap: () => openFullLedger(context, MainDestination.invoices),
     );
     final proof = _ExportTool(
       key: const ValueKey('home-meal-proof-action'),
@@ -654,7 +655,7 @@ class _RecentOrders extends StatelessWidget {
                 key: const ValueKey('home-recent-orders-more'),
                 borderRadius: BorderRadius.circular(22),
                 scale: .96,
-                onTap: () => context.go('/orders'),
+                onTap: () => openFullLedger(context, MainDestination.orders),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(

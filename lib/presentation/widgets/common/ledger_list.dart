@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/services/log_config.dart';
@@ -16,6 +17,21 @@ import 'glass_navigation_bar.dart';
 import 'ledger_filters.dart';
 import 'ledger_month_sheet.dart';
 import 'scroll_edge_fog.dart';
+
+// A home shortcut explicitly asks for all records. Switching tabs does not.
+final _openAll = Provider.family<Object, MainDestination>((_, _) => Object());
+
+void openFullLedger(BuildContext context, MainDestination destination) {
+  assert(
+    destination == MainDestination.orders ||
+        destination == MainDestination.invoices,
+  );
+  ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).invalidate(_openAll(destination));
+  context.go(destination.path);
+}
 
 /// A query belongs to one visible ledger. Writes and other screens can refresh
 /// shared providers without overwriting its search or list of matches.
@@ -68,6 +84,18 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     super.initState();
     _scroll.addListener(_scheduleMonthUpdate);
     ref.listenManual(ledgerDataRevisionProvider, (_, _) => _reload());
+    if (!widget.scoped) {
+      final tab = widget.invoice
+          ? MainDestination.invoices
+          : MainDestination.orders;
+      ref.listenManual(_openAll(tab), (_, _) {
+        if (_filter.kind != LedgerFilterKind.all || _failed) {
+          _apply(const LedgerFilter.all());
+        } else if (_scroll.hasClients) {
+          _scroll.jumpTo(0);
+        }
+      });
+    }
     _reload();
   }
 
