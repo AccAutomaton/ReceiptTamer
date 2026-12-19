@@ -139,12 +139,12 @@ class _GlassEdge extends CustomPainter {
       alpha: (dark ? 0.43 : 0.98) * intensity,
     );
     final shade = (dark ? const Color(0xFF919BAC) : const Color(0xFF667792))
-        .withValues(alpha: 0.145 * intensity);
+        .withValues(alpha: 0.105 * intensity);
     final pen = Paint()..style = PaintingStyle.stroke;
     canvas.drawRRect(
-      shape.deflate(1.45),
+      shape.deflate(1.15),
       pen
-        ..strokeWidth = 2.9
+        ..strokeWidth = 2.3
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -157,9 +157,9 @@ class _GlassEdge extends CustomPainter {
         ).createShader(bounds),
     );
     canvas.drawRRect(
-      shape.deflate(0.65),
+      shape.deflate(0.5),
       pen
-        ..strokeWidth = 1.3
+        ..strokeWidth = 1
         ..shader = LinearGradient(
           begin: const Alignment(-0.42, -1),
           end: const Alignment(0.42, 1),

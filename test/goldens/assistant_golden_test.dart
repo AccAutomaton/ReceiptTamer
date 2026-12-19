@@ -5,7 +5,7 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
-import 'package:receipt_tamer/presentation/widgets/common/liquid_glass_background.dart';
+import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 
 import 'harness/ledger_golden_harness.dart';
 
@@ -26,29 +26,16 @@ void main() {
         child: Builder(
           builder: (context) => AppTypography.applyUiTextSize(
             context: context,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: LiquidGlassBackground(
-                    child: AssistantScreen(
-                      adapter: adapter,
-                      pickFiles: () async => const [
-                        AssistantAttachment('/cache/2026年白玉兰街餐饮发票.pdf'),
-                        AssistantAttachment('/cache/外卖订单_021903.png'),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: GlassNavigationBar(
-                    selectedIndex: MainDestination.assistant.index,
-                    onDestinationSelected: (_) {},
-                  ),
-                ),
-              ],
+            child: MainShellLayout(
+              selectedIndex: MainDestination.assistant.index,
+              onDestinationSelected: (_) {},
+              child: AssistantScreen(
+                adapter: adapter,
+                pickFiles: () async => const [
+                  AssistantAttachment('/cache/2026年白玉兰街餐饮发票.pdf'),
+                  AssistantAttachment('/cache/外卖订单_021903.png'),
+                ],
+              ),
             ),
           ),
         ),

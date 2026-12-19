@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
@@ -11,6 +10,7 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/orders_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_card.dart';
@@ -36,6 +36,11 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
 
+      _expectFastScrollLayout(tester);
+      // The system can switch from gestures to three-button navigation.
+      tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+      addTearDown(tester.view.resetViewPadding);
+      await tester.pumpAndSettle();
       _expectFastScrollLayout(tester);
       expect(find.byType(OrderCard), findsNothing);
     },
@@ -290,7 +295,7 @@ void _expectFastScrollLayout(WidgetTester tester) {
 
   expect(
     scrollBarRect.bottom,
-    viewportBottom - AppGlassTokens.navCenterButtonSize - 44,
+    viewportBottom - GlassNavigationBar.scrollClearance(tester.element(rail)),
   );
   expect(headerRect.left - layoutRect.left, 16);
   expect(entriesRect.left, headerRect.left);

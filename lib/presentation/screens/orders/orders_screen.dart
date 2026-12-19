@@ -210,6 +210,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   .map((g) => MonthScrollItem(year: g.year, month: g.month))
                   .toList(),
               onJumpToIndex: _scrollToGroup,
+              bottomInset: GlassNavigationBar.scrollClearance(context),
               listRightInset: _monthGroups.length > 1
                   ? monthFastScrollBarListRightInset
                   : 0,

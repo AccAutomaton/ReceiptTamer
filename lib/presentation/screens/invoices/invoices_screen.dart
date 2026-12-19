@@ -313,6 +313,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
           .map((group) => MonthScrollItem(year: group.year, month: group.month))
           .toList(),
       onJumpToIndex: _scrollToGroup,
+      bottomInset: GlassNavigationBar.scrollClearance(context),
       listRightInset: _monthGroups.length > 1
           ? monthFastScrollBarListRightInset
           : 0,

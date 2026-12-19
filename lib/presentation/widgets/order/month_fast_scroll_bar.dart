@@ -6,7 +6,6 @@ const monthFastScrollBarWidth = 32.0;
 // own 16dp trailing padding, reserving half the rail plus 4dp keeps the rail
 // distinct without repeating its entire width as empty page margin.
 const monthFastScrollBarListRightInset = monthFastScrollBarWidth / 2 + 4;
-const monthFastScrollBarBottomInset = AppGlassTokens.navCenterButtonSize + 44;
 
 /// Reveals a lazily built month sheet without assuming fixed row heights.
 ///
@@ -102,7 +101,7 @@ class MonthFastScrollLayout extends StatelessWidget {
     required this.onJumpToIndex,
     this.scrollBarWidth = monthFastScrollBarWidth,
     this.rightInset = 0,
-    this.bottomInset = monthFastScrollBarBottomInset,
+    required this.bottomInset,
     this.listRightInset,
     this.labelBackgroundColor = Colors.transparent,
   });

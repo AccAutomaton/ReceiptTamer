@@ -178,35 +178,55 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final showNavigation = MediaQuery.viewInsetsOf(context).bottom == 0;
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _handleBackPress();
       },
-      child: Scaffold(
-        // The active branch owns its keyboard insets.
-        resizeToAvoidBottomInset: false,
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: LiquidGlassBackground(child: widget.navigationShell),
-            ),
-            if (showNavigation)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: GlassNavigationBar(
-                  selectedIndex: widget.navigationShell.currentIndex,
-                  onDestinationSelected: _onDestinationSelected,
-                ),
+      child: MainShellLayout(
+        selectedIndex: widget.navigationShell.currentIndex,
+        onDestinationSelected: _onDestinationSelected,
+        child: widget.navigationShell,
+      ),
+    );
+  }
+}
+
+/// Keep the feed and the floating navigation in a single composition. The
+/// active branch owns its keyboard insets and its final scroll clearance.
+class MainShellLayout extends StatelessWidget {
+  const MainShellLayout({
+    super.key,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+    required this.child,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final showNavigation = MediaQuery.viewInsetsOf(context).bottom == 0;
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          Positioned.fill(child: LiquidGlassBackground(child: child)),
+          if (showNavigation)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: GlassNavigationBar(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onDestinationSelected,
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

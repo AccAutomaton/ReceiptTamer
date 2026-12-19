@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
-import 'package:receipt_tamer/presentation/widgets/common/liquid_glass_background.dart';
+import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 
 import 'harness/ledger_golden_harness.dart';
 
@@ -74,94 +74,81 @@ class _ReliefShellFixture extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width <= 360;
 
-    return LiquidGlassBackground(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              appBar: AppBar(
-                centerTitle: false,
-                titleSpacing: compact ? 12 : 16,
-                title: Text(
-                  '订单',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                actions: [
-                  AppIconButton(
-                    icon: Icons.filter_list,
-                    size: 48,
-                    tooltip: '筛选',
-                    onPressed: _noop,
-                  ),
-                  const SizedBox(width: 6),
-                  AppIconButton(
-                    icon: Icons.search,
-                    size: 48,
-                    tooltip: '搜索',
-                    onPressed: _noop,
-                  ),
-                  SizedBox(width: compact ? 10 : 12),
-                ],
-              ),
-              body: ListView(
-                padding: EdgeInsets.fromLTRB(
-                  compact ? 12 : 14,
-                  10,
-                  compact ? 12 : 14,
-                  124,
-                ),
-                children: const [
-                  LedgerMonthSheet(
-                    monthLabel: '2026 年 7 月',
-                    summary: '3 笔',
-                    totalLabel: '合计',
-                    totalAmount: '¥106.50',
-                    entries: [
-                      LedgerEntryRow(
-                        day: '10',
-                        dateCaption: '午餐',
-                        title: '南风小馆',
-                        subtitle: '#RT-0710',
-                        amount: '¥36.00',
-                        relationLabel: '已关联发票',
-                        relationTone: LedgerRelationTone.linked,
-                      ),
-                      LedgerEntryRow(
-                        day: '08',
-                        dateCaption: '晚餐',
-                        title: '青禾餐厅',
-                        subtitle: '#RT-0708',
-                        amount: '¥28.50',
-                        relationLabel: '未关联发票',
-                      ),
-                      LedgerEntryRow(
-                        day: '03',
-                        dateCaption: '午餐',
-                        title: '云栖食堂',
-                        subtitle: '#RT-0703',
-                        amount: '¥42.00',
-                        relationLabel: '已关联发票',
-                        relationTone: LedgerRelationTone.linked,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+    return MainShellLayout(
+      selectedIndex: MainDestination.orders.index,
+      onDestinationSelected: _noopIndex,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          centerTitle: false,
+          titleSpacing: compact ? 12 : 16,
+          title: Text(
+            '订单',
+            style: Theme.of(
+              context,
+            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            left: 0,
-            child: GlassNavigationBar(
-              selectedIndex: 1,
-              onDestinationSelected: _noopIndex,
+          actions: [
+            AppIconButton(
+              icon: Icons.filter_list,
+              size: 48,
+              tooltip: '筛选',
+              onPressed: _noop,
             ),
+            const SizedBox(width: 6),
+            AppIconButton(
+              icon: Icons.search,
+              size: 48,
+              tooltip: '搜索',
+              onPressed: _noop,
+            ),
+            SizedBox(width: compact ? 10 : 12),
+          ],
+        ),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 12 : 14,
+            10,
+            compact ? 12 : 14,
+            GlassNavigationBar.scrollClearance(context),
           ),
-        ],
+          children: const [
+            LedgerMonthSheet(
+              monthLabel: '2026 年 7 月',
+              summary: '3 笔',
+              totalLabel: '合计',
+              totalAmount: '¥106.50',
+              entries: [
+                LedgerEntryRow(
+                  day: '10',
+                  dateCaption: '午餐',
+                  title: '南风小馆',
+                  subtitle: '#RT-0710',
+                  amount: '¥36.00',
+                  relationLabel: '已关联发票',
+                  relationTone: LedgerRelationTone.linked,
+                ),
+                LedgerEntryRow(
+                  day: '08',
+                  dateCaption: '晚餐',
+                  title: '青禾餐厅',
+                  subtitle: '#RT-0708',
+                  amount: '¥28.50',
+                  relationLabel: '未关联发票',
+                ),
+                LedgerEntryRow(
+                  day: '03',
+                  dateCaption: '午餐',
+                  title: '云栖食堂',
+                  subtitle: '#RT-0703',
+                  amount: '¥42.00',
+                  relationLabel: '已关联发票',
+                  relationTone: LedgerRelationTone.linked,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

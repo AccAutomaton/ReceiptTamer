@@ -813,8 +813,6 @@ class AppGlassTokens {
   static const darkNavigation = Color(0x80232429);
   static const navigationBlur = 7.0;
   static const navHeight = 66.0;
-  static const navCenterSlotWidth = 68.0;
-  static const navCenterButtonSize = 58.0;
 
   static Color navigationFillFor(BuildContext context) =>
       MediaQuery.highContrastOf(context)
@@ -841,18 +839,16 @@ class AppShadows {
   const AppShadows._();
 
   static const card = AppEntityTokens.lightShadow;
-  // Keep the shadow outside the transparent lens.
+  // Outer blur already clips the lens. A translated cutout produces a second rim.
   static const navigation = <BoxShadow>[
     BoxShadow(
-      color: Color(0x23132745),
-      blurRadius: 20,
-      offset: Offset(0, 6),
+      color: Color(0x28132745),
+      blurRadius: 18,
       blurStyle: BlurStyle.outer,
     ),
     BoxShadow(
-      color: Color(0x16122140),
-      blurRadius: 4,
-      offset: Offset(0, 1),
+      color: Color(0x15122140),
+      blurRadius: 3,
       blurStyle: BlurStyle.outer,
     ),
   ];
