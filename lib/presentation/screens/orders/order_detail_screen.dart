@@ -6,6 +6,7 @@ import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
@@ -16,12 +17,11 @@ import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
-import 'package:receipt_tamer/presentation/widgets/common/receipt_amount_header.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
+import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
 
 /// Order detail screen
@@ -78,7 +78,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   Future<void> _handleEdit() async {
     final result = await context.push('/orders/${widget.orderId}/edit');
-    if (result == true) {
+    if (mounted && result == true) {
+      ref.invalidate(invoicesByOrderIdProvider(widget.orderId));
       _loadOrder();
     }
   }
@@ -197,9 +198,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     if (_isLoading) {
       return Scaffold(
         appBar: HyperBar(title: const Text(AppConstants.titleOrderDetail)),
@@ -229,8 +227,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         : null;
     final mealTime = DateFormatter.mealTimeFromString(order.mealTime);
 
-    return Scaffold(
-      appBar: HyperBar(
+    return ReceiptPage(
+      invoice: false,
+      bar: HyperBar(
         title: const Text(AppConstants.titleOrderDetail),
 
         actions: [
@@ -246,262 +245,103 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           ),
         ],
       ),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Image preview
-              OrderImagePreview(imagePath: order.imagePath, height: 250),
-
-              // Order details
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ReceiptAmountHeader(
-                      label: '实付款',
-                      amount: DateFormatter.formatAmount(order.amount),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Details card
-                    _buildDetailsCard(
-                      context,
-                      order,
-                      orderDate,
-                      mealTime,
-                      colorScheme,
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Invoices section
-                    _buildInvoicesSection(
-                      context,
-                      order,
-                      invoices,
-                      colorScheme,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+      children: [
+        ReceiptAmountHeader(
+          mark: LedgerMark.forMeal(order.mealTime),
+          label: '实付款',
+          amount: DateFormatter.formatAmount(order.amount),
+          preview: OrderImagePreview(imagePath: order.imagePath),
         ),
-      ),
-    );
-  }
-
-  Widget _buildDetailsCard(
-    BuildContext context,
-    Order order,
-    DateTime? orderDate,
-    MealTime? mealTime,
-    ColorScheme colorScheme,
-  ) {
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        ReceiptGroup(
+          title: '订单信息',
           children: [
-            Text('订单信息', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 16),
-            _buildDetailRow(
-              '店铺名称',
-              order.shopName.isEmpty ? '-' : order.shopName,
-              Icons.store,
-              colorScheme,
-            ),
-            const Divider(),
-            _buildDetailRow(
-              '订单号',
-              order.orderNumber.isEmpty ? '-' : order.orderNumber,
-              Icons.receipt,
-              colorScheme,
-            ),
-            const Divider(),
-            _buildDetailRow(
+            ReceiptFact('店铺名称', order.shopName),
+            ReceiptFact('订单号', order.orderNumber, copyable: true),
+            ReceiptFact(
               '日期',
-              orderDate != null ? DateFormatter.formatDisplay(orderDate) : '-',
-              Icons.calendar_today,
-              colorScheme,
+              orderDate == null
+                  ? order.orderDate ?? '-'
+                  : DateFormatter.formatDisplay(orderDate),
             ),
-            const Divider(),
-            _buildDetailRow(
-              '时段',
-              DateFormatter.mealTimeToDisplayName(mealTime),
-              Icons.access_time,
-              colorScheme,
-            ),
-            const Divider(),
-            _buildDetailRow(
-              '录入时间',
-              order.createdAt.isNotEmpty
-                  ? DateFormatter.formatDisplayWithTime(
-                      DateTime.tryParse(order.createdAt) ?? DateTime.now(),
-                    )
-                  : '-',
-              Icons.edit_calendar,
-              colorScheme,
-            ),
+            ReceiptFact('时段', DateFormatter.mealTimeToDisplayName(mealTime)),
+            ReceiptFact('录入时间', _recordTime(order.createdAt)),
           ],
         ),
-      ),
+        _invoices(invoices),
+      ],
     );
   }
 
-  Widget _buildDetailRow(
-    String label,
-    String value,
-    IconData icon,
-    ColorScheme colorScheme,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          HyperIcon(icon, size: 20, color: colorScheme.onSurfaceVariant),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            ),
+  String _recordTime(String value) {
+    final time = DateTime.tryParse(value);
+    return time == null ? value : DateFormatter.formatDisplayWithTime(time);
+  }
+
+  Widget _invoices(AsyncValue<List<Invoice>> state) {
+    return state.when(
+      data: (invoices) => ReceiptGroup(
+        title: '关联发票',
+        dividerInset: 68,
+        action: HyperAction(
+          tone: HyperTone.text,
+          onPressed: _handleAddInvoice,
+          icon: HyperIcon(
+            invoices.isEmpty ? Icons.add : Icons.swap_horiz,
+            size: 18,
           ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w500),
+          child: Text(invoices.isEmpty ? '添加' : '关联其他发票'),
+        ),
+        children: [
+          if (invoices.isEmpty)
+            HyperPreference(
+              leading: const LedgerGlyph(LedgerMark.invoice),
+              title: const Text('暂无关联发票'),
+              trailing: const HyperIcon(Icons.chevron_right),
+              onTap: _handleAddInvoice,
             ),
+          for (final invoice in invoices)
+            RelatedReceipt(
+              mark: LedgerMark.invoice,
+              title: invoice.sellerName.isEmpty ? '未填写销售方' : invoice.sellerName,
+              amount: DateFormatter.formatAmount(invoice.totalAmount),
+              metadata: [
+                if ((invoice.invoiceDate ?? '').isNotEmpty)
+                  invoice.invoiceDate!,
+                invoice.invoiceNumber.isEmpty
+                    ? '未填写发票号'
+                    : invoice.invoiceNumber,
+              ].join('\n'),
+              onTap: () async {
+                await context.push('/invoices/${invoice.id}');
+                if (!mounted) return;
+                ref.invalidate(invoicesByOrderIdProvider(widget.orderId));
+                await _loadOrder();
+              },
+            ),
+        ],
+      ),
+      loading: () => const ReceiptGroup(
+        title: '关联发票',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: HyperProgress()),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildInvoicesSection(
-    BuildContext context,
-    Order order,
-    AsyncValue<List<dynamic>> invoices,
-    ColorScheme colorScheme,
-  ) {
-    return invoices.when(
-      data: (invoiceList) {
-        final hasInvoice = invoiceList.isNotEmpty;
-        return AppCard(
-          padding: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '关联发票',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    HyperAction(
-                      tone: HyperTone.text,
-                      onPressed: _handleAddInvoice,
-                      icon: HyperIcon(
-                        hasInvoice ? Icons.swap_horiz : Icons.add,
-                        size: 18,
-                      ),
-                      child: Text(hasInvoice ? '关联其他发票' : '添加'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (invoiceList.isEmpty)
-                  Center(
-                    child: Column(
-                      children: [
-                        HyperIcon(
-                          Icons.description_outlined,
-                          size: 48,
-                          color: colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.3,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '暂无关联发票',
-                          style: TextStyle(color: colorScheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: invoiceList.length,
-                    itemBuilder: (context, index) {
-                      final invoice = invoiceList[index];
-                      return HyperPreference(
-                        leading: const HyperIcon(Icons.description),
-                        title: Text(
-                          invoice.invoiceNumber.isEmpty
-                              ? '未填写发票号'
-                              : invoice.invoiceNumber,
-                        ),
-                        detail: Text(
-                          DateFormatter.formatAmount(invoice.totalAmount),
-                        ),
-                        trailing: const HyperIcon(Icons.chevron_right),
-                        onTap: () {
-                          context.push('/invoices/${invoice.id}');
-                        },
-                      );
-                    },
-                  ),
-              ],
+      error: (error, stack) => ReceiptGroup(
+        title: '关联发票',
+        children: [
+          HyperPreference(
+            title: Text(
+              '加载失败: $error',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+            trailing: const HyperIcon(Icons.refresh),
+            onTap: () =>
+                ref.invalidate(invoicesByOrderIdProvider(widget.orderId)),
           ),
-        );
-      },
-      loading: () => AppCard(
-        padding: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('关联发票', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              const Center(child: HyperProgress()),
-            ],
-          ),
-        ),
-      ),
-      error: (error, stack) => AppCard(
-        padding: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('关联发票', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              Center(
-                child: Text(
-                  '加载失败: $error',
-                  style: TextStyle(color: colorScheme.error),
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }
