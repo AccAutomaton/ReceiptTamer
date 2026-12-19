@@ -1,0 +1,213 @@
+import 'package:flutter_miuix/miuix.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme/app_design_tokens.dart';
+import 'hyper_theme.dart';
+
+/// A large-title page with an edge-to-edge scrollable below the floating bar.
+/// Pass [top] to the *first* sliver only. Changing the list padding as the
+/// title shrinks would move both the viewport and its scroll position.
+typedef HyperContent = Widget Function(BuildContext context, double top);
+
+class HyperFlow extends StatefulWidget {
+  const HyperFlow({
+    super.key,
+    required this.title,
+    required this.content,
+    this.actions = const [],
+    this.leading,
+    this.background,
+    this.onRefresh,
+  });
+
+  final String title;
+  final HyperContent content;
+  final List<Widget> actions;
+  final Widget? leading;
+  final Widget? background;
+  final Future<void> Function()? onRefresh;
+
+  @override
+  State<HyperFlow> createState() => _HyperFlowState();
+}
+
+class _HyperFlowState extends State<HyperFlow> {
+  final _behavior = miuixScrollBehavior(snapOnRelease: false);
+
+  @override
+  void dispose() {
+    _behavior.state.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MiuixTheme.maybeOf(context) == null) {
+      return HyperTheme(child: Builder(builder: _buildPage));
+    }
+    return _buildPage(context);
+  }
+
+  Widget _buildPage(BuildContext context) {
+    final mi = MiuixTheme.of(context);
+    final system = MediaQuery.textScalerOf(context);
+    final large = system.scale(34).clamp(30.0, 44.0);
+    final small = system.scale(19).clamp(17.0, 24.0);
+    const line = 1.29;
+    final top =
+        MediaQuery.paddingOf(context).top +
+        MiuixTopAppBarDefaults.collapsedHeight +
+        large * line +
+        MiuixTopAppBarDefaults.largeTitleBottomPadding;
+    final solid = MediaQuery.highContrastOf(context);
+
+    // Miuix measures top-bar text without a scaler. Apply the platform scale
+    // once here to keep the drawn and measured baselines identical.
+    final bar = MediaQuery.withNoTextScaling(
+      child: MiuixTheme(
+        data: mi.copyWith(
+          textStyles: mi.textStyles.copy(
+            title1: mi.textStyles.title1.copyWith(
+              fontSize: large,
+              height: line,
+            ),
+            title3: mi.textStyles.title3.copyWith(
+              fontSize: small,
+              height: 1.25,
+            ),
+          ),
+        ),
+        child: MiuixGlassTopAppBar(
+          title: widget.title,
+          scrollBehavior: _behavior,
+          navigationIcon: widget.leading,
+          actions: widget.actions,
+          buttonSize: 48,
+          bandBlurRadius: solid ? 0 : 10,
+          largeTitleBlurRadius: MediaQuery.disableAnimationsOf(context) ? 0 : 6,
+          bandOverhang: 14,
+          bandBrush: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0, .72, 1],
+            colors: [
+              mi.colors.background.withValues(alpha: solid ? 1 : .94),
+              mi.colors.background.withValues(alpha: solid ? 1 : .84),
+              mi.colors.background.withValues(alpha: 0),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Material(
+      color: mi.colors.background,
+      child: Stack(
+        children: [
+          if (widget.background != null)
+            Positioned.fill(child: IgnorePointer(child: widget.background!)),
+          Positioned.fill(
+            child: MiuixScaffold(
+              containerColor: Colors.transparent,
+              topBar: bar,
+              content: (_) {
+                final content = MiuixScrollBehaviorListener(
+                  behavior: _behavior,
+                  child: widget.content(context, top),
+                );
+                if (widget.onRefresh == null) return content;
+                return HyperRefresh(
+                  onRefresh: widget.onRefresh!,
+                  edgeOffset: top,
+                  child: content,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class HyperRefresh extends StatefulWidget {
+  const HyperRefresh({
+    super.key,
+    required this.onRefresh,
+    required this.child,
+    this.edgeOffset = 0,
+  });
+  final Future<void> Function() onRefresh;
+  final double edgeOffset;
+  final Widget child;
+
+  @override
+  State<HyperRefresh> createState() => _HyperRefreshState();
+}
+
+class _HyperRefreshState extends State<HyperRefresh> {
+  bool _refreshing = false;
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MiuixPullToRefresh(
+    isRefreshing: _refreshing,
+    onRefresh: _refresh,
+    contentPadding: EdgeInsets.only(top: widget.edgeOffset),
+    refreshTexts: const ['下拉刷新', '松开刷新', '正在刷新', '已刷新'],
+    color: AppPalette.textSecondaryFor(context),
+    refreshTextStyle: Theme.of(context).textTheme.bodySmall!,
+    child: widget.child,
+  );
+}
+
+/// Exposes the whole 48dp slot to pointer and accessibility users while the
+/// glass face stays compact. Tooltips belong to the app's localized overlay.
+class HyperTool extends StatelessWidget {
+  const HyperTool({
+    super.key,
+    required this.symbol,
+    required this.tooltip,
+    required this.onPressed,
+    this.highlight = false,
+    this.persistent = false,
+  });
+
+  final MiuixVectorIcon symbol;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final bool highlight;
+  final bool persistent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final solid = MediaQuery.highContrastOf(context);
+    return Tooltip(
+      message: tooltip,
+      excludeFromSemantics: true,
+      child: MiuixGlassIconButton(
+        onPressed: onPressed,
+        size: 48,
+        semanticLabel: tooltip,
+        inheritTopBarMaterial: !persistent && !highlight,
+        surfaceAlpha: highlight || solid ? 1 : .68,
+        fill: highlight ? scheme.primary : AppEntityTokens.fillFor(context),
+        shadow: null,
+        child: MiuixIcon(
+          vector: symbol,
+          size: 24,
+          tint: highlight ? scheme.onPrimary : scheme.onSurface,
+        ),
+      ),
+    );
+  }
+}

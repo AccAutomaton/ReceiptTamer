@@ -1,6 +1,10 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+
+import '../../hyper/hyper_press.dart';
+import '../ledger_mark.dart';
 
 enum LedgerRelationTone { neutral, linked, action }
 
@@ -612,6 +616,8 @@ class LedgerEntryRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final Widget? leading;
+  final LedgerMark mark;
+  final bool showMonth;
 
   const LedgerEntryRow({
     super.key,
@@ -626,36 +632,129 @@ class LedgerEntryRow extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.leading,
+    this.mark = LedgerMark.order,
+    this.showMonth = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final semanticsLabel =
-        '$day 日，$dateCaption，$title，$subtitle，$amount，$relationLabel';
-
+    final date = showMonth
+        ? '$dateCaption$day 日'
+        : '$day 日${dateCaption == '日' ? '' : '，$dateCaption'}';
+    final theme = Theme.of(context);
+    final scale = AppTypography.accessibilityScaleOf(context);
     return Semantics(
       button: onTap != null,
       selected: selected,
-      label: semanticsLabel,
+      label: '$date，$title，$subtitle，$amount，$relationLabel',
       onTap: onTap,
       onLongPress: onLongPress,
       child: ExcludeSemantics(
         child: Material(
           color: selected
               ? AppPalette.selectedFillFor(context)
-              : AppEntityTokens.fillFor(context),
-          child: InkWell(
+              : Colors.transparent,
+          child: HyperPress(
             onTap: onTap,
             onLongPress: onLongPress,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final scaler = MediaQuery.textScalerOf(context);
-                final useStackedLayout =
-                    constraints.maxWidth - (leading == null ? 0 : 36) < 270 ||
-                    scaler.scale(13) >= 20;
-                return useStackedLayout
-                    ? _buildStacked(context)
-                    : _buildInline(context);
+                final stacked = constraints.maxWidth / scale < 295;
+                final identity = Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    height: 1.35,
+                  ),
+                );
+                final metadata = _buildMetadata(context);
+                final value = FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    amount,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTypography.amount(
+                      context,
+                      fontSize: 18,
+                    ).copyWith(height: 1.2),
+                  ),
+                );
+                final state = _buildRelation(context);
+                final maxRight = (constraints.maxWidth * .32).clamp(
+                  74.0,
+                  150.0,
+                );
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    leading == null ? 14 : 5,
+                    13,
+                    16,
+                    13,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: stacked
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      leading == null
+                          ? LedgerGlyph(mark)
+                          : SizedBox(width: 38, child: Center(child: leading!)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (stacked) ...[
+                              identity,
+                              const SizedBox(height: 6),
+                              metadata,
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                alignment: WrapAlignment.spaceBetween,
+                                children: [value, state],
+                              ),
+                            ] else ...[
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: identity),
+                                  const SizedBox(width: 10),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: maxRight,
+                                    ),
+                                    child: value,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: metadata),
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: maxRight,
+                                    ),
+                                    child: state,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
               },
             ),
           ),
@@ -664,242 +763,65 @@ class LedgerEntryRow extends StatelessWidget {
     );
   }
 
-  Widget _buildInline(BuildContext context) {
-    final leadingWidth = leading == null ? 0.0 : 36.0;
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 77),
-      child: Stack(
+  Widget _buildMetadata(BuildContext context) {
+    final first = showMonth
+        ? [Text(dateCaption), Text(day), const Text('日')]
+        : [
+            Text(day),
+            if (dateCaption == '日')
+              Text(dateCaption)
+            else ...[
+              const Text('日 '),
+              Text(dateCaption),
+            ],
+          ];
+    return DefaultTextStyle(
+      style: Theme.of(context).textTheme.bodySmall!.copyWith(
+        color: AppPalette.textSecondaryFor(context),
+        height: 1.4,
+        fontSize: 12,
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 1,
         children: [
-          if (leading != null)
-            Positioned(
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: leadingWidth,
-              child: Center(child: leading),
-            ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: leadingWidth,
-            width: 52,
-            child: _buildDateRail(context),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(leadingWidth + 62, 10, 16, 10),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 57),
-              child: Row(
-                children: [
-                  Expanded(child: _buildMainCopy(context)),
-                  const SizedBox(width: 10),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 74,
-                      maxWidth: 112,
-                    ),
-                    child: _buildEndCopy(context, stacked: false),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          Row(mainAxisSize: MainAxisSize.min, children: first),
+          Text(subtitle),
         ],
       ),
     );
   }
 
-  Widget _buildStacked(BuildContext context) {
-    final leadingWidth = leading == null ? 0.0 : 40.0;
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 128),
-      child: Stack(
-        children: [
-          if (leading != null)
-            Positioned(
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: leadingWidth,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: leading,
-                ),
-              ),
-            ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: leadingWidth,
-            width: 58,
-            child: _buildDateRail(context),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(leadingWidth + 72, 14, 14, 15),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 99),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildMainCopy(context),
-                  const SizedBox(height: 12),
-                  _buildEndCopy(context, stacked: true),
-                ],
-              ),
-            ),
-          ),
+  Widget _buildRelation(BuildContext context) {
+    final linked = relationTone == LedgerRelationTone.linked;
+    final action = relationTone == LedgerRelationTone.action;
+    final dark = AppPalette.isDark(context);
+    final color = linked
+        ? dark
+              ? const Color(0xFF67DFBC)
+              : const Color(0xFF07835E)
+        : action
+        ? AppPalette.actionPrimaryFor(context)
+        : AppPalette.textSecondaryFor(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (linked) ...[
+          MiuixIcon(vector: MiuixIcons.os4.ok, size: 13, tint: color),
+          const SizedBox(width: 3),
         ],
-      ),
-    );
-  }
-
-  Widget _buildDateRail(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              day,
-              maxLines: 1,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontSize: 18,
-                height: 1,
-                fontWeight: FontWeight.w500,
-                color: AppPalette.textPrimaryFor(context),
-                fontFeatures: AppTypography.tabularFigures,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              dateCaption,
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                height: 1.3,
-                color: AppPalette.textSecondaryFor(context),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMainCopy(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontSize: 14,
-            height: 1.38,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 11,
-            height: 1.45,
-            color: AppPalette.textSecondaryFor(context),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEndCopy(BuildContext context, {required bool stacked}) {
-    final theme = Theme.of(context);
-    final relationColor = switch (relationTone) {
-      LedgerRelationTone.neutral => AppPalette.textSecondaryFor(context),
-      LedgerRelationTone.linked => AppPalette.textSecondaryFor(context),
-      LedgerRelationTone.action => AppPalette.actionSecondaryFor(context),
-    };
-
-    final marker = relationTone == LedgerRelationTone.linked
-        ? (AppPalette.isDark(context)
-              ? const Color(0xFF63DCAB)
-              : const Color(0xFF13AB7F))
-        : relationColor;
-    final amountWidget = FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerRight,
-      child: Text(
-        amount,
-        maxLines: 1,
-        softWrap: false,
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontSize: 16,
-          height: 1.15,
-          fontWeight: FontWeight.w500,
-          color: AppPalette.amountFor(context),
-          fontFeatures: AppTypography.tabularFigures,
-        ),
-      ),
-    );
-    final relationWidget = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            color: relationTone == LedgerRelationTone.linked
-                ? marker
-                : Colors.transparent,
-            border: Border.all(color: marker),
-            borderRadius: relationTone == LedgerRelationTone.action
-                ? BorderRadius.circular(1)
-                : BorderRadius.circular(99),
-          ),
-        ),
-        const SizedBox(width: 5),
         Flexible(
           child: Text(
             relationLabel,
             textAlign: TextAlign.end,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 11,
-              height: 1.35,
-              fontWeight: FontWeight.w400,
-              color: relationColor,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: color,
+              height: 1.4,
+              fontSize: 12,
             ),
           ),
         ),
       ],
-    );
-
-    if (stacked) {
-      return Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        runAlignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 8,
-        children: [amountWidget, relationWidget],
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [amountWidget, const SizedBox(height: 7), relationWidget],
     );
   }
 }

@@ -1,0 +1,40 @@
+import 'package:flutter_miuix/miuix.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Folme feedback on application-specific interactive surfaces. Avoid scaling
+/// scrollable rows. Their natural press tint also works with reduced motion.
+class HyperPress extends StatelessWidget {
+  const HyperPress({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.borderRadius,
+    this.scale = 1,
+    this.autofocus = false,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final BorderRadius? borderRadius;
+  final double scale;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null && onLongPress == null) return child;
+    final pressedScale = !MediaQuery.disableAnimationsOf(context) && scale < 1;
+    return MiuixPressable(
+      onPressed: onTap,
+      onLongPress: onLongPress,
+      borderRadius: borderRadius,
+      feedbackType: pressedScale
+          ? MiuixPressFeedbackType.sink
+          : MiuixPressFeedbackType.none,
+      sinkAmount: scale,
+      autofocus: autofocus,
+      child: child,
+    );
+  }
+}

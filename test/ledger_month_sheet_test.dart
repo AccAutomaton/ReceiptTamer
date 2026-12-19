@@ -141,7 +141,7 @@ void main() {
         tester.widget<Material>(surface).color,
         day == '11'
             ? AppTheme.lightTheme.colorScheme.primaryContainer
-            : AppTheme.lightTheme.colorScheme.surfaceContainerLow,
+            : Colors.transparent,
       );
       expect(
         find.ancestor(

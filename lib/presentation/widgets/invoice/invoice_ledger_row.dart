@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
@@ -30,6 +31,7 @@ class InvoiceLedgerRow extends StatelessWidget {
     final hasLinkedOrders = orderCount > 0;
 
     return LedgerEntryRow(
+      mark: LedgerMark.invoice,
       day: date?.day.toString().padLeft(2, '0') ?? '--',
       dateCaption: '日',
       title: invoice.sellerName.trim().isEmpty

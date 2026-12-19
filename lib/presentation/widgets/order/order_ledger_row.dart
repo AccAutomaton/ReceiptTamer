@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
@@ -31,6 +32,7 @@ class OrderLedgerRow extends StatelessWidget {
     final orderNumber = order.orderNumber.trim();
 
     return LedgerEntryRow(
+      mark: LedgerMark.forMeal(order.mealTime),
       day: date?.day.toString().padLeft(2, '0') ?? '--',
       dateCaption: hasMealTime ? mealTime : '—',
       title: order.shopName.trim().isEmpty ? '未命名店铺' : order.shopName.trim(),

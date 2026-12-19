@@ -13,7 +13,7 @@ import 'package:receipt_tamer/presentation/providers/home_overview_provider.dart
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/home/home_screen.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 void main() {
   test(
@@ -135,9 +135,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CustomScrollView), findsOneWidget);
-      expect(find.byKey(ScrollEdgeFog.topFogKey), findsOneWidget);
-      expect(find.byKey(ScrollEdgeFog.bottomGuardKey), findsNothing);
-      expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsNothing);
+      expect(find.byType(MiuixGlassTopAppBar), findsOneWidget);
+      expect(find.byType(MiuixPullToRefresh), findsOneWidget);
       expect(find.text('用餐证明导出'), findsOneWidget);
       expect(find.text('待关联订单'), findsOneWidget);
       expect(find.text('发票导出'), findsOneWidget);
@@ -187,7 +186,7 @@ void main() {
       expect(
         find.descendant(
           of: assistant,
-          matching: find.byKey(const ValueKey('home-assistant-icon-seal')),
+          matching: find.byKey(const ValueKey('home-pending-fraction')),
         ),
         findsOneWidget,
       );
@@ -228,8 +227,13 @@ void main() {
         lessThan(tester.getTopLeft(invoiceExport).dx),
       );
       expect(
-        tester.getSize(assistant).width,
-        greaterThan(tester.getSize(mealProof).width),
+        tester.getCenter(assistant).dx,
+        closeTo(
+          tester
+              .getCenter(find.byKey(const ValueKey('home-directory-card')))
+              .dx,
+          .1,
+        ),
       );
 
       final directoryBottom = tester
@@ -242,6 +246,33 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('进度只使用订单关联状态，滚动收起标题后仍可直接新增', (tester) async {
+    tester.view.physicalSize = const Size(384, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_testApp(router: router));
+    await tester.pumpAndSettle();
+    final dial = find.bySemanticsLabel('待关联订单，2 家店铺，3 笔订单');
+    expect(
+      tester.getSemantics(dial).getSemanticsData().hint,
+      '已关联 4 笔 · 待关联 43%',
+    );
+    final bar = find.byType(MiuixGlassTopAppBar);
+    final expanded = tester.getSize(bar).height;
+    final add = find.byKey(const ValueKey('home-add-action'));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, lessThan(expanded));
+    expect(add.hitTestable(), findsOneWidget);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('添加订单'), findsOneWidget);
+    expect(find.text('添加发票'), findsOneWidget);
+  });
 
   testWidgets('home routes every directory action and settings entry', (
     tester,
