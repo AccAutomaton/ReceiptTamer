@@ -2,16 +2,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 import '../../../data/services/file_service.dart';
 import '../../widgets/common/app_button.dart';
 import '../../widgets/common/app_notice.dart';
-import '../../widgets/common/scroll_edge_fog.dart';
 import '../../widgets/common/storage_ring_chart.dart';
 
 class StorageManagementScreen extends StatefulWidget {
@@ -89,95 +87,84 @@ class _StorageManagementScreenState extends State<StorageManagementScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: HyperBar(title: const Text('存储管理')),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: HyperRefresh(
-          onRefresh: _loadStorageUsage,
-          child: ListView(
+    return PreferencePage(
+      title: '存储管理',
+      tint: const Color(0xFF72CFFE),
+      onRefresh: _loadStorageUsage,
+      children: [
+        AppCard(
+          margin: EdgeInsets.zero,
+          padding: EdgeInsets.zero,
+          child: Padding(
             padding: const EdgeInsets.all(16),
-            children: [
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('存储占用', style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 16),
-                      if (_isLoading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: HyperProgress()),
-                        )
-                      else
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final compact = constraints.maxWidth < 320;
-                            final chartSize = compact ? 128.0 : 160.0;
-                            final chartStrokeWidth = compact ? 14.0 : 16.0;
-                            final gap = compact ? 12.0 : 24.0;
-                            final chart = StorageRingChart(
-                              storageData: _storageUsage,
-                              size: chartSize,
-                              strokeWidth: chartStrokeWidth,
-                            );
-                            final legend = StorageLegend(
-                              storageData: _storageUsage,
-                            );
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                chart,
-                                SizedBox(width: gap),
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: legend,
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      const SizedBox(height: 16),
-                      Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('存储占用', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 16),
+                if (_isLoading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(child: HyperProgress()),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact = constraints.maxWidth < 320;
+                      final chartSize = compact ? 128.0 : 160.0;
+                      final chartStrokeWidth = compact ? 14.0 : 16.0;
+                      final gap = compact ? 12.0 : 24.0;
+                      final chart = StorageRingChart(
+                        storageData: _storageUsage,
+                        size: chartSize,
+                        strokeWidth: chartStrokeWidth,
+                      );
+                      final legend = StorageLegend(storageData: _storageUsage);
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
+                          chart,
+                          SizedBox(width: gap),
                           Expanded(
-                            child: AppButton(
-                              text: '清理数据',
-                              onPressed: () =>
-                                  context.push('/settings/cleanup'),
-                              type: AppButtonType.outlined,
-                              foregroundColor: theme.colorScheme.error,
-                              borderSide: BorderSide(
-                                color: theme.colorScheme.error.withValues(
-                                  alpha: 0.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: AppButton(
-                              text: _isClearingCache ? '清理中...' : '清理缓存',
-                              onPressed: _isClearingCache ? null : _clearCache,
-                              type: AppButtonType.outlined,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: legend,
                             ),
                           ),
                         ],
-                      ),
-                    ],
+                      );
+                    },
                   ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        text: '清理数据',
+                        onPressed: () => context.push('/settings/cleanup'),
+                        type: AppButtonType.outlined,
+                        foregroundColor: theme.colorScheme.error,
+                        borderSide: BorderSide(
+                          color: theme.colorScheme.error.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: AppButton(
+                        text: _isClearingCache ? '清理中...' : '清理缓存',
+                        onPressed: _isClearingCache ? null : _clearCache,
+                        type: AppButtonType.outlined,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

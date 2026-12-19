@@ -3,12 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import '../../providers/cleanup_provider.dart';
 
@@ -48,77 +47,68 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Scaffold(
-      appBar: HyperBar(title: const Text('清理数据')),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            24,
-            16,
-            24 + MediaQuery.viewPaddingOf(context).bottom,
-          ),
-          children: [
-            AppCard(
-              semanticContainer: false,
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _modeOption(
-                    mode: CleanupMode.orders,
-                    icon: Icons.receipt_long_rounded,
-                    color: FeatureIcon.blue,
-                    title: '根据订单清理',
-                  ),
-                  const Divider(indent: 64, endIndent: 16, height: 1),
-                  _modeOption(
-                    mode: CleanupMode.invoices,
-                    icon: Icons.article_rounded,
-                    color: FeatureIcon.orange,
-                    title: '根据发票清理',
-                  ),
-                ],
+    return PreferencePage(
+      title: '清理数据',
+      tint: const Color(0xFFFFB777),
+      onRefresh: null,
+      children: [
+        AppCard(
+          semanticContainer: false,
+          margin: EdgeInsets.zero,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              _modeOption(
+                mode: CleanupMode.orders,
+                icon: Icons.receipt_long_rounded,
+                color: FeatureIcon.blue,
+                title: '根据订单清理',
               ),
-            ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HyperIcon(
-                    Icons.warning_amber_rounded,
-                    color: colors.error,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _selectedMode == CleanupMode.orders
-                            ? '删除订单时可选择同时删除关联发票。删除后无法恢复。'
-                            : '删除发票时可选择同时删除关联订单。删除后无法恢复。',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.error,
-                        ),
-                      ),
+              const Divider(indent: 64, endIndent: 16, height: 1),
+              _modeOption(
+                mode: CleanupMode.invoices,
+                icon: Icons.article_rounded,
+                color: FeatureIcon.orange,
+                title: '根据发票清理',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HyperIcon(
+                Icons.warning_amber_rounded,
+                color: colors.error,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _selectedMode == CleanupMode.orders
+                        ? '删除订单时可选择同时删除关联发票。删除后无法恢复。'
+                        : '删除发票时可选择同时删除关联订单。删除后无法恢复。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.error,
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 26),
-            HyperAction(
-              onPressed: _navigateToCleanupScreen,
-              icon: const HyperIcon(Icons.arrow_forward_rounded),
-              child: const Text('下一步'),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        const SizedBox(height: 26),
+        HyperAction(
+          onPressed: _navigateToCleanupScreen,
+          icon: const HyperIcon(Icons.arrow_forward_rounded),
+          child: const Text('下一步'),
+        ),
+      ],
     );
   }
 

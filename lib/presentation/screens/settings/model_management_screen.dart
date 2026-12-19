@@ -2,11 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
@@ -19,7 +18,6 @@ import '../../../data/services/model_asset_service.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/feature_icon.dart';
-import '../../widgets/common/scroll_edge_fog.dart';
 import 'model_provider_card.dart';
 
 enum _ModelInstallChoice { importZip, downloadHfMirror, downloadHuggingFace }
@@ -457,31 +455,19 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: HyperBar(title: Text(widget.providerOnly ? '模型供应商' : '模型管理')),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: HyperRefresh(
-          onRefresh: () async {
-            if (!_accountBusy && !_isSaving) await _loadState();
-          },
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              16 + MediaQuery.paddingOf(context).bottom,
-            ),
-            children: [
-              if (!widget.providerOnly) ...[
-                _buildLocalModelCard(),
-                const SizedBox(height: 16),
-              ],
-              _buildExternalModelCard(),
-            ],
-          ),
-        ),
-      ),
+    return PreferencePage(
+      title: widget.providerOnly ? '模型供应商' : '模型管理',
+      tint: const Color(0xFFABAEFF),
+      onRefresh: () async {
+        if (!_accountBusy && !_isSaving) await _loadState();
+      },
+      children: [
+        if (!widget.providerOnly) ...[
+          _buildLocalModelCard(),
+          const SizedBox(height: 16),
+        ],
+        _buildExternalModelCard(),
+      ],
     );
   }
 
@@ -490,6 +476,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     final installed = status?.installed == true;
 
     return AppCard(
+      margin: EdgeInsets.zero,
       padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),

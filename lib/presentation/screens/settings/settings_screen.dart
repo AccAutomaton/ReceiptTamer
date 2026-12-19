@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -12,18 +13,15 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_icon.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/update_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/settings/backup_dialog.dart';
 
@@ -260,128 +258,217 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return PreferencePage(
+      title: '设置',
+      children: [
+        _identity(theme),
+        const SizedBox(height: 16),
+        _caption('模型与数据'),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final models = _shortcut(
+              title: '模型管理',
+              hint: '本地识别、模型供应商和用量',
+              color: FeatureIcon.indigo,
+              icon: Icons.memory,
+              onTap: () => context.push('/settings/model-management'),
+            );
+            final providers = _shortcut(
+              title: '模型供应商',
+              hint: '连接、模型和用量',
+              color: FeatureIcon.blue,
+              icon: Icons.cloud_outlined,
+              onTap: () =>
+                  context.push('/settings/model-management?section=provider'),
+            );
+            if (constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(17) * 10 + 88) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [models, const SizedBox(height: 10), providers],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: models),
+                const SizedBox(width: 12),
+                Expanded(child: providers),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        _group([
+          _row(
+            title: '存储管理',
+            hint: '存储占用、缓存与数据',
+            icon: Icons.storage_outlined,
+            color: FeatureIcon.blue,
+            onTap: () => context.push('/settings/storage'),
+          ),
+          _row(
+            title: '备份与还原',
+            hint: '备份或恢复应用数据',
+            icon: Icons.backup_outlined,
+            color: FeatureIcon.jade,
+            onTap: () => showBackupDialog(context),
+          ),
+          _row(
+            title: '数据清理',
+            hint: '清理订单或发票',
+            icon: Icons.cleaning_services_outlined,
+            color: FeatureIcon.orange,
+            onTap: () => context.push('/settings/cleanup'),
+          ),
+        ]),
+        const SizedBox(height: 13),
+        _caption('应用信息'),
+        _group([
+          _row(
+            title: '隐私政策',
+            icon: Icons.privacy_tip_outlined,
+            color: FeatureIcon.jade,
+            onTap: () => _navigateToInfo(context, 'privacy'),
+          ),
+          _row(
+            title: '开源信息',
+            icon: Icons.code_outlined,
+            color: FeatureIcon.slate,
+            onTap: () => _navigateToInfo(context, 'opensource'),
+          ),
+          _row(
+            title: '更新历史',
+            icon: Icons.history_outlined,
+            color: FeatureIcon.blue,
+            onTap: () => context.push('/settings/release-history'),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        Center(
+          child: HyperAction(
+            tone: HyperTone.text,
+            foregroundColor: muted,
+            onPressed: () => _launchGitHubUrl(context),
+            icon: FaIcon(FontAwesomeIcons.github, size: 19, color: muted),
+            child: const Text('View On GitHub'),
+          ),
+        ),
+        Text(
+          'Copyright 2026 acautomaton.com. All rights reserved.',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Powered By Codex With GPT-5.6',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
 
-    return GlassPageScaffold(
-      appBar: HyperBar(title: const Text('设置')),
-      body: ScrollEdgeFog(
-        topHeight: 16,
-        bottomHeight: 34,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+  Widget _identity(ThemeData theme) {
+    final text = theme.textTheme;
+    final update = HyperAction(
+      tone: HyperTone.secondary,
+      onPressed: _isCheckingUpdate ? null : _checkUpdate,
+      icon: _isCheckingUpdate
+          ? const SizedBox.square(
+              dimension: 18,
+              child: HyperProgress(strokeWidth: 2),
+            )
+          : null,
+      backgroundColor: AppEntityTokens.fillFor(context).withValues(alpha: .85),
+      textStyle: text.labelLarge,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      radius: 24,
+      child: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
+    );
+    final compact =
+        MediaQuery.sizeOf(context).width /
+            AppTypography.accessibilityScaleOf(context) <
+        347;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: Row(
+        children: [
+          HyperPress(
+            scale: .95,
+            onTap: _handleLogoTap,
+            borderRadius: BorderRadius.circular(21),
+            child: const MiuixSurface(
+              cornerRadius: 21,
+              color: Colors.white,
+              child: ReceiptIcon(size: 66, color: Color(0xFF006874)),
+            ),
+          ),
+          const SizedBox(width: 15),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppConstants.appName,
+                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '版本 ${_currentVersion.isNotEmpty ? _currentVersion : '…'}',
+                  style: text.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (compact) ...[const SizedBox(height: 10), update],
+              ],
+            ),
+          ),
+          if (!compact) ...[const SizedBox(width: 8), update],
+        ],
+      ),
+    );
+  }
+
+  Widget _caption(String label) => MiuixSmallTitle(
+    label,
+    textColor: Theme.of(context).colorScheme.onSurfaceVariant,
+    insideMargin: const EdgeInsets.fromLTRB(13, 8, 12, 10),
+  );
+
+  Widget _shortcut({
+    required String title,
+    required String hint,
+    required Color color,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: hint,
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+        margin: EdgeInsets.zero,
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 应用信息头部
-            _buildAppHeader(context, theme),
-
-            _buildSection(context, '模型与数据', [
-              _buildListTile(
-                context,
-                icon: Icons.tune_outlined,
-                color: FeatureIcon.indigo,
-                title: '模型管理',
-                hint: '本地识别、模型供应商和用量',
-                onTap: () => context.push('/settings/model-management'),
-              ),
-              _buildListTile(
-                context,
-                icon: Icons.storage_outlined,
-                color: FeatureIcon.blue,
-                title: '存储管理',
-                hint: '存储占用、缓存与数据',
-                onTap: () => context.push('/settings/storage'),
-              ),
-              _buildListTile(
-                context,
-                icon: Icons.backup_outlined,
-                color: FeatureIcon.jade,
-                title: '备份与还原',
-                hint: '备份或恢复应用数据',
-                onTap: () => showBackupDialog(context),
-              ),
-              _buildListTile(
-                context,
-                icon: Icons.cleaning_services_outlined,
-                color: FeatureIcon.orange,
-                title: '数据清理',
-                hint: '清理订单或发票',
-                onTap: () => context.push('/settings/cleanup'),
-              ),
-            ]),
-
-            const SizedBox(height: 14),
-
-            _buildSection(context, '应用信息', [
-              _buildListTile(
-                context,
-                icon: Icons.privacy_tip_outlined,
-                color: FeatureIcon.jade,
-                title: '隐私政策',
-                onTap: () => _navigateToInfo(context, 'privacy'),
-              ),
-              _buildListTile(
-                context,
-                icon: Icons.code_outlined,
-                color: FeatureIcon.slate,
-                title: '开源信息',
-                onTap: () => _navigateToInfo(context, 'opensource'),
-              ),
-              _buildListTile(
-                context,
-                icon: Icons.history_outlined,
-                color: FeatureIcon.blue,
-                title: '更新历史',
-                onTap: () => context.push('/settings/release-history'),
-              ),
-            ]),
-
-            const SizedBox(height: 32),
-
-            // 底部版权信息
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Column(
-                children: [
-                  Text(
-                    'Copyright 2026 acautomaton.com. All rights reserved.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Powered By Codex With GPT-5.6',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  // GitHub 链接按钮
-                  HyperPress(
-                    onTap: () => _launchGitHubUrl(context),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FaIcon(
-                            FontAwesomeIcons.github,
-                            size: 20,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'View On GitHub',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+            Row(
+              children: [
+                FeatureIcon(icon, color: color, size: 38),
+                const Spacer(),
+                HyperIcon(
+                  Icons.chevron_right_rounded,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  size: 18,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -390,135 +477,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Widget _buildAppHeader(BuildContext context, ThemeData theme) {
-    final identity = Row(
-      children: [
-        GestureDetector(
-          onTap: _handleLogoTap,
-          child: const ReceiptIcon(size: 56),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(AppConstants.appName, style: theme.textTheme.titleMedium),
-              const SizedBox(height: 3),
-              Text(
-                '版本 ${_currentVersion.isNotEmpty ? _currentVersion : '...'}',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-    final update = HyperAction(
-      tone: HyperTone.text,
-      onPressed: _isCheckingUpdate ? null : _checkUpdate,
-      icon: _isCheckingUpdate
-          ? const SizedBox.square(
-              dimension: 18,
-              child: HyperProgress(strokeWidth: 2),
-            )
-          : const HyperIcon(Icons.refresh_rounded, size: 17),
-      backgroundColor: theme.colorScheme.primaryContainer,
-      textStyle: theme.textTheme.labelMedium,
-      minimumSize: const Size(48, 36),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
-    );
-    return AppCard(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.fromLTRB(8, 16, 16, 16),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final compact =
-              bounds.maxWidth / AppTypography.accessibilityScaleOf(context) <
-              315;
-          if (compact) {
-            return Column(
-              children: [identity, const SizedBox(height: 8), update],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: identity),
-              const SizedBox(width: 6),
-              update,
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget _group(List<Widget> children) => AppCard(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    margin: EdgeInsets.zero,
+    semanticContainer: false,
+    child: Column(children: children),
+  );
 
-  Widget _buildSection(
-    BuildContext context,
-    String title,
-    List<Widget> children,
-  ) {
-    final theme = Theme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (title.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-            child: Text(
-              title,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        AppCard(
-          semanticContainer: false,
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          margin: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (final tile in children) ...[
-                if (tile != children.first)
-                  const Divider(indent: 64, endIndent: 16),
-                tile,
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildListTile(
-    BuildContext context, {
+  Widget _row({
+    required String title,
     required IconData icon,
     required Color color,
-    required String title,
+    required VoidCallback onTap,
     String? hint,
-    Widget? trailing,
-    VoidCallback? onTap,
   }) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    final tile = HyperPreference(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: FeatureIcon(icon, color: color),
-      title: Text(title, style: theme.textTheme.bodyLarge),
-      trailing:
-          trailing ??
-          (onTap != null
-              ? HyperIcon(
-                  Icons.chevron_right_rounded,
-                  color: colorScheme.outline,
-                  size: 21,
-                )
-              : null),
-      onTap: onTap,
+    final row = MiuixArrowPreference(
+      title: title,
+      insideMargin: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      startAction: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 6),
+        child: FeatureIcon(icon, color: color),
+      ),
+      onClick: onTap,
     );
-    return hint == null ? tile : Tooltip(message: hint, child: tile);
+    return hint == null ? row : Tooltip(message: hint, child: row);
   }
 }

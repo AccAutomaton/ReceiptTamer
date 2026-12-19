@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
@@ -22,8 +23,8 @@ class FeatureIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(size * 0.32),
+    decoration: ShapeDecoration(
+      shape: MiuixSquircleBorder(cornerRadius: size * .33),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
@@ -32,7 +33,9 @@ class FeatureIcon extends StatelessWidget {
     ),
     child: SizedBox.square(
       dimension: size,
-      child: HyperIcon(icon, size: size * 0.61, color: Colors.white),
+      child: Center(
+        child: HyperIcon(icon, size: size * .61, color: Colors.white),
+      ),
     ),
   );
 }

@@ -20,6 +20,8 @@ Future<void> loadLedgerGoldenFonts() async {
 
   const fonts = <String, String>{
     'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
+    'packages/font_awesome_flutter/FontAwesomeBrands':
+        'packages/font_awesome_flutter/lib/fonts/Font-Awesome-7-Brands-Regular-400.otf',
     'NotoSerifSC': 'assets/fonts/NotoSerifSC-VF.ttf',
     'NotoSansSC': 'assets/fonts/NotoSansSC-VF.ttf',
     'MiSans': 'assets/fonts/MiSans-Medium.ttf',

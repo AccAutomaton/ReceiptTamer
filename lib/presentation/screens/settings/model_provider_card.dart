@@ -235,6 +235,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     final editing = _editing || !connected;
     final provider = account?.provider ?? const ModelProviderConfig();
     return AppCard(
+      margin: EdgeInsets.zero,
       padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
