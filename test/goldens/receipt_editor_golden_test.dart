@@ -50,6 +50,16 @@ void main() {
           find.byKey(ledgerGoldenBoundaryKey),
           matchesGoldenFile('baselines/$name-${variant.fileStem}.png'),
         );
+        // 提交一次即可定位全部缺项，校验结果不得覆盖工具栏。
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(invoice ? '请选择发票图片或 PDF' : '请选择订单图片').hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text('请输入金额'), findsOneWidget);
+        expect(find.text(invoice ? '请选择开票日期' : '请选择日期'), findsOneWidget);
+        expect(find.text('请选择用餐时段'), invoice ? findsNothing : findsOneWidget);
         if (!invoice) {
           await tester.ensureVisible(find.text('午餐'));
           await tester.tap(find.text('午餐'));
@@ -63,6 +73,8 @@ void main() {
         await tester.ensureVisible(amount);
         await tester.enterText(amount, '35.80');
         await tester.pumpAndSettle();
+        expect(find.text('请输入金额'), findsNothing);
+        expect(find.text('请选择用餐时段'), findsNothing);
         final history = find.byTooltip('从历史记录选择');
         await tester.ensureVisible(history);
         await tester.pumpAndSettle();

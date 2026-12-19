@@ -125,6 +125,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   void _resetState() {
+    _formKey.currentState?.reset();
     // 清空输入框
     _invoiceNumberController.clear();
     _amountController.clear();
@@ -197,6 +198,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _pickFile() async {
+    FocusScope.of(context).unfocus();
     _FilePickResult? result;
     try {
       result = await showGlassContentBottomSheet<_FilePickResult>(
@@ -297,6 +299,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _handleOCR() async {
+    FocusScope.of(context).unfocus();
     final filePath = _filePath;
     if (filePath == null || filePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片或PDF');
@@ -509,23 +512,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     if (_saveInProgress) return;
     _saveInProgress = true;
     try {
-      if (!_formKey.currentState!.validate()) return;
-
-      if (_filePath == null || _filePath!.isEmpty) {
-        AppNotice.warning(context, '请选择发票图片或PDF');
-        return;
-      }
-
-      final amount = double.tryParse(_amountController.text) ?? 0.0;
-      if (amount <= 0) {
-        AppNotice.warning(context, '请输入有效的价税合计金额');
-        return;
-      }
-
-      if (_invoiceDate == null) {
-        AppNotice.warning(context, '请选择开票日期');
-        return;
-      }
+      if (!ReceiptEditor.validate(_formKey)) return;
+      final amount = double.parse(_amountController.text);
 
       setState(() {
         _isLoading = true;

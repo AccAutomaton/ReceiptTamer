@@ -310,7 +310,7 @@ class _AppTextFieldState extends State<AppTextField> {
           field,
         if (widget.errorText != null || widget.helperText != null)
           Padding(
-            padding: const EdgeInsets.only(left: 10, top: 6),
+            padding: const EdgeInsets.only(top: 6),
             child: Semantics(
               liveRegion: widget.errorText != null,
               child: Text(
@@ -455,6 +455,7 @@ class _AppAmountFieldState extends State<AppAmountField> {
   void didUpdateWidget(AppAmountField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller == null &&
+        oldWidget.controller == null &&
         widget.initialValue != oldWidget.initialValue) {
       _internalController!.text = widget.initialValue?.toStringAsFixed(2) ?? '';
     }
@@ -474,43 +475,88 @@ class _AppAmountFieldState extends State<AppAmountField> {
     super.dispose();
   }
 
+  // Only normalize a complete amount. Never turn a partial paste into a
+  // different, valid price (for example, "1,234.50" into "1").
+  static final _currency = RegExp(
+    r'^[¥￥]?\s*((?:\d{1,3}(?:[,，]\d{3})+|\d+)(?:\.\d*)?|\.\d+)\s*元?$',
+  );
+  static final _plain = RegExp(r'^(?:\d+(?:\.\d*)?|\.\d+)$');
+
+  static TextEditingValue _normalizeAmount(
+    TextEditingValue previous,
+    TextEditingValue next,
+  ) {
+    if (!next.composing.isCollapsed || _plain.hasMatch(next.text)) return next;
+    final digits = _currency.firstMatch(next.text.trim())?.group(1);
+    if (digits == null) return next;
+    final text = digits.replaceAll(',', '').replaceAll('，', '');
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  String? _validateAmount(String? _) {
+    if (!widget.enabled) return null;
+    final text = _effectiveController.text.trim();
+    if (text.isEmpty) return widget.required ? '请输入金额' : null;
+    if (!_plain.hasMatch(text)) return '请输入有效金额';
+    final parts = text.split('.');
+    if (parts.length == 2 && parts.last.length > 2) return '金额最多保留两位小数';
+    final amount = double.tryParse(text);
+    if (amount == null || !amount.isFinite) return '请输入有效金额';
+    if (amount <= 0) return '金额须大于 0';
+    final units = parts.first.replaceFirst(RegExp(r'^0+'), '');
+    final fraction = parts.length == 2 ? parts.last : '';
+    if (amount.toStringAsFixed(2) !=
+        "${units.isEmpty ? '0' : units}.${fraction.padRight(2, '0')}") {
+      return '金额过大，无法精确保存';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AppTextField(
-      label: widget.label,
-      hint: widget.hint ?? '0.00',
-      textStyle: widget.emphasized
-          ? AppTypography.amount(context, fontSize: 30)
-          : null,
-      contentPadding: widget.emphasized
-          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
-          : null,
-      controller: _effectiveController,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      prefixIcon: Padding(
-        padding: const EdgeInsets.only(left: 16, right: 8),
-        child: Align(
-          widthFactor: 1.0,
-          child: Text(
-            '¥',
-            style: TextStyle(fontSize: widget.emphasized ? 24 : 18),
+    return FormField<String>(
+      validator: _validateAmount,
+      builder: (field) => AppTextField(
+        label: widget.label,
+        hint: widget.hint ?? '0.00',
+        textStyle: widget.emphasized
+            ? AppTypography.amount(context, fontSize: 30)
+            : null,
+        contentPadding: widget.emphasized
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
+            : null,
+        controller: _effectiveController,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        prefixIcon: Padding(
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          child: Align(
+            widthFactor: 1.0,
+            child: Text(
+              '¥',
+              style: TextStyle(fontSize: widget.emphasized ? 24 : 18),
+            ),
           ),
         ),
+        errorText:
+            widget.errorText ?? (field.hasError ? _validateAmount(null) : null),
+        helperText: widget.helperText,
+        enabled: widget.enabled,
+        required: widget.required,
+        focusNode: widget.focusNode,
+        inputFormatters: [TextInputFormatter.withFunction(_normalizeAmount)],
+        onChanged: (value) {
+          if (field.hasError) field.validate();
+          final amount = double.tryParse(value);
+          if (amount != null &&
+              amount.isFinite &&
+              _validateAmount(value) == null) {
+            widget.onChanged?.call(amount);
+          }
+        },
       ),
-      errorText: widget.errorText,
-      helperText: widget.helperText,
-      enabled: widget.enabled,
-      required: widget.required,
-      focusNode: widget.focusNode,
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-      ],
-      onChanged: (value) {
-        final amount = double.tryParse(value);
-        if (amount != null && widget.onChanged != null) {
-          widget.onChanged!(amount);
-        }
-      },
     );
   }
 }
@@ -618,26 +664,34 @@ class _AppDateFieldState extends State<AppDateField> {
 
   @override
   Widget build(BuildContext context) {
-    return AppTextField(
-      label: widget.label,
-      hint: widget.hint ?? '选择日期',
-      controller: _effectiveController,
-      readOnly: true,
-      onTap: widget.enabled ? _pickDate : null,
-      prefixIcon: Center(
-        widthFactor: 1,
-        heightFactor: 1,
-        child: HyperIcon(
-          Icons.calendar_today_outlined,
-          size: 21,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return FormField<DateTime>(
+      validator: (_) =>
+          widget.required && widget.enabled && _effectiveController.text.isEmpty
+          ? '请选择${widget.label ?? '日期'}'
+          : null,
+      builder: (field) => AppTextField(
+        label: widget.label,
+        hint: widget.hint ?? '选择日期',
+        controller: _effectiveController,
+        readOnly: true,
+        onTap: widget.enabled ? _pickDate : null,
+        prefixIcon: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: HyperIcon(
+            Icons.calendar_today_outlined,
+            size: 21,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
+        errorText:
+            widget.errorText ??
+            (_effectiveController.text.isEmpty ? field.errorText : null),
+        helperText: widget.helperText,
+        enabled: widget.enabled,
+        required: widget.required,
+        focusNode: widget.focusNode,
       ),
-      errorText: widget.errorText,
-      helperText: widget.helperText,
-      enabled: widget.enabled,
-      required: widget.required,
-      focusNode: widget.focusNode,
     );
   }
 }

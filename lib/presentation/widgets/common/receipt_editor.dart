@@ -48,6 +48,26 @@ class ReceiptEditor extends StatelessWidget {
   final Widget? relations;
   final List<Widget> fields;
 
+  static bool validate(GlobalKey<FormState> key) {
+    final form = key.currentState;
+    if (form == null) return false;
+    FocusScope.of(form.context).unfocus();
+    final invalid = form.validateGranularly();
+    if (invalid.isEmpty) return true;
+
+    final first = invalid.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!first.mounted || !first.hasError) return;
+      final context = first.context;
+      Scrollable.ensureVisible(
+        context,
+        alignment: .10,
+        duration: AppMotion.adaptive(context, AppMotion.standard),
+      );
+    });
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
@@ -95,85 +115,99 @@ class ReceiptEditor extends StatelessWidget {
                 ),
               ),
         children: [
-          AppCard(
-            margin: EdgeInsets.zero,
-            padding: const EdgeInsets.all(6),
-            borderRadius: BorderRadius.circular(26),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (original != null) ...[
-                  Semantics(label: source, child: original),
-                  const SizedBox(height: 6),
-                ],
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final pick = _OriginalAction(
-                      label: invoice ? '选择文件' : '选择图片',
-                      hint: invoice ? '发票文件，图片或 PDF' : source,
-                      icon: FeatureIcon(
-                        invoice
-                            ? Icons.folder_open
-                            : Icons.photo_library_outlined,
-                        color: invoice ? FeatureIcon.orange : FeatureIcon.blue,
-                      ),
-                      onPressed: onPick,
-                    );
-                    final recognize = _OriginalAction(
-                      label: ocr.isLoading
-                          ? 'OCR 识别中…'
-                          : ocr.isModelLoading
-                          ? '模型加载中…'
-                          : AppConstants.btnOCR,
-                      icon: busy
-                          ? const SizedBox.square(
-                              dimension: 28,
-                              child: HyperProgress(strokeWidth: 2),
-                            )
-                          : const FeatureIcon(
-                              Icons.document_scanner_outlined,
-                              color: FeatureIcon.indigo,
-                            ),
-                      onPressed: saving || busy ? null : onRecognize,
-                    );
-                    final measure = TextPainter(
-                      textDirection: Directionality.of(context),
-                      textScaler: media.textScaler,
-                      maxLines: 1,
-                    );
-                    bool fits(String value) {
-                      measure.text = TextSpan(
-                        text: value,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      );
-                      measure.layout();
-                      return measure.width.ceil() + 61 <= box.maxWidth / 2;
-                    }
-
-                    final sideBySide =
-                        fits(pick.label) && fits(recognize.label);
-                    measure.dispose();
-                    if (!sideBySide) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [pick, recognize],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: pick),
-                        SizedBox(
-                          height: 30,
-                          child: MiuixVerticalDivider(
-                            color: AppEntityTokens.borderFor(context),
-                          ),
+          FormField<void>(
+            validator: (_) => original != null
+                ? null
+                : invoice
+                ? '请选择发票图片或 PDF'
+                : '请选择订单图片',
+            builder: (field) => AppCard(
+              margin: EdgeInsets.zero,
+              padding: const EdgeInsets.all(6),
+              borderRadius: BorderRadius.circular(26),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (original != null) ...[
+                    Semantics(label: source, child: original),
+                    const SizedBox(height: 6),
+                  ],
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final pick = _OriginalAction(
+                        label: invoice ? '选择文件' : '选择图片',
+                        hint: invoice ? '发票文件，图片或 PDF' : source,
+                        icon: FeatureIcon(
+                          invoice
+                              ? Icons.folder_open
+                              : Icons.photo_library_outlined,
+                          color: invoice
+                              ? FeatureIcon.orange
+                              : FeatureIcon.blue,
                         ),
-                        Expanded(child: recognize),
-                      ],
-                    );
-                  },
-                ),
-              ],
+                        onPressed: saving || busy ? null : onPick,
+                      );
+                      final recognize = _OriginalAction(
+                        label: ocr.isLoading
+                            ? 'OCR 识别中…'
+                            : ocr.isModelLoading
+                            ? '模型加载中…'
+                            : AppConstants.btnOCR,
+                        icon: busy
+                            ? const SizedBox.square(
+                                dimension: 28,
+                                child: HyperProgress(strokeWidth: 2),
+                              )
+                            : const FeatureIcon(
+                                Icons.document_scanner_outlined,
+                                color: FeatureIcon.indigo,
+                              ),
+                        onPressed: saving || busy ? null : onRecognize,
+                      );
+                      final measure = TextPainter(
+                        textDirection: Directionality.of(context),
+                        textScaler: media.textScaler,
+                        maxLines: 1,
+                      );
+                      bool fits(String value) {
+                        measure.text = TextSpan(
+                          text: value,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        );
+                        measure.layout();
+                        return measure.width.ceil() + 61 <= box.maxWidth / 2;
+                      }
+
+                      final sideBySide =
+                          fits(pick.label) && fits(recognize.label);
+                      measure.dispose();
+                      if (!sideBySide) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [pick, recognize],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: pick),
+                          SizedBox(
+                            height: 30,
+                            child: MiuixVerticalDivider(
+                              color: AppEntityTokens.borderFor(context),
+                            ),
+                          ),
+                          Expanded(child: recognize),
+                        ],
+                      );
+                    },
+                  ),
+                  if (original == null && field.hasError)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                      child: _InputError(field.errorText!),
+                    ),
+                ],
+              ),
             ),
           ),
           if (relations != null) ...[
@@ -275,6 +309,25 @@ class _OriginalAction extends StatelessWidget {
   }
 }
 
+class _InputError extends StatelessWidget {
+  const _InputError(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        text,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.error,
+        ),
+      ),
+    );
+  }
+}
+
 class MealTimeField extends StatelessWidget {
   const MealTimeField({
     super.key,
@@ -286,34 +339,41 @@ class MealTimeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text.rich(
-          TextSpan(
-            text: AppConstants.labelMealTime,
-            children: [
-              TextSpan(
-                text: ' *',
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ],
+    return FormField<MealTime>(
+      validator: (_) => value == null ? '请选择用餐时段' : null,
+      builder: (field) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(
+            TextSpan(
+              text: AppConstants.labelMealTime,
+              children: [
+                TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ],
+            ),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
           ),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
+          const SizedBox(height: 7),
+          HyperSegments<MealTime>(
+            options: {
+              for (final time in MealTime.values)
+                time: DateFormatter.mealTimeToDisplayName(time),
+            },
+            selected: value,
+            onChanged: onChanged,
           ),
-        ),
-        const SizedBox(height: 7),
-        HyperSegments<MealTime>(
-          options: {
-            for (final time in MealTime.values)
-              time: DateFormatter.mealTimeToDisplayName(time),
-          },
-          selected: value,
-          onChanged: onChanged,
-        ),
-      ],
+          if (value == null && field.hasError) ...[
+            const SizedBox(height: 5),
+            _InputError(field.errorText!),
+          ],
+        ],
+      ),
     );
   }
 }

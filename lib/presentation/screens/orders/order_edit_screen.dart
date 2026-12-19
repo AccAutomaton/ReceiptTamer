@@ -96,6 +96,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   void _resetState() {
+    _formKey.currentState?.reset();
     // 清空输入框
     _shopNameController.clear();
     _amountController.clear();
@@ -159,6 +160,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _pickImage() async {
+    FocusScope.of(context).unfocus();
     ImageSource? source;
     try {
       source = await showGlassContentBottomSheet<ImageSource>(
@@ -231,6 +233,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _handleOCR() async {
+    FocusScope.of(context).unfocus();
     final imagePath = _imagePath;
     if (imagePath == null || imagePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片');
@@ -407,28 +410,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     if (_saveInProgress) return;
     _saveInProgress = true;
     try {
-      if (!_formKey.currentState!.validate()) return;
-
-      if (_imagePath == null || _imagePath!.isEmpty) {
-        AppNotice.warning(context, '请选择订单图片');
-        return;
-      }
-
-      final amount = double.tryParse(_amountController.text) ?? 0.0;
-      if (amount <= 0) {
-        AppNotice.warning(context, '请输入有效的实付金额');
-        return;
-      }
-
-      if (_orderDate == null) {
-        AppNotice.warning(context, '请选择订单日期');
-        return;
-      }
-
-      if (_mealTime == null) {
-        AppNotice.warning(context, '请选择用餐时段');
-        return;
-      }
+      if (!ReceiptEditor.validate(_formKey)) return;
+      final amount = double.parse(_amountController.text);
 
       setState(() {
         _isLoading = true;
