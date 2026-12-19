@@ -100,6 +100,7 @@ class HyperDisclosure extends StatefulWidget {
     this.tilePadding,
     this.childrenPadding,
     this.initiallyExpanded = false,
+    this.hideDetailOnExpand = false,
     required this.children,
   });
   final Widget title;
@@ -107,6 +108,7 @@ class HyperDisclosure extends StatefulWidget {
   final EdgeInsetsGeometry? tilePadding;
   final EdgeInsetsGeometry? childrenPadding;
   final bool initiallyExpanded;
+  final bool hideDetailOnExpand;
   final List<Widget> children;
   @override
   State<HyperDisclosure> createState() => _HyperDisclosureState();
@@ -128,7 +130,7 @@ class _HyperDisclosureState extends State<HyperDisclosure> {
           expanded: _open,
           child: HyperPreference(
             title: widget.title,
-            detail: widget.detail,
+            detail: _open && widget.hideDetailOnExpand ? null : widget.detail,
             contentPadding: widget.tilePadding,
             trailing: AnimatedRotation(
               duration: duration,

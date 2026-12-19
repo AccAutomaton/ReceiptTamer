@@ -222,8 +222,9 @@ void main() {
     journal.conflict = true;
     final pending = journal.pending = Completer<void>();
     final confirm = find.text('确认回退');
-    await tester.ensureVisible(confirm);
+    await tester.scrollUntilVisible(confirm, 240);
     await tester.pumpAndSettle();
+    expect(confirm.hitTestable(), findsOneWidget);
     await tester.tap(confirm);
     await tester.tap(confirm);
     await tester.pump();

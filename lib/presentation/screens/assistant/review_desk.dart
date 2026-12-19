@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 import '../../../application/assistant/assistant_attachment.dart';
 import '../../../application/assistant/intake.dart';
@@ -23,6 +24,7 @@ import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
 import 'assistant_attachments.dart';
 import 'assistant_refresh.dart';
+import 'assistant_rules.dart';
 import 'intake_preview.dart';
 import 'learning_screen.dart';
 
@@ -141,8 +143,18 @@ class _ReviewDeskState extends State<ReviewDesk> {
           hub.pending.where((t) => t.id == _task?.id).firstOrNull ?? _task;
       final total = task?.files.length ?? widget.files.length;
       final count = task?.done ?? 0;
-      return Scaffold(
-        appBar: HyperBar(title: const Text('处理单据')),
+      return GlassPageScaffold(
+        tint: const Color(0xFF9EB6FF),
+        light: const Color(0xFFA2E6EC),
+        appBar: const HyperBar(
+          title: Text('处理单据'),
+          actions: [
+            AssistantRules(
+              title: '后台处理规则',
+              paragraphs: ['可以离开本页。助手将按你的保存设置处理，需要核对的单据会留在待办。'],
+            ),
+          ],
+        ),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -163,7 +175,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
                 ),
               const SizedBox(height: 16),
               if (_interruption == null && task != null)
-                const Text('可以离开本页。助手将按你的保存设置处理，需要核对的单据会留在待办。'),
+                HyperAction(
+                  onPressed: () => Navigator.maybePop(context),
+                  child: const Text('后台继续处理'),
+                ),
               if (_interruption != null)
                 HyperAction(
                   onPressed: () => _prepare(task ?? widget.resume),
@@ -426,72 +441,79 @@ class _ReviewDeskState extends State<ReviewDesk> {
           ),
     );
     final chosen = selected[bill.key] == choice;
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Material(
-        color: chosen
-            ? Theme.of(context).colorScheme.primaryContainer
-            : Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        child: HyperPress(
-          borderRadius: BorderRadius.circular(18),
-          onTap: conflict
-              ? null
-              : () => setState(() {
-                  _preselected.remove(bill.key);
-                  if (chosen) {
-                    selected.remove(bill.key);
-                  } else {
-                    selected[bill.key] = choice;
-                  }
-                }),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    void select() => setState(() {
+      _preselected.remove(bill.key);
+      if (chosen) {
+        selected.remove(bill.key);
+      } else {
+        selected[bill.key] = choice;
+      }
+    });
+    final evidence = [
+      if (choice.history > 0) '历史关联 ${choice.history} 张发票',
+      if (choice.typical) '同笔数、同差额',
+      if (choice.evidence) '原文可开票额或实际配送费吻合' else if (choice.gap > 0) '差额原因待核实',
+      if (conflict) '已选入其他组合',
+    ];
+    return AppCard(
+      onTap: conflict ? null : select,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
+      backgroundColor: chosen
+          ? colors.primary.withValues(alpha: .08)
+          : colors.surfaceContainerLow,
+      borderSide: chosen
+          ? BorderSide(color: colors.primary.withValues(alpha: .35))
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${choice.orders.first.name} · ${choice.orders.length} 笔',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (conflict)
+                const HyperIcon(Icons.lock_outline)
+              else
+                HyperCheck(value: chosen, onChanged: (_) => select()),
+            ],
+          ),
+          for (final o in choice.orders)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${choice.orders.first.name} · ${choice.orders.length} 笔',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-                    HyperIcon(
-                      conflict
-                          ? Icons.lock_outline
-                          : chosen
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                for (final o in choice.orders)
-                  Text(
-                    '${o.key < 0 ? "附件 ${-o.key}" : "订单 #${o.key}"}  ${DateFormatter.formatStorage(o.date)}  ${_money(o.cents)}',
-                  ),
-                const SizedBox(height: 6),
                 Text(
-                  '实付 ${_money(bill.cents + choice.gap)} · 差额 ${_money(choice.gap)}',
+                  '${o.key < 0 ? "附件 ${-o.key}" : "订单 #${o.key}"}  ${DateFormatter.formatStorage(o.date)}',
+                  style: theme.textTheme.bodySmall,
                 ),
-                Text(
-                  [
-                    if (choice.history > 0) '历史关联 ${choice.history} 张发票',
-                    if (choice.typical) '同笔数、同差额',
-                    if (choice.evidence)
-                      '原文可开票额或实际配送费吻合'
-                    else if (choice.gap > 0)
-                      '差额原因待核实',
-                    if (conflict) '已选入其他组合',
-                  ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                Text(_money(o.cents), style: theme.textTheme.bodyMedium),
               ],
             ),
+          const SizedBox(height: 8),
+          Text(
+            '实付 ${_money(bill.cents + choice.gap)} · 差额 ${_money(choice.gap)}',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: chosen ? colors.primary : colors.onSurface,
+            ),
           ),
-        ),
+          if (evidence.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                evidence.join(' · '),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -514,12 +536,16 @@ class _ReviewDeskState extends State<ReviewDesk> {
   @override
   Widget build(BuildContext context) =>
       _instance != LedgerCoordinator.generation
-      ? Scaffold(
+      ? GlassPageScaffold(
+          tint: const Color(0xFF9EB6FF),
+          light: const Color(0xFFA2E6EC),
           appBar: HyperBar(title: const Text('核对已结束')),
           body: const Center(child: Text('账本已还原，请重新选择单据。')),
         )
       : _receipt != null
-      ? Scaffold(
+      ? GlassPageScaffold(
+          tint: const Color(0xFF9EB6FF),
+          light: const Color(0xFFA2E6EC),
           appBar: HyperBar(title: const Text('已自动保存')),
           body: const Center(child: Text('可返回助手查看本批回执和待办。')),
         )
@@ -529,7 +555,9 @@ class _ReviewDeskState extends State<ReviewDesk> {
           canPop: !committing,
           child: AbsorbPointer(
             absorbing: committing,
-            child: Scaffold(
+            child: GlassPageScaffold(
+              tint: const Color(0xFF9EB6FF),
+              light: const Color(0xFFA2E6EC),
               appBar: HyperBar(
                 title: Text(
                   linking
@@ -539,6 +567,13 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       : '核对单据',
                 ),
                 actions: [
+                  const AssistantRules(
+                    title: '核对规则',
+                    paragraphs: [
+                      '预览不会改动账本。可对照单笔和合并开票，未选的发票保留待关联状态。',
+                      '在本页核对后，只有你确认保存的关联才会写入账本。',
+                    ],
+                  ),
                   HyperIconAction(
                     tooltip: '自动保存与关联',
                     onPressed: _settings,
@@ -554,16 +589,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
                     children: [
                       Text(
                         linking
-                            ? '单据已保存，请确认对应的订单。'
-                            : '${files.length} 份原件 · 预览不会改动账本',
+                            ? '已保存 · ${selected.length} 张已选'
+                            : '${files.length} 份原件 · ${previewOnly ? '仅预览' : '$ready 份可保存'}',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       if (!linking && widget.request.isNotEmpty)
-                        Text(
-                          widget.request,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        Text(widget.request),
                       const SizedBox(height: 12),
                       if (!linking)
                         IntakePreview(
@@ -591,7 +622,6 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           '可能的关联',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        const Text('可对照单笔和合并开票，未选的发票保留待关联状态。'),
                         for (final item in suggestions) _ticket(item),
                       ],
                       if (snapshot != null &&

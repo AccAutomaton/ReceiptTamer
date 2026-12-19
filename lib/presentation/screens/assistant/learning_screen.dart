@@ -16,6 +16,9 @@ import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+
+import 'assistant_rules.dart';
 
 Future<void> openLearning(BuildContext context) async {
   await Navigator.of(
@@ -220,13 +223,31 @@ class _LearningScreenState extends State<LearningScreen> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped && _selected != null) _back();
       },
-      child: Scaffold(
+      child: GlassPageScaffold(
+        tint: const Color(0xFF9EB6FF),
+        light: const Color(0xFFA2E6EC),
         appBar: HyperBar(
           leading: HyperBack(onPressed: _back),
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(seller == null ? '自动保存与关联' : '核对店铺'),
-          ),
+          title: Text(seller == null ? '自动保存与关联' : '核对店铺'),
+          actions: [
+            if (seller == null)
+              const AssistantRules(
+                title: '自动保存与关联规则',
+                paragraphs: [
+                  '只处理新发且内容明确的单据。需要核对的留在待办。',
+                  '优先执行本轮的“先看看”“只查重”或“先存票”等要求。已保存的操作可在操作历史中撤销。',
+                  '核实销售方与店铺的历史关联后，可以逐店授权。有多种可能时，助手仍会请你核对。',
+                ],
+              )
+            else
+              const AssistantRules(
+                title: '授权条件',
+                paragraphs: [
+                  '同店需要多日的可信发票，并逐类验证单开、合开和金额差异。仅凭金额接近不会自动关联。',
+                  '自动保存关闭时，已授权的店铺也只在预览中预选，仍需你确认。',
+                ],
+              ),
+          ],
         ),
         body: SafeArea(
           child: Center(
@@ -294,22 +315,12 @@ class _LearningScreenState extends State<LearningScreen> {
           children: [
             AppCard(
               semanticContainer: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  HyperToggleRow(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('以后发附件就保存', style: text.titleMedium),
-                    value: state.autoSave,
-                    onChanged: _busy ? null : _autoSave,
-                  ),
-                  const Text('只处理新发且内容明确的单据。需要核对的留在待办。'),
-                  const SizedBox(height: 6),
-                  Text(
-                    '优先执行本轮的“先看看”“只查重”或“先存票”等要求。已保存的操作可在操作历史中撤销。',
-                    style: text.bodySmall,
-                  ),
-                ],
+              padding: EdgeInsets.zero,
+              margin: EdgeInsets.zero,
+              child: HyperToggleRow(
+                title: Text('以后发附件就保存', style: text.titleMedium),
+                value: state.autoSave,
+                onChanged: _busy ? null : _autoSave,
               ),
             ),
             const SizedBox(height: 12),
@@ -321,11 +332,11 @@ class _LearningScreenState extends State<LearningScreen> {
                 HyperAction(
                   tone: HyperTone.text,
                   onPressed: _busy ? null : _clear,
+                  foregroundColor: Theme.of(context).colorScheme.error,
                   child: const Text('清空学习记录'),
                 ),
               ],
             ),
-            const Text('核实销售方与店铺的历史关联，再逐店授权。遇到多种可能，仍会请你核对。'),
             const SizedBox(height: 12),
             if (search)
               Padding(
@@ -372,8 +383,15 @@ class _LearningScreenState extends State<LearningScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(seller.seller, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text(seller.shop ?? '店铺待核对'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const HyperIcon(Icons.storefront_outlined, size: 17),
+                    Text(seller.shop ?? '店铺待核对'),
+                  ],
+                ),
                 const SizedBox(height: 6),
                 Text(
                   '${seller.enabled
@@ -382,7 +400,9 @@ class _LearningScreenState extends State<LearningScreen> {
                       ? '可授权'
                       : '仅推荐'} · 已核实 ${seller.trusted} 张',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: seller.enabled ? theme.colorScheme.primary : null,
+                    color: seller.enabled
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -434,11 +454,6 @@ class _LearningScreenState extends State<LearningScreen> {
                   ),
                   Text(
                     '人工选择 ${seller.samples} 次，其中 ${seller.correct} 次与推荐的整组订单一致。',
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '同店需要多日的可信发票，并逐类验证单开、合开和金额差异。仅凭金额接近不会自动关联。',
-                    style: text.bodySmall,
                   ),
                 ],
               ),

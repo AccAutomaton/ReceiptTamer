@@ -14,8 +14,10 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 import 'assistant_refresh.dart';
+import 'assistant_rules.dart';
 import 'learning_screen.dart';
 
 enum _Mode { both, ledger, chat }
@@ -199,7 +201,9 @@ class _RewindScreenState extends State<RewindScreen> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped && _nested) _back();
       },
-      child: Scaffold(
+      child: GlassPageScaffold(
+        tint: const Color(0xFF9EB6FF),
+        light: const Color(0xFFA2E6EC),
         appBar: HyperBar(
           leading: HyperBack(onPressed: _back),
           title: Text(_preview ? (_redo ? '预览重做' : '预览回退') : '操作历史'),
@@ -274,10 +278,28 @@ class _RewindScreenState extends State<RewindScreen> {
     child: Text(title, style: Theme.of(context).textTheme.titleMedium),
   );
 
+  Widget _historyHeading(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 0, 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        const AssistantRules(
+          title: '回退与重做规则',
+          paragraphs: [
+            '本机账本操作保留 30 天。撤销和重做只影响选中的操作，不会重新发出请求。',
+            '对话回退仅显示当前对话。回到发送前可修改草稿再发送。',
+            '确认前可核对账本和对话的变动范围。手工变更、原件和已导出的文件不受影响。',
+          ],
+        ),
+      ],
+    ),
+  );
+
   Iterable<Widget> _conversation() sync* {
     final turns = widget.session.turns;
-    yield _heading('选择回退位置');
-    yield const Text('仅显示当前对话。回退后可修改草稿再发送。');
+    yield _historyHeading('当前对话 · ${turns.length} 轮');
     if (turns.isEmpty) yield const Text('还没有可回退的消息。');
     for (final (i, turn) in turns.indexed.toList().reversed) {
       yield AppCard(
@@ -291,14 +313,28 @@ class _RewindScreenState extends State<RewindScreen> {
                 '第 ${turn.sequence} 轮',
                 style: Theme.of(context).textTheme.labelLarge,
               ),
-              Text(turn.question, maxLines: 3, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 6),
               Text(
-                turn.visibleAnswer,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+                turn.question,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
+              const SizedBox(height: 6),
+              if (turn.visibleAnswer.length > 84)
+                HyperDisclosure(
+                  hideDetailOnExpand: true,
+                  title: const Text('助手回复'),
+                  tilePadding: EdgeInsets.zero,
+                  detail: Text(
+                    turn.visibleAnswer,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  children: [SelectableText(turn.visibleAnswer)],
+                )
+              else
+                Text(
+                  turn.visibleAnswer,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
               Wrap(
                 children: [
                   HyperAction(
@@ -322,8 +358,7 @@ class _RewindScreenState extends State<RewindScreen> {
   }
 
   Iterable<Widget> _operations() sync* {
-    yield _heading(widget.batch == null ? '本机助手记录' : '本批操作');
-    yield const Text('保留 30 天。撤销或重做只影响选中的账本操作，不会重发请求。');
+    yield _historyHeading(widget.batch == null ? '本机助手记录 · 30 天' : '本批操作');
     final groups = journalBatches(_history ?? const []);
     if (widget.batch != null) {
       groups.removeWhere((key, _) => key != widget.batch);
@@ -387,6 +422,32 @@ class _RewindScreenState extends State<RewindScreen> {
     }
   }
 
+  Widget _previewGroup({
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return AppCard(
+      margin: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              HyperIcon(icon, color: theme.colorScheme.primary, size: 21),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+            ],
+          ),
+          for (final child in children)
+            Padding(padding: const EdgeInsets.only(top: 8), child: child),
+        ],
+      ),
+    );
+  }
+
   Iterable<Widget> _confirmation() sync* {
     final history = _history ?? const <JournalEntry>[];
     final point = _point;
@@ -408,10 +469,9 @@ class _RewindScreenState extends State<RewindScreen> {
 
     if (point != null) {
       yield _heading('回到第 ${point.target.sequence} 轮发送前');
-      yield Text(
-        point.target.question,
-        maxLines: 4,
-        overflow: TextOverflow.ellipsis,
+      yield AppCard(
+        margin: const EdgeInsets.only(bottom: 16),
+        child: Text(point.target.question),
       );
       if (items.isNotEmpty || missing) {
         yield HyperSegments<_Mode>(
@@ -426,46 +486,52 @@ class _RewindScreenState extends State<RewindScreen> {
       }
     }
 
-    yield _heading('会改变');
-    if (restore) {
-      yield Text(
-        '移除当前分支最后 ${point.count} 轮，恢复这轮文字与 ${point.target.files.length} 份附件中仍可用的原件。',
-      );
-      if (widget.hasDraft) yield const Text('现有输入和附件列表会被替换。');
-    }
-    if (entries.isNotEmpty) {
-      final files = entries.where((e) => e.kind != 'link').length;
-      final links = entries.length - files;
-      yield Text(
-        '${_redo ? '重做' : '撤销'} ${entries.length} 项 · 单据和受管文件 $files 份 · 关联 $links 条',
-      );
-      for (final entry in entries) {
-        yield Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(entry.label),
-        );
-      }
-    }
-    yield _heading('会保留');
-    if (!restore) yield const Text('当前对话和未发送的草稿会保留。');
-    if (entries.isEmpty) {
-      yield Text(
-        items.isEmpty
-            ? '账本保持原样。'
-            : '已保存的 ${items.length} 项操作及其关联证据不变。再次提交会先查重。',
-      );
-    }
-    yield const Text('手工操作、其他会话的写入、相册原件及已导出文件都不受影响。');
-    yield _heading('需处理');
-    if (entries.isNotEmpty) {
-      yield const Text('若记录有后续修改、其他关联或缺失文件，整次操作会中止。导出材料如有变化请重新生成。');
-      if (entries.any((e) => e.kind == 'link')) {
-        yield const Text('关联变化可能影响同票其他订单的分摊。');
-      }
-    }
-    if (restore) yield const Text('对话只在本机内存中保留。已发出的内容和模型费用无法撤回。');
-    if (missing) yield const Text('部分操作历史已不可用，无法同步恢复账本。仅回退对话会保留全部账目。');
-    if (!available) yield const Text('对话已切换，请返回重新选择。');
+    yield _previewGroup(
+      title: '会改变',
+      icon: Icons.history,
+      children: [
+        if (restore) ...[
+          Text(
+            '移除当前分支最后 ${point.count} 轮，恢复这轮文字与 ${point.target.files.length} 份附件中仍可用的原件。',
+          ),
+          if (widget.hasDraft) const Text('现有输入和附件列表会被替换。'),
+        ],
+        if (entries.isNotEmpty) ...[
+          Text(
+            '${_redo ? '重做' : '撤销'} ${entries.length} 项 · 单据和受管文件 ${entries.where((e) => e.kind != 'link').length} 份 · 关联 ${entries.where((e) => e.kind == 'link').length} 条',
+          ),
+          for (final entry in entries) Text(entry.label),
+        ],
+      ],
+    );
+    yield _previewGroup(
+      title: '会保留',
+      icon: Icons.lock_outline,
+      children: [
+        if (!restore) const Text('当前对话和未发送的草稿会保留。'),
+        if (entries.isEmpty)
+          Text(
+            items.isEmpty
+                ? '账本保持原样。'
+                : '已保存的 ${items.length} 项操作及其关联证据不变。再次提交会先查重。',
+          ),
+        const Text('手工操作、其他会话的写入、相册原件及已导出文件都不受影响。'),
+      ],
+    );
+    yield _previewGroup(
+      title: '需处理',
+      icon: Icons.info_outline,
+      children: [
+        if (entries.isNotEmpty) ...[
+          const Text('若记录有后续修改、其他关联或缺失文件，整次操作会中止。导出材料如有变化请重新生成。'),
+          if (entries.any((e) => e.kind == 'link'))
+            const Text('关联变化可能影响同票其他订单的分摊。'),
+        ],
+        if (restore) const Text('对话只在本机内存中保留。已发出的内容和模型费用无法撤回。'),
+        if (missing) const Text('部分操作历史已不可用，无法同步恢复账本。仅回退对话会保留全部账目。'),
+        if (!available) const Text('对话已切换，请返回重新选择。'),
+      ],
+    );
     if (_error != null) {
       yield Text(
         _error!,
