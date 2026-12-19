@@ -19,7 +19,14 @@ class _Bridge implements ProgressBridge {
   late void Function(String, int, String) act;
   bool permitted = true;
   @override
-  Future<bool> permission({bool request = false}) async => permitted;
+  Future<bool> permission({bool request = false}) async {
+    if (request) permissionRequests++;
+    return permitted;
+  }
+
+  int permissionRequests = 0;
+  @override
+  Future<bool> openSettings() async => true;
   @override
   Future<void> clear() async {
     sent.clear();
@@ -151,6 +158,27 @@ void main() {
     await hub.remove(rest);
     expect(hub.pending, isEmpty);
   });
+  test('外部关闭通知后保留用户选择，但不显示已开通知或发送进度，回前台不请求授权', () async {
+    await hub.configure(enabled: true, monitor: true);
+    bridge.permitted = false;
+    await hub.refreshNotificationPermission();
+    expect(hub.notificationsRequested, isTrue);
+    expect(hub.notificationsBlocked, isTrue);
+    expect(hub.enabled, isFalse);
+    expect(hub.monitor, isFalse);
+    final id = await hub.startChat(() {});
+    expect(bridge.sent, isEmpty);
+    await hub.endChat(id, stopped: true, failed: false);
+    bridge.permitted = true;
+    await hub.refreshNotificationPermission();
+    expect(hub.enabled, isTrue);
+    expect(hub.monitor, isTrue);
+    expect(bridge.permissionRequests, 1);
+    await hub.configure(enabled: false, monitor: false);
+    await hub.refreshNotificationPermission();
+    expect(hub.enabled, isFalse);
+  });
+
   test('未授权通知也可停止和恢复，本机任务不重发云端请求', () async {
     bridge.permitted = false;
     expect(await hub.configure(enabled: true, monitor: true), isFalse);

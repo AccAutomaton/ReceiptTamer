@@ -20,7 +20,8 @@ Future<void> showTaskNotifications(BuildContext context, TaskHub hub) =>
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
-      builder: (_) => _Settings(hub),
+      builder: (_) =>
+          ListenableBuilder(listenable: hub, builder: (_, _) => _Settings(hub)),
     );
 
 class _Settings extends StatefulWidget {
@@ -41,11 +42,24 @@ class _SettingsState extends State<_Settings> {
       _error = null;
     });
     try {
-      if (!await widget.hub.configure(enabled: enabled, monitor: monitor)) {
-        _error = '系统未允许通知。可在系统设置中开启，仍可在助手内查看进度。';
-      }
+      await widget.hub.configure(enabled: enabled, monitor: monitor);
     } catch (_) {
       _error = '未能保存通知设置，请稍后重试。';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settings() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (!await widget.hub.openNotificationSettings()) {
+        _error = '请在系统设置中打开本应用的“助手任务”通知。';
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -68,11 +82,29 @@ class _SettingsState extends State<_Settings> {
             HyperToggleRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('允许进度通知'),
-              value: hub.enabled,
+              value: hub.notificationsRequested,
               onChanged: _busy
                   ? null
                   : (value) => _configure(value, value && hub.monitor),
             ),
+            if (hub.notificationsBlocked) ...[
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  '系统未允许通知。仍可在助手内查看进度。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              HyperAction(
+                tone: HyperTone.secondary,
+                icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
+                onPressed: _busy ? null : _settings,
+                child: const Text('前往通知设置'),
+              ),
+            ],
             HyperToggleRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('在等待核对时持续关注'),

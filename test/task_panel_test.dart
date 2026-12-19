@@ -54,6 +54,17 @@ class _Hub extends ChangeNotifier implements TaskHub {
   final starts = <VoidCallback>[];
   final ends = <(String, bool, bool)>[];
   bool allowed = true;
+  @override
+  bool get notificationsRequested => enabled;
+  @override
+  bool notificationsBlocked = false;
+  int openedSettings = 0;
+  @override
+  Future<bool> openNotificationSettings() async {
+    openedSettings++;
+    return true;
+  }
+
   int configured = 0;
 
   void open(String id) {
@@ -78,7 +89,11 @@ class _Hub extends ChangeNotifier implements TaskHub {
   @override
   Future<bool> configure({required bool enabled, required bool monitor}) async {
     configured++;
-    if (!allowed) return false;
+    notificationsBlocked = enabled && !allowed;
+    if (notificationsBlocked) {
+      notifyListeners();
+      return false;
+    }
     this.enabled = enabled;
     this.monitor = monitor;
     notifyListeners();
@@ -212,8 +227,13 @@ void main() {
     await tap(tester, '允许进度通知');
     expect(hub.enabled, isFalse);
     expect(find.textContaining('系统未允许通知'), findsOneWidget);
+    await tap(tester, '前往通知设置');
+    expect(hub.openedSettings, 1);
+    expect(hub.configured, 1);
+    expect(hub.enabled, isFalse);
     hub.allowed = true;
     await tap(tester, '允许进度通知');
+    expect(find.text('前往通知设置'), findsNothing);
     await tap(tester, '在等待核对时持续关注');
     expect(hub.enabled, isTrue);
     expect(hub.monitor, isTrue);

@@ -50,7 +50,11 @@ class TaskHub extends ChangeNotifier {
   String? _open;
   String? get openedId => _open;
   bool _enabled = false, _monitor = false;
-  bool get enabled => _enabled;
+  bool _blocked = false;
+  int _permissionRevision = 0;
+  bool get notificationsRequested => _enabled;
+  bool get notificationsBlocked => _blocked;
+  bool get enabled => _enabled && !_blocked;
   bool _autoSave = false;
   bool get autoSave => _autoSave;
   int _settingGeneration = 0;
@@ -71,7 +75,7 @@ class TaskHub extends ChangeNotifier {
     }
   }
 
-  bool get monitor => _monitor;
+  bool get monitor => _monitor && enabled;
   List<AssistantTask> get pending => List.unmodifiable(
     _tasks.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
   );
@@ -115,6 +119,7 @@ class TaskHub extends ChangeNotifier {
     LedgerCoordinator.changed.removeListener(_checkLinks);
     _linkRefresh++;
     _settingGeneration++;
+    _permissionRevision++;
     super.dispose();
   }
 
@@ -122,6 +127,7 @@ class TaskHub extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool('assistant.notify') ?? false;
     _monitor = _enabled && (prefs.getBool('assistant.monitor') ?? false);
+    await refreshNotificationPermission();
     await refreshSettings();
     await refresh();
     await _bridge.listen((id, generation, action) {
@@ -145,11 +151,34 @@ class TaskHub extends ChangeNotifier {
     });
   }
 
+  Future<bool> openNotificationSettings() => _bridge.openSettings();
+
+  /// System permission and channel settings can change while the app is
+  /// paused. Reading them must never show another permission dialog.
+  Future<void> refreshNotificationPermission() async {
+    if (!_enabled && !_blocked) return;
+    final revision = ++_permissionRevision;
+    final allowed = await _bridge.permission();
+    if (revision != _permissionRevision || _blocked == !allowed) return;
+    _blocked = !allowed;
+    notifyListeners();
+  }
+
   Future<bool> configure({required bool enabled, required bool monitor}) async {
-    if (enabled && !await _bridge.permission(request: true)) return false;
+    if (enabled && !await _bridge.permission(request: true)) {
+      _permissionRevision++;
+      _blocked = true;
+      notifyListeners();
+      return false;
+    }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('assistant.notify', enabled);
-    await prefs.setBool('assistant.monitor', enabled && monitor);
+    if (!await prefs.setBool('assistant.notify', enabled) ||
+        !await prefs.setBool('assistant.monitor', enabled && monitor)) {
+      await prefs.reload();
+      throw StateError('未能保存通知设置');
+    }
+    _permissionRevision++;
+    _blocked = false;
     _enabled = enabled;
     _monitor = enabled && monitor;
     if (!enabled) await _bridge.clear();

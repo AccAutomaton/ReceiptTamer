@@ -32,6 +32,7 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> {
+  AppLifecycleListener? _notificationListener;
   final ShareHandlerService _shareHandlerService = ShareHandlerService();
   bool _handleNavigationNotification(NavigationNotification _) {
     // The root shell implements a two-step BACK exit. At the shell root the
@@ -48,6 +49,10 @@ class _AppState extends ConsumerState<App> {
     // LogService 已在 main.dart 中初始化
     // 使用 addPostFrameCallback 确保首帧渲染完成后再初始化其他服务
     if (widget.enableBackgroundInitialization) {
+      _notificationListener = AppLifecycleListener(
+        onResume: () =>
+            unawaited(TaskHub.instance.refreshNotificationPermission()),
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _delayedInitialize();
       });
@@ -155,6 +160,7 @@ class _AppState extends ConsumerState<App> {
   @override
   void dispose() {
     logService.d(LogConfig.moduleApp, 'App dispose');
+    _notificationListener?.dispose();
     if (widget.enableBackgroundInitialization) _shareHandlerService.detach();
     super.dispose();
   }
