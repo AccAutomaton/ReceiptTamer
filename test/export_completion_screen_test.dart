@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
@@ -104,6 +105,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<PopScope>(pop).canPop, isTrue);
     expect(find.text('重试'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('多个缺失附件可按单据定位，账本修改后不能再用旧 ID 跳转或重试', (tester) async {
+    _configureTestViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExportCompletionScreen(
+          revision: LedgerCoordinator.revision,
+          subDir: 'materials/20261002',
+          sessionDirectory: Directory(
+            '${Directory.systemTemp.path}/receipt_issue_test',
+          ),
+          results: [
+            ExportMaterialResult(
+              type: ExportMaterialType.invoice,
+              status: ExportMaterialStatus.failure,
+              issues: const [
+                (id: 81, name: '甲餐厅', detail: '2026-10-01 · A'),
+                (id: 82, name: '乙餐厅', detail: '2026-10-02 · B'),
+              ],
+              retry: () async => _success(ExportMaterialType.invoice),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.tap(find.text('查看发票'));
+    await tester.pumpAndSettle();
+    expect(find.text('甲餐厅'), findsOneWidget);
+    expect(find.text('2026-10-02 · B'), findsOneWidget);
+    LedgerCoordinator.didChange();
+    await tester.pump();
+    await tester.tap(find.text('乙餐厅'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看发票'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('账本已更新，重新选择'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

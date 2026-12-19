@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
@@ -9,10 +10,12 @@ import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
@@ -20,6 +23,7 @@ import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dar
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
@@ -29,6 +33,8 @@ enum ExportMaterialStatus { success, failure, notSelected }
 
 typedef ExportMaterialRetry = Future<ExportMaterialResult> Function();
 
+typedef ExportAttachmentIssue = ({int id, String name, String detail});
+
 class ExportMaterialResult {
   final ExportMaterialType type;
   final ExportMaterialStatus status;
@@ -37,6 +43,7 @@ class ExportMaterialResult {
   final MealDetailsSheet? details;
   final String? message;
   final ExportMaterialRetry? retry;
+  final List<ExportAttachmentIssue> issues;
 
   const ExportMaterialResult({
     required this.type,
@@ -46,6 +53,7 @@ class ExportMaterialResult {
     this.details,
     this.message,
     this.retry,
+    this.issues = const [],
   });
 
   String get title => switch (type) {
@@ -76,6 +84,7 @@ class ExportCompletionScreen extends StatefulWidget {
   final Directory sessionDirectory;
   final FileService? fileService;
   final ExportZipBuilder? zipBuilder;
+  final int? revision;
 
   const ExportCompletionScreen({
     required this.results,
@@ -83,6 +92,7 @@ class ExportCompletionScreen extends StatefulWidget {
     required this.sessionDirectory,
     this.fileService,
     this.zipBuilder,
+    this.revision,
     super.key,
   });
 
@@ -99,15 +109,24 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
   bool _isSharingAll = false;
   bool _isCreatingZip = false;
 
+  bool get _outdated =>
+      widget.revision != null && widget.revision != LedgerCoordinator.revision;
+
+  void _refreshActions() {
+    if (mounted && _outdated) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    LedgerCoordinator.changed.addListener(_refreshActions);
     _fileService = widget.fileService ?? FileService();
     _results = List<ExportMaterialResult>.of(widget.results);
   }
 
   @override
   void dispose() {
+    LedgerCoordinator.changed.removeListener(_refreshActions);
     unawaited(_deleteSessionDirectory());
     super.dispose();
   }
@@ -127,7 +146,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _retry(ExportMaterialResult result) async {
     final retry = result.retry;
-    if (retry == null || _busy) return;
+    if (retry == null || _busy || _outdated) return;
     setState(() => _retrying = result.type);
     try {
       final updated = await retry();
@@ -147,6 +166,34 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
     } finally {
       if (mounted) setState(() => _retrying = null);
     }
+  }
+
+  Future<void> _inspect(ExportMaterialResult result) async {
+    if (_busy || _outdated || result.issues.isEmpty) return;
+    final orders = result.type == ExportMaterialType.mealProof;
+    final issues = result.issues;
+    final id = issues.length == 1
+        ? issues.single.id
+        : await showGlassContentBottomSheet<int>(
+            context: context,
+            useRootNavigator: true,
+            isScrollControlled: true,
+            builder: (sheet) => ListView.builder(
+              shrinkWrap: true,
+              itemCount: issues.length,
+              itemBuilder: (context, index) {
+                final issue = issues[index];
+                return HyperPreference(
+                  title: Text(issue.name),
+                  detail: Text(issue.detail),
+                  trailing: const HyperIcon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(sheet, issue.id),
+                );
+              },
+            ),
+          );
+    if (id == null || !mounted || _outdated || _busy) return;
+    await context.push(orders ? '/orders/$id' : '/invoices/$id');
   }
 
   Future<void> _open(ExportMaterialResult result) async {
@@ -340,6 +387,16 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
                 ],
               ),
             ),
+            if (_outdated)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppButton(
+                  text: '账本已更新，重新选择',
+                  type: AppButtonType.outlined,
+                  isFullWidth: true,
+                  onPressed: _busy ? null : () => Navigator.maybePop(context),
+                ),
+              ),
             ..._results.map(
               (result) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -347,6 +404,8 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
                   result: result,
                   retrying: _retrying == result.type,
                   busy: _busy,
+                  outdated: _outdated,
+                  onInspect: () => _inspect(result),
                   onRetry: () => _retry(result),
                   onOpen: () => _open(result),
                   onPreview: () => _preview(result),
@@ -386,6 +445,8 @@ class _MaterialResultCard extends StatelessWidget {
   final bool retrying;
   final bool busy;
   final VoidCallback onRetry;
+  final VoidCallback onInspect;
+  final bool outdated;
   final VoidCallback onOpen;
   final VoidCallback onPreview;
   final VoidCallback onShare;
@@ -395,6 +456,8 @@ class _MaterialResultCard extends StatelessWidget {
     required this.retrying,
     required this.busy,
     required this.onRetry,
+    required this.onInspect,
+    required this.outdated,
     required this.onOpen,
     required this.onPreview,
     required this.onShare,
@@ -516,21 +579,34 @@ class _MaterialResultCard extends StatelessWidget {
               },
             ),
           ],
-          if (isFailure && result.retry != null) ...[
+          if (isFailure && !outdated && result.retry != null) ...[
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: HyperAction(
-                tone: HyperTone.text,
-                onPressed: busy ? null : onRetry,
-                icon: retrying
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: HyperProgress(strokeWidth: 2),
-                      )
-                    : const HyperIcon(Icons.refresh, size: 18),
-                child: Text(retrying ? '正在重试' : '重试'),
-              ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                if (result.issues.isNotEmpty)
+                  HyperAction(
+                    tone: HyperTone.text,
+                    onPressed: busy ? null : onInspect,
+                    child: Text(
+                      result.type == ExportMaterialType.mealProof
+                          ? '查看订单'
+                          : '查看发票',
+                    ),
+                  ),
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: busy ? null : onRetry,
+                  icon: retrying
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: HyperProgress(strokeWidth: 2),
+                        )
+                      : const HyperIcon(Icons.refresh, size: 18),
+                  child: Text(retrying ? '正在重试' : '重试'),
+                ),
+              ],
             ),
           ],
         ],

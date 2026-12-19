@@ -381,12 +381,19 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         MaterialPageRoute<void>(
           builder: (_) => ExportCompletionScreen(
             results: results,
+            revision: _revision,
             subDir: subDir,
             sessionDirectory: sessionDirectory!,
             fileService: fileService,
           ),
         ),
       );
+      // 录入、删除或恢复会使当前选项对应的单据范围失效。
+      if (mounted &&
+          _revision != LedgerCoordinator.revision &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        await Navigator.maybePop(context);
+      }
     } catch (e, stackTrace) {
       if (sessionDirectory != null && await sessionDirectory.exists()) {
         await sessionDirectory.delete(recursive: true);
@@ -424,7 +431,11 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     };
     final tempPath =
         '${sessionDirectory.path}${Platform.pathSeparator}$fileName';
-    ExportMaterialResult failure(String message) => ExportMaterialResult(
+    ExportMaterialResult failure(
+      String message, {
+      List<ExportAttachmentIssue> issues = const [],
+    }) => ExportMaterialResult(
+      issues: issues,
       type: type,
       status: ExportMaterialStatus.failure,
       message: message,
@@ -525,14 +536,45 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         error,
         stackTrace,
       );
-      final message = switch (error) {
-        MealProofAttachmentUnavailableException(:final orders) =>
-          '${orders.length} 笔订单截图缺失或损坏，请在详情中补充',
-        InvoiceAttachmentUnavailableException(:final invoices) =>
-          '${invoices.length} 张发票附件缺失或损坏，请在详情中补充',
-        _ => '导出失败，请重试',
-      };
-      return failure(message);
+      if (error is MealProofAttachmentUnavailableException) {
+        return failure(
+          '${error.orders.length} 笔订单截图缺失或损坏，请在详情中补充',
+          issues: [
+            for (final order in error.orders)
+              if (order.id case final id?)
+                (
+                  id: id,
+                  name: order.shopName.trim().isEmpty
+                      ? '未命名店铺'
+                      : order.shopName,
+                  detail: [
+                    order.orderDate ?? '',
+                    order.orderNumber,
+                  ].where((value) => value.isNotEmpty).join(' · '),
+                ),
+          ],
+        );
+      }
+      if (error is InvoiceAttachmentUnavailableException) {
+        return failure(
+          '${error.invoices.length} 张发票附件缺失或损坏，请在详情中补充',
+          issues: [
+            for (final invoice in error.invoices)
+              if (invoice.id case final id?)
+                (
+                  id: id,
+                  name: invoice.sellerName.trim().isEmpty
+                      ? '未知商家'
+                      : invoice.sellerName,
+                  detail: [
+                    invoice.invoiceDate ?? '',
+                    invoice.invoiceNumber,
+                  ].where((value) => value.isNotEmpty).join(' · '),
+                ),
+          ],
+        );
+      }
+      return failure('导出失败，请重试');
     }
   }
 
