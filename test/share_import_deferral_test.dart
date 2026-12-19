@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/screens/share/share_target_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 void main() {
@@ -83,6 +84,51 @@ void main() {
 
     expect(service.pendingSharedMedia, orderedEquals(items));
   });
+
+  testWidgets(
+    'large type can reach the original without consuming shared items',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 486);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name = '从系统分享的订单截图，保留完整的文件名以便核对订单编号00042.jpg';
+      const items = [
+        SharedMediaItem(path: '/share/$name', type: SharedMediaType.image),
+        SharedMediaItem(path: 'invoice.pdf', type: SharedMediaType.file),
+      ];
+      service.sharedMediaNotifier.value = items;
+      final router = _router(items);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          routerConfig: router,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('添加为发票 (2 个)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text(name),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(find.byType(FullScreenImagePreview), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(service.pendingSharedMedia, same(items));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test(
     'new shares merge with a deferred queue and completed items leave it',

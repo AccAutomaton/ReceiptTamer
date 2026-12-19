@@ -31,6 +31,9 @@ import '../presentation/screens/settings/storage_management_screen.dart';
 import '../presentation/screens/cleanup/order_cleanup_screen.dart';
 import '../presentation/screens/cleanup/invoice_cleanup_screen.dart';
 import '../presentation/screens/share/share_target_screen.dart';
+import '../presentation/hyper/hyper_bar.dart';
+import '../presentation/widgets/common/empty_state.dart';
+import '../presentation/widgets/common/glass_page_scaffold.dart';
 import '../presentation/widgets/common/glass_navigation_bar.dart';
 import '../presentation/widgets/main_shell.dart';
 import '../data/services/share_handler_service.dart';
@@ -380,27 +383,18 @@ class _ErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Error')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, size: 64, color: Colors.red),
-              const SizedBox(height: 16),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () => context.go('/'),
-                child: const Text('返回首页'),
-              ),
-            ],
+    return GlassPageScaffold(
+      appBar: const HyperBar(title: Text('无法打开页面')),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: EmptyState(
+              icon: Icons.error_outline,
+              title: message,
+              actionIcon: Icons.home_outlined,
+              actionLabel: '返回首页',
+              onAction: () => context.go('/'),
+            ),
           ),
         ),
       ),
