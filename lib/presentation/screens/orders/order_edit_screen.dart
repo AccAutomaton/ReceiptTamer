@@ -1,9 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
@@ -14,12 +12,9 @@ import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
-import 'package:receipt_tamer/data/services/image_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
@@ -29,6 +24,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
@@ -63,7 +59,6 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   DateTime? _orderDate;
   MealTime? _mealTime;
   String? _imagePath;
-  final ImageService _imageService = ImageService();
   final FileService _fileService = FileService();
   final DuplicateDetectionService _duplicateDetectionService =
       DuplicateDetectionService();
@@ -159,76 +154,12 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _pickImage() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    ImageSource? source;
-    try {
-      source = await showGlassContentBottomSheet<ImageSource>(
-        context: context,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HyperPreference(
-                  leading: const HyperIcon(Icons.camera_alt),
-                  title: const Text(AppConstants.btnTakePhoto),
-                  onTap: () => Navigator.pop(context, ImageSource.camera),
-                ),
-                HyperPreference(
-                  leading: const HyperIcon(Icons.photo_library),
-                  title: const Text(AppConstants.btnSelectFromGallery),
-                  onTap: () => Navigator.pop(context, ImageSource.gallery),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      if (!mounted || source == null) return;
-      final imageFile = source == ImageSource.camera
-          ? await _imageService.pickImageFromCamera()
-          : await _imageService.pickImageFromGallery();
-
-      if (imageFile != null && mounted) {
-        setState(() {
-          _imagePath = imageFile.path;
-        });
-      }
-    } on PlatformException catch (e) {
-      logService.e(
-        LogConfig.moduleUi,
-        '选择订单图片失败',
-        e.runtimeType,
-        StackTrace.current,
-      );
-      if (mounted) {
-        final isCamera = source == ImageSource.camera;
-        final isPermissionError =
-            e.code.contains('denied') ||
-            e.code.contains('restricted') ||
-            e.code.contains('permission');
-        AppNotice.error(
-          context,
-          isPermissionError
-              ? isCamera
-                    ? '无法访问相机，请在系统设置中允许相机权限'
-                    : '无法访问相册，请在系统设置中允许照片权限'
-              : '选择图片失败，请重试',
-        );
-      }
-    } catch (e) {
-      logService.e(
-        LogConfig.moduleUi,
-        '选择订单图片失败',
-        e.runtimeType,
-        StackTrace.current,
-      );
-      if (mounted) {
-        AppNotice.error(context, '选择图片失败，请重试');
-      }
-    }
+    final request = _loadRequest;
+    final file = await pickReceiptFile(context, invoice: false);
+    if (!mounted || request != _loadRequest || file == null) return;
+    setState(() {
+      _imagePath = file.path;
+    });
   }
 
   Future<void> _handleOCR() async {

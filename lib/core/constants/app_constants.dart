@@ -89,7 +89,7 @@ class AppConstants {
   static const String btnOCR = 'OCR 识别';
   static const String btnExport = '导出';
   static const String btnSelectImage = '选择图片';
-  static const String btnSelectPDF = '选择PDF';
+  static const String btnSelectPDF = '选择 PDF';
   static const String btnTakePhoto = '拍照';
   static const String btnSelectFromGallery = '从相册选择';
 

@@ -48,6 +48,27 @@ abstract final class HyperSymbols {
     ..moveTo(9, 16.8)
     ..lineTo(15, 16.8);
 
+  static final camera = _symbol(
+    'Camera',
+    () => Path()
+      ..moveTo(5.2, 6.7)
+      ..lineTo(7, 6.7)
+      ..lineTo(8.6, 4.4)
+      ..quadraticBezierTo(9, 3.8, 10, 3.8)
+      ..lineTo(14, 3.8)
+      ..quadraticBezierTo(15, 3.8, 15.4, 4.4)
+      ..lineTo(17, 6.7)
+      ..lineTo(18.8, 6.7)
+      ..quadraticBezierTo(22, 6.7, 22, 10)
+      ..lineTo(22, 17.1)
+      ..quadraticBezierTo(22, 20.4, 18.8, 20.4)
+      ..lineTo(5.2, 20.4)
+      ..quadraticBezierTo(2, 20.4, 2, 17.1)
+      ..lineTo(2, 10)
+      ..quadraticBezierTo(2, 6.7, 5.2, 6.7)
+      ..close()
+      ..addOval(Rect.fromCircle(center: const Offset(12, 13.3), radius: 3.55)),
+  );
   static final calendar = _symbol(
     'Calendar',
     () => Path()

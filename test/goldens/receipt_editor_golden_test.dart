@@ -51,6 +51,14 @@ void main() {
           matchesGoldenFile('baselines/$name-${variant.fileStem}.png'),
         );
         // 提交一次即可定位全部缺项，校验结果不得覆盖工具栏。
+        await tester.tap(find.text('OCR 识别'));
+        await tester.pumpAndSettle();
+        expect(find.text('拍照').hitTestable(), findsOneWidget);
+        expect(find.text('从相册选择').hitTestable(), findsOneWidget);
+        expect(find.text('选择 PDF'), invoice ? findsOneWidget : findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('OCR 识别').hitTestable(), findsOneWidget);
         await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(

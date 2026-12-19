@@ -30,7 +30,7 @@ class HyperIcon extends StatelessWidget {
       Icons.search || Icons.search_rounded => os.search,
       Icons.manage_search_rounded => os.searchDevice,
       Icons.document_scanner || Icons.document_scanner_outlined => os.aiScan,
-      Icons.camera_alt => os.scan,
+      Icons.camera_alt => HyperSymbols.camera,
       Icons.filter_list => os.filter,
       Icons.tune_rounded || Icons.tune_outlined => os.tune,
       Icons.rotate_left => os.rotateLeft,

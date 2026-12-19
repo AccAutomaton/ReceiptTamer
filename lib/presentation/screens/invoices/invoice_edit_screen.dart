@@ -1,10 +1,7 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
@@ -14,7 +11,6 @@ import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
-import 'package:receipt_tamer/data/services/image_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
@@ -30,6 +26,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
@@ -82,7 +79,6 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   final Set<int> _approvedTransferOrderIds = {};
   String? _filePath;
   bool _isPdf = false;
-  final ImageService _imageService = ImageService();
   final FileService _fileService = FileService();
   final DuplicateDetectionService _duplicateDetectionService =
       DuplicateDetectionService();
@@ -195,104 +191,13 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _pickFile() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    _FilePickResult? result;
-    try {
-      result = await showGlassContentBottomSheet<_FilePickResult>(
-        context: context,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HyperPreference(
-                  leading: const HyperIcon(Icons.camera_alt),
-                  title: const Text(AppConstants.btnTakePhoto),
-                  onTap: () => Navigator.pop(
-                    context,
-                    _FilePickResult(ImageSource.camera, false),
-                  ),
-                ),
-                HyperPreference(
-                  leading: const HyperIcon(Icons.photo_library),
-                  title: const Text(AppConstants.btnSelectFromGallery),
-                  onTap: () => Navigator.pop(
-                    context,
-                    _FilePickResult(ImageSource.gallery, false),
-                  ),
-                ),
-                HyperPreference(
-                  leading: const HyperIcon(Icons.picture_as_pdf),
-                  title: const Text(AppConstants.btnSelectPDF),
-                  onTap: () =>
-                      Navigator.pop(context, _FilePickResult(null, true)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      if (!mounted || result == null) return;
-      if (result.isPdf) {
-        final pickResult = await FilePicker.platform.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['pdf'],
-        );
-        if (pickResult != null &&
-            pickResult.files.single.path != null &&
-            mounted) {
-          setState(() {
-            _filePath = pickResult.files.single.path;
-            _isPdf = true;
-          });
-        }
-      } else if (result.imageSource != null) {
-        final imageFile = result.imageSource == ImageSource.camera
-            ? await _imageService.pickImageFromCamera()
-            : await _imageService.pickImageFromGallery();
-
-        if (imageFile != null && mounted) {
-          setState(() {
-            _filePath = imageFile.path;
-            _isPdf = false;
-          });
-        }
-      }
-    } on PlatformException catch (e) {
-      logService.e(
-        LogConfig.moduleUi,
-        '选择发票附件失败',
-        e.runtimeType,
-        StackTrace.current,
-      );
-      if (mounted) {
-        final source = result?.imageSource;
-        final isPermissionError =
-            e.code.contains('denied') ||
-            e.code.contains('restricted') ||
-            e.code.contains('permission');
-        AppNotice.error(
-          context,
-          isPermissionError && source == ImageSource.camera
-              ? '无法访问相机，请在系统设置中允许相机权限'
-              : isPermissionError && source == ImageSource.gallery
-              ? '无法访问相册，请在系统设置中允许照片权限'
-              : '选择附件失败，请重试',
-        );
-      }
-    } catch (e) {
-      logService.e(
-        LogConfig.moduleUi,
-        '选择发票附件失败',
-        e.runtimeType,
-        StackTrace.current,
-      );
-      if (mounted) {
-        AppNotice.error(context, '选择附件失败，请重试');
-      }
-    }
+    final request = _loadRequest;
+    final file = await pickReceiptFile(context, invoice: true);
+    if (!mounted || request != _loadRequest || file == null) return;
+    setState(() {
+      _filePath = file.path;
+      _isPdf = file.isPdf;
+    });
   }
 
   Future<void> _handleOCR() async {
@@ -798,11 +703,4 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       ],
     );
   }
-}
-
-class _FilePickResult {
-  final ImageSource? imageSource;
-  final bool isPdf;
-
-  _FilePickResult(this.imageSource, this.isPdf);
 }
