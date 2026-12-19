@@ -15,6 +15,49 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets('大字号归档区分同名副本，展开后可查看原始文件名和完整路径', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.85;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const dir = '/storage/emulated/0/Download/ReceiptTamer/materials/20261220';
+    const names = ['用餐明细_20261220_0310.xlsx', '用餐明细_20261220_0310 (1).xlsx'];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDownloadDirectoryPath') return dir;
+      if (call.method == 'listSubDirectories') return [];
+      return [
+        for (final (index, name) in names.indexed)
+          {
+            'name': name,
+            'path': '$dir/$name',
+            'uri': 'content://downloads/$index',
+            'size': 2048,
+            'date': DateTime(2026, 12, 20, 3, 10).millisecondsSinceEpoch,
+          },
+      ];
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedFilesScreen(initialSubDir: 'materials/20261220'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('用餐明细'), findsOneWidget);
+    expect(find.text('用餐明细 (1)'), findsOneWidget);
+    await tester.tap(find.text('文件详情'));
+    await tester.pumpAndSettle();
+    expect(find.text(dir), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data?.replaceAll('\u200B', '') == names.first,
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('unreadable directories allow retry and do not look empty', (
     tester,
   ) async {

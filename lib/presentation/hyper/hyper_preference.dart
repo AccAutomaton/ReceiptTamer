@@ -100,6 +100,7 @@ class HyperDisclosure extends StatefulWidget {
     this.tilePadding,
     this.childrenPadding,
     this.initiallyExpanded = false,
+    this.onExpansionChanged,
     this.hideDetailOnExpand = false,
     required this.children,
   });
@@ -108,6 +109,7 @@ class HyperDisclosure extends StatefulWidget {
   final EdgeInsetsGeometry? tilePadding;
   final EdgeInsetsGeometry? childrenPadding;
   final bool initiallyExpanded;
+  final ValueChanged<bool>? onExpansionChanged;
   final bool hideDetailOnExpand;
   final List<Widget> children;
   @override
@@ -138,7 +140,10 @@ class _HyperDisclosureState extends State<HyperDisclosure> {
               curve: Curves.easeOutCubic,
               child: const HyperIcon(Icons.expand_more_rounded),
             ),
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              setState(() => _open = !_open);
+              widget.onExpansionChanged?.call(_open);
+            },
           ),
         ),
         AnimatedSize(

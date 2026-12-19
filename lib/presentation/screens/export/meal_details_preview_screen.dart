@@ -25,6 +25,11 @@ class MealDetailsPreviewScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Use the same columns for every day, including the totals card.
+    final digits = [
+      sheet.totalPaid,
+      sheet.totalInvoice,
+    ].map((n) => n.toStringAsFixed(2).length).reduce((a, b) => a > b ? a : b);
     return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('用餐明细'),
@@ -53,6 +58,7 @@ class MealDetailsPreviewScreen extends StatelessWidget {
         itemBuilder: (context, index) => _DayCard(
           row: index == 0 ? sheet.totals : sheet.rows[index - 1],
           summary: index == 0 ? sheet : null,
+          digits: digits,
         ),
       ),
     );
@@ -60,7 +66,8 @@ class MealDetailsPreviewScreen extends StatelessWidget {
 }
 
 class _DayCard extends StatelessWidget {
-  const _DayCard({required this.row, this.summary});
+  const _DayCard({required this.row, required this.digits, this.summary});
+  final int digits;
   final MealDetailsSheet? summary;
   final DailyMealDetails row;
 
@@ -71,44 +78,66 @@ class _DayCard extends StatelessWidget {
     final small = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    Widget field(
-      String content, {
-      bool start = false,
-      bool total = false,
-      bool label = false,
-    }) {
-      return Expanded(
-        flex: start ? 2 : 3,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: start ? Alignment.centerLeft : Alignment.centerRight,
-          child: Text(
-            content,
-            style: label
-                ? small
-                : theme.textTheme.bodyMedium?.copyWith(
-                    fontFeatures: AppTypography.tabularFigures,
-                    fontWeight: total ? FontWeight.w600 : FontWeight.w400,
-                    color: total ? colors.primary : colors.onSurface,
-                  ),
-          ),
-        ),
-      );
-    }
 
-    Widget amounts(
-      String title,
-      double paid,
-      double invoice, {
-      bool total = false,
-    }) {
+    final values = [
+      ('早餐', row.breakfastPaid, row.breakfastInvoice),
+      ('午餐', row.lunchPaid, row.lunchInvoice),
+      ('晚餐', row.dinnerPaid, row.dinnerInvoice),
+      (
+        '合计',
+        summary?.totalPaid ?? row.totalPaid,
+        summary?.totalInvoice ?? row.totalInvoice,
+      ),
+    ];
+    final regular = theme.textTheme.bodyMedium!.copyWith(
+      fontFeatures: AppTypography.tabularFigures,
+    );
+    final highlight = regular.copyWith(
+      fontWeight: FontWeight.w600,
+      color: colors.primary,
+    );
+    Widget number(double value, TextStyle style) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(value.toStringAsFixed(2), style: style),
+    );
+
+    Widget pair(String label, double amount, TextStyle style) => Row(
+      children: [
+        Text(label, style: small),
+        const SizedBox(width: 10),
+        Expanded(child: number(amount, style)),
+      ],
+    );
+
+    Widget amounts((String, double, double) meal, {required bool stacked}) {
+      final (title, paid, invoice) = meal;
+      final style = title == '合计' ? highlight : regular;
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        padding: EdgeInsets.symmetric(vertical: stacked ? 8 : 5),
         child: Row(
           children: [
-            field(title, start: true, total: total),
-            field(paid.toStringAsFixed(2), total: total),
-            field(invoice.toStringAsFixed(2), total: total),
+            SizedBox(
+              width:
+                  MediaQuery.textScalerOf(context).scale(regular.fontSize!) *
+                  2.6,
+              child: Text(title, style: style),
+            ),
+            if (stacked)
+              Expanded(
+                child: Column(
+                  children: [
+                    pair('实付', paid, style),
+                    const SizedBox(height: 4),
+                    pair('发票', invoice, style),
+                  ],
+                ),
+              )
+            else ...[
+              Expanded(child: number(paid, style)),
+              const SizedBox(width: 10),
+              Expanded(child: number(invoice, style)),
+            ],
           ],
         ),
       );
@@ -117,30 +146,40 @@ class _DayCard extends StatelessWidget {
     return AppCard(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(row.dateDisplay, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 10),
-          Row(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final unit = MediaQuery.textScalerOf(
+            context,
+          ).scale(regular.fontSize!);
+          final stacked = box.maxWidth < unit * (2.6 + digits * 1.16) + 16;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              field('餐次', start: true, label: true),
-              field('实付', label: true),
-              field('发票', label: true),
+              Text(row.dateDisplay, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 10),
+              if (!stacked)
+                Row(
+                  children: [
+                    SizedBox(
+                      width: unit * 2.6,
+                      child: Text('餐次', style: small),
+                    ),
+                    Expanded(
+                      child: Text('实付', textAlign: TextAlign.end, style: small),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('发票', textAlign: TextAlign.end, style: small),
+                    ),
+                  ],
+                ),
+              for (final meal in values.take(3))
+                amounts(meal, stacked: stacked),
+              const HyperDivider(height: 10),
+              amounts(values.last, stacked: stacked),
             ],
-          ),
-          const SizedBox(height: 3),
-          amounts('早餐', row.breakfastPaid, row.breakfastInvoice),
-          amounts('午餐', row.lunchPaid, row.lunchInvoice),
-          amounts('晚餐', row.dinnerPaid, row.dinnerInvoice),
-          const HyperDivider(height: 10),
-          amounts(
-            '合计',
-            summary?.totalPaid ?? row.totalPaid,
-            summary?.totalInvoice ?? row.totalInvoice,
-            total: true,
-          ),
-        ],
+          );
+        },
       ),
     );
   }
