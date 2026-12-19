@@ -455,8 +455,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
             throw const LedgerChanged();
           }
           // Keep file placement and its database reference together.
-          final savedImagePath = await _imageService.saveImage(
+          final savedImagePath = await _fileService.saveReceiptAttachment(
             File(_imagePath!),
+            isPdf: false,
+            previousPath: existingOrder?.imagePath,
           );
 
           final orderDateStr = DateFormatter.formatStorage(_orderDate!);
@@ -532,6 +534,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           AppNotice.error(context, AppConstants.errorSavingData);
         }
       }
+    } on ReceiptFileUnavailable {
+      if (mounted) AppNotice.error(context, '订单图片不存在或为空，请重新选择图片');
     } on LedgerChanged catch (error) {
       if (mounted) AppNotice.warning(context, error.toString());
     } catch (e, stackTrace) {

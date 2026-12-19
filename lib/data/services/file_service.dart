@@ -696,18 +696,31 @@ class FileService {
     }
   }
 
-  /// Save a PDF file to the app's PDFs directory
-  Future<String> savePdf(File pdfFile) async {
-    try {
-      final pdfsDir = await getPdfsDirectory();
-      final fileName = '${const Uuid().v4()}${path.extension(pdfFile.path)}';
-      final savedPath = path.join(pdfsDir.path, fileName);
-
-      // Copy the file to the app's PDFs directory
-      await pdfFile.copy(savedPath);
-      return savedPath;
-    } catch (e) {
-      rethrow;
+  /// Edits keep the record's own managed original. New records, replacements
+  /// and files in the transient share cache always need their own copy.
+  Future<String> saveReceiptAttachment(
+    File source, {
+    required bool isPdf,
+    required String? previousPath,
+  }) async {
+    final stat = await source.stat();
+    if (stat.type != FileSystemEntityType.file || stat.size == 0) {
+      throw const ReceiptFileUnavailable();
     }
+    final target = isPdf
+        ? await getPdfsDirectory()
+        : await getImagesDirectory();
+    if (source.path == previousPath &&
+        path.equals(source.parent.path, target.path)) {
+      return source.path;
+    }
+    final prefix = isPdf ? '' : 'img_';
+    final name = '$prefix${const Uuid().v4()}${path.extension(source.path)}';
+    final copy = await source.copy(path.join(target.path, name));
+    return copy.path;
   }
+}
+
+class ReceiptFileUnavailable implements Exception {
+  const ReceiptFileUnavailable();
 }

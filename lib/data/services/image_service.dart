@@ -62,23 +62,6 @@ class ImageService {
     return pickedFiles.map((xFile) => File(xFile.path)).toList();
   }
 
-  /// Save image to app directory with a unique filename
-  Future<String> saveImage(File imageFile) async {
-    try {
-      final imagesDir = await _getAppDirectory();
-      final extension = path.extension(imageFile.path);
-      final filename = 'img_${const Uuid().v4()}$extension';
-      final savedPath = path.join(imagesDir.path, filename);
-
-      final savedFile = await imageFile.copy(savedPath);
-      logService.i(LogConfig.moduleFile, '图片已保存: ${savedFile.path}');
-      return savedFile.path;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '图片保存失败', e, stackTrace);
-      rethrow;
-    }
-  }
-
   /// Save image bytes to app directory
   Future<String> saveImageBytes(Uint8List imageBytes, String extension) async {
     try {

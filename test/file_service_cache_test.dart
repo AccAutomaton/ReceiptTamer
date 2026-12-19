@@ -51,6 +51,41 @@ void main() {
     }
   });
 
+  for (final pdf in [false, true]) {
+    test('编辑${pdf ? 'PDF' : '图片'}只复用本记录已入库的附件，临时或替换文件保留独立副本', () async {
+      final service = FileService();
+      final directory = pdf
+          ? await service.getPdfsDirectory()
+          : await service.getImagesDirectory();
+      final source = File(
+        p.join(tempDir.path, pdf ? 'receipt.pdf' : 'receipt.png'),
+      )..writeAsBytesSync([1, 2, 3]);
+      Future<String> save(File file, String? previous) => service
+          .saveReceiptAttachment(file, isPdf: pdf, previousPath: previous);
+      final original = await save(source, source.path);
+      expect(p.dirname(original), directory.path);
+      expect(await save(File(original), original), original);
+      expect(await directory.list().length, 1);
+      final another = await save(File(original), null);
+      expect(another, isNot(original));
+      source.writeAsBytesSync([4, 5, 6]);
+      final replacement = await save(source, original);
+      expect(await File(replacement).readAsBytes(), [4, 5, 6]);
+      expect(await File(original).readAsBytes(), [1, 2, 3]);
+      expect(await directory.list().length, 3);
+      source.writeAsBytesSync([]);
+      await expectLater(
+        save(source, original),
+        throwsA(isA<ReceiptFileUnavailable>()),
+      );
+      await File(original).delete();
+      await expectLater(
+        save(File(original), original),
+        throwsA(isA<ReceiptFileUnavailable>()),
+      );
+    });
+  }
+
   test(
     'archive staging is scoped to an owned copy with the matching extension',
     () async {
@@ -112,17 +147,22 @@ void main() {
     },
   );
 
-  test('legacy APK-extracted model directory is counted as model storage', () async {
-    final modelDir = Directory(
-      p.join(filesDir.path, ModelAssetService.modelDirName),
-    )..createSync(recursive: true);
-    await File(p.join(modelDir.path, 'llm_config.json')).writeAsString('{}');
-    await File(p.join(modelDir.path, 'llm.mnn')).writeAsBytes([1, 2]);
-    await File(p.join(modelDir.path, 'llm.mnn.weight')).writeAsBytes([3, 4, 5]);
-    await File(p.join(modelDir.path, 'tokenizer.txt')).writeAsString('token');
+  test(
+    'legacy APK-extracted model directory is counted as model storage',
+    () async {
+      final modelDir = Directory(
+        p.join(filesDir.path, ModelAssetService.modelDirName),
+      )..createSync(recursive: true);
+      await File(p.join(modelDir.path, 'llm_config.json')).writeAsString('{}');
+      await File(p.join(modelDir.path, 'llm.mnn')).writeAsBytes([1, 2]);
+      await File(
+        p.join(modelDir.path, 'llm.mnn.weight'),
+      ).writeAsBytes([3, 4, 5]);
+      await File(p.join(modelDir.path, 'tokenizer.txt')).writeAsString('token');
 
-    final usage = await FileService().getStorageUsage();
+      final usage = await FileService().getStorageUsage();
 
-    expect(usage['model'], 12);
-  });
+      expect(usage['model'], 12);
+    },
+  );
 }

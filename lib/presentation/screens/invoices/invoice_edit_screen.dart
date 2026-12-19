@@ -569,12 +569,11 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
             }
           }
           // Keep file placement and its database reference together.
-          String savedPath;
-          if (_isPdf) {
-            savedPath = await _fileService.savePdf(File(_filePath!));
-          } else {
-            savedPath = await _imageService.saveImage(File(_filePath!));
-          }
+          final savedPath = await _fileService.saveReceiptAttachment(
+            File(_filePath!),
+            isPdf: _isPdf,
+            previousPath: existingInvoice?.imagePath,
+          );
 
           final invoice = widget.invoiceId != null
               ? Invoice(
@@ -641,6 +640,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           AppNotice.error(context, AppConstants.errorSavingData);
         }
       }
+    } on ReceiptFileUnavailable {
+      if (mounted) AppNotice.error(context, '发票原件不存在或为空，请重新选择文件');
     } on LedgerChanged catch (error) {
       if (mounted) AppNotice.warning(context, error.toString());
     } catch (e, stackTrace) {
