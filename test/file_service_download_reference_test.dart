@@ -15,6 +15,28 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets('unreadable directories allow retry and do not look empty', (
+    tester,
+  ) async {
+    var offline = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDownloadDirectoryPath') return '/Download';
+      if (call.method == 'listFilesInDirectory' && offline) {
+        throw PlatformException(code: 'READ_DIRECTORY_FAILED');
+      }
+      return [];
+    });
+    await tester.pumpWidget(const MaterialApp(home: SavedFilesScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无文件'), findsNothing);
+    expect(find.text('无法读取目录'), findsOneWidget);
+    offline = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无文件'), findsOneWidget);
+    expect(find.text('无法读取目录'), findsNothing);
+  });
+
   testWidgets(
     'export browser keeps opening the original separate from sharing its URI',
     (tester) async {

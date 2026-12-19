@@ -369,15 +369,10 @@ object DownloadHelper {
      * @return 文件列表，每个文件包含 name、path、size、date、uri 字段
      */
     fun listFilesInDirectory(context: Context, subDir: String = ""): List<Map<String, Any?>> {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                listFilesWithMediaStore(context, subDir)
-            } else {
-                listFilesWithTraditionalMethod(subDir)
-            }
-        } catch (e: Exception) {
-            LogHelper.e("FILE", "列出文件失败: ${e.message}", e)
-            emptyList()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            listFilesWithMediaStore(context, subDir)
+        } else {
+            listFilesWithTraditionalMethod(subDir)
         }
     }
 
@@ -440,7 +435,7 @@ object DownloadHelper {
 
         val files = mutableListOf<Map<String, Any?>>()
 
-        cursor?.use {
+        checkNotNull(cursor) { "目录查询失败" }.use {
             val idColumn = it.getColumnIndex(MediaStore.Downloads._ID)
             val nameColumn = it.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
             val sizeColumn = it.getColumnIndex(MediaStore.Downloads.SIZE)
@@ -487,10 +482,7 @@ object DownloadHelper {
             return emptyList()
         }
 
-        val files = targetDir.listFiles()
-        if (files == null) {
-            return emptyList()
-        }
+        val files = checkNotNull(targetDir.listFiles()) { "文件查询失败" }
 
         return files
             .filter { it.isFile }
@@ -515,21 +507,11 @@ object DownloadHelper {
      * @return 子目录列表，每个包含 name、path 字段
      */
     fun listSubDirectories(context: Context, parentDir: String = ""): List<Map<String, Any?>> {
-        return try {
-            val basePath = if (parentDir.isNotEmpty()) {
-                "$BASE_DIR/$parentDir"
-            } else {
-                BASE_DIR
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                listSubDirsWithMediaStore(context, basePath)
-            } else {
-                listSubDirsTraditional(basePath)
-            }
-        } catch (e: Exception) {
-            LogHelper.e("FILE", "列出子目录失败: ${e.message}", e)
-            emptyList()
+        val basePath = if (parentDir.isNotEmpty()) "$BASE_DIR/$parentDir" else BASE_DIR
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            listSubDirsWithMediaStore(context, basePath)
+        } else {
+            listSubDirsTraditional(basePath)
         }
     }
 
@@ -550,7 +532,7 @@ object DownloadHelper {
 
         val dirs = mutableSetOf<String>()
 
-        cursor?.use {
+        checkNotNull(cursor) { "目录查询失败" }.use {
             val pathColumn = it.getColumnIndex(MediaStore.Downloads.RELATIVE_PATH)
             while (it.moveToNext()) {
                 val path = it.getString(pathColumn) ?: ""
@@ -589,7 +571,7 @@ object DownloadHelper {
             return emptyList()
         }
 
-        val subDirs = targetDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
+        val subDirs = checkNotNull(targetDir.listFiles()) { "目录查询失败" }.filter { it.isDirectory }
         val pathPrefix = "$BASE_DIR/"
 
         return subDirs

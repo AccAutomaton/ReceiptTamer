@@ -202,19 +202,14 @@ class FileService {
   Future<List<Map<String, dynamic>>> listFilesInDirectory({
     String subDir = '',
   }) async {
-    try {
-      final result = await _channel.invokeMethod<List<dynamic>>(
-        'listFilesInDirectory',
-        {'subDir': subDir},
-      );
-      if (result == null) return [];
-      return result
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '列出文件失败', e, stackTrace);
-      return [];
-    }
+    final result = await _channel.invokeMethod<List<dynamic>>(
+      'listFilesInDirectory',
+      {'subDir': subDir},
+    );
+    if (result == null) throw StateError('无法读取目录');
+    return result
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
   }
 
   /// List sub-directories under Download/ReceiptTamer/[parentDir]
@@ -223,19 +218,14 @@ class FileService {
   Future<List<Map<String, dynamic>>> listSubDirectories({
     String parentDir = '',
   }) async {
-    try {
-      final result = await _channel.invokeMethod<List<dynamic>>(
-        'listSubDirectories',
-        {'parentDir': parentDir},
-      );
-      if (result == null) return [];
-      return result
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '列出子目录失败', e, stackTrace);
-      return [];
-    }
+    final result = await _channel.invokeMethod<List<dynamic>>(
+      'listSubDirectories',
+      {'parentDir': parentDir},
+    );
+    if (result == null) throw StateError('无法读取目录');
+    return result
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
   }
 
   /// Share a file using system share dialog

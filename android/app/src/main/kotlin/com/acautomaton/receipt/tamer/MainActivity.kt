@@ -463,15 +463,22 @@ class MainActivity : FlutterActivity() {
                         }
                     }.start()
                 }
-                "listFilesInDirectory" -> {
-                    val subDir = call.argument<String>("subDir") ?: ""
-                    val files = DownloadHelper.listFilesInDirectory(applicationContext, subDir)
-                    result.success(files)
-                }
-                "listSubDirectories" -> {
-                    val parentDir = call.argument<String>("parentDir") ?: ""
-                    val dirs = DownloadHelper.listSubDirectories(applicationContext, parentDir)
-                    result.success(dirs)
+                "listFilesInDirectory", "listSubDirectories" -> {
+                    val files = call.method == "listFilesInDirectory"
+                    val dir = call.argument<String>(if (files) "subDir" else "parentDir").orEmpty()
+                    val app = applicationContext
+                    Thread {
+                        try {
+                            val entries = if (files) {
+                                DownloadHelper.listFilesInDirectory(app, dir)
+                            } else {
+                                DownloadHelper.listSubDirectories(app, dir)
+                            }
+                            result.success(entries)
+                        } catch (e: Exception) {
+                            result.error("READ_DIRECTORY_FAILED", "无法读取目录", null)
+                        }
+                    }.start()
                 }
                 "shareFile" -> {
                     val fileUri = call.argument<String>("fileUri")
