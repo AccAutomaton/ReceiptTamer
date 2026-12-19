@@ -126,7 +126,7 @@ class HyperIcon extends StatelessWidget {
       Icons.cloud_off_outlined => os.insufficientCloudStorageSpace,
       Icons.history => os.recent,
       Icons.folder_open_outlined || Icons.folder_off_outlined => os.folder,
-      Icons.arrow_upward => os.forward,
+      Icons.arrow_upward => os.back,
       Icons.android => os.update,
       Icons.flip => os.replace,
       Icons.filter_alt_off => os.filter,
@@ -177,7 +177,7 @@ class HyperIcon extends StatelessWidget {
       );
     }
     final rotation = switch (icon) {
-      Icons.arrow_upward => 3,
+      Icons.arrow_upward => 1,
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||

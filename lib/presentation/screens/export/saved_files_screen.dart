@@ -16,7 +16,6 @@ import '../../../core/services/log_config.dart';
 import '../../../core/services/log_service.dart';
 import '../../../data/services/file_service.dart';
 import '../../widgets/common/app_notice.dart';
-import '../../widgets/common/scroll_edge_fog.dart';
 
 /// Saved file item model
 class SavedFile {
@@ -204,12 +203,9 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
             ),
         ],
       ),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: _isLoading
-            ? const Center(child: HyperProgress())
-            : _buildContent(theme),
-      ),
+      body: _isLoading
+          ? const Center(child: HyperProgress())
+          : _buildContent(theme),
     );
   }
 
@@ -258,45 +254,56 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
     final count = _directories.length + _files.length;
     return HyperRefresh(
       onRefresh: () => _loadContent(refresh: true),
-      child: ListView.builder(
+      child: CustomScrollView(
         key: ValueKey(_currentPath),
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: count == 0 ? 2 : count + 1,
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          MediaQuery.paddingOf(context).bottom + 16,
-        ),
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _currentDisplayPath.isEmpty
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 14),
-                    child: SelectableText(
-                      _currentDisplayPath,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  );
-          }
-          if (count == 0) {
-            return const EmptyState(
-              icon: Icons.folder_off_outlined,
-              title: '暂无文件',
-            );
-          }
-          final position = index - 1;
-          return AppCard(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            margin: const EdgeInsets.only(bottom: 8),
-            child: position < _directories.length
-                ? _buildDirectoryItem(_directories[position])
-                : _buildFileItem(_files[position - _directories.length], theme),
-          );
-        },
+        slivers: [
+          if (_currentDisplayPath.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 12, 22, 2),
+                child: SelectableText(
+                  _currentDisplayPath,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          if (count == 0)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: SafeArea(
+                top: false,
+                child: EmptyState(
+                  icon: Icons.folder_off_outlined,
+                  title: '暂无文件',
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                MediaQuery.paddingOf(context).bottom + 16,
+              ),
+              sliver: SliverList.builder(
+                itemCount: count,
+                itemBuilder: (context, index) => AppCard(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: index < _directories.length
+                      ? _buildDirectoryItem(_directories[index])
+                      : _buildFileItem(
+                          _files[index - _directories.length],
+                          theme,
+                        ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -361,9 +368,8 @@ Future<void> showSavedFilesScreen(
   BuildContext context, {
   String initialSubDir = '',
 }) async {
-  await Navigator.push(
-    context,
-    MaterialPageRoute(
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
       builder: (context) => SavedFilesScreen(initialSubDir: initialSubDir),
     ),
   );

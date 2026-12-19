@@ -37,14 +37,15 @@ Future<T?> showGlassContentBottomSheet<T>({
   return showModalBottomSheet<T>(
     context: context,
     useRootNavigator: useRootNavigator,
+    useSafeArea: true,
     isScrollControlled: isScrollControlled,
     backgroundColor: Colors.transparent,
     barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.34),
     shape: shape,
     builder: (sheetContext) {
-      final content = GlassBottomSheet(
-        shape: shape,
-        child: builder(sheetContext),
+      final content = SafeArea(
+        top: false,
+        child: GlassBottomSheet(shape: shape, child: builder(sheetContext)),
       );
       if (!avoidKeyboard) return content;
       return Padding(

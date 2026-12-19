@@ -310,6 +310,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   Future<void> _showRules() async {
     final result = await showGlassContentBottomSheet<_ReimbursementExportBasis>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (sheet) => SingleChildScrollView(
         child: Column(

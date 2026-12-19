@@ -27,6 +27,7 @@ import 'package:receipt_tamer/presentation/screens/export/reimbursement_screen.d
 import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 import 'package:receipt_tamer/router/app_router.dart';
@@ -421,6 +422,32 @@ void main() {
       fixture.container.read(invoiceExportProvider).selectedInvoiceIds,
       isEmpty,
     );
+  });
+
+  testWidgets('报销规则末项和导出目录覆盖主导航，返回后保留导出依据', (tester) async {
+    _usePhoneViewport(tester);
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.resetPadding);
+    await _openReimbursement(tester, _Fixture());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('导出选择规则'));
+    await tester.pumpAndSettle();
+    final option = find.byKey(const ValueKey('reimbursement-basis-invoices'));
+    expect(option.hitTestable(), findsOneWidget);
+    expect(tester.getBottomRight(option).dy, lessThan(915 - 24));
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(find.text('添加发票'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('导出记录'));
+    await tester.pumpAndSettle();
+    expect(find.text('报销材料'), findsOneWidget);
+    expect(find.byType(GlassNavigationBar), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassNavigationBar), findsOneWidget);
+    expect(find.text('添加发票'), findsOneWidget);
   });
 
   testWidgets('报销空列表可直接进入对应手动表单，返回后仍在原导出依据', (tester) async {
