@@ -45,6 +45,16 @@ class PersistentSelection<T> {
   }
 
   /// Refresh cached copies for selected records that are visible again.
+  /// Keep other selections when an edited record moves out of the active filter.
+  void refreshRecord(int id, T? record) {
+    if (!_itemsById.containsKey(id)) return;
+    if (record == null) {
+      _itemsById.remove(id);
+    } else if (_idOf(record) == id) {
+      _itemsById[id] = record;
+    }
+  }
+
   void refreshVisible(Iterable<T> items) {
     for (final item in items) {
       final id = _idOf(item);

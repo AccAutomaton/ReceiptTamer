@@ -19,6 +19,17 @@ void main() {
     expect(selection.sum((record) => record.amount), 30);
   });
 
+  test('编辑后重算筛选外金额，删除只移除这一项，不回填已取消的选择', () {
+    final selection = PersistentSelection<_Record>((record) => record.id);
+    selection.selectVisible(const [_Record(1, 10), _Record(2, 20)]);
+    selection.refreshRecord(1, const _Record(1, 30));
+    expect(selection.sum((record) => record.amount), 50);
+    selection.refreshRecord(1, null);
+    selection.refreshRecord(1, const _Record(1, 40));
+    expect(selection.ids, {2});
+    expect(selection.sum((record) => record.amount), 20);
+  });
+
   test('visible refresh updates cached selected record values', () {
     final selection = PersistentSelection<_Record>((record) => record.id);
     selection.toggle(const _Record(1, 10));

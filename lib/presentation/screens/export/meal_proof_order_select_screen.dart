@@ -46,6 +46,7 @@ class _MealProofOrderSelectScreenState
   int _totalOrderCount = 0; // 全部筛选下的订单数量（用于已选计数分母）
   bool _isLoading = true;
   bool _isExporting = false;
+  bool _loadFailed = false;
   int _loadRequestId = 0;
 
   // Filter state
@@ -71,11 +72,21 @@ class _MealProofOrderSelectScreenState
     super.dispose();
   }
 
-  Future<void> _loadOrders() async {
+  Future<void> _loadOrders({int? changedId}) async {
     final requestId = ++_loadRequestId;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
 
     try {
+      if (changedId != null && _selection.containsId(changedId)) {
+        final updated = await ref
+            .read(orderProvider.notifier)
+            .getOrderById(changedId);
+        if (!mounted) return;
+        _selection.refreshRecord(changedId, updated);
+      }
       // 获取当前筛选后的订单
       final orders = await ref
           .read(orderProvider.notifier)
@@ -116,13 +127,11 @@ class _MealProofOrderSelectScreenState
       }
     } catch (e, stackTrace) {
       if (mounted && requestId == _loadRequestId) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+        });
         logService.e(LogConfig.moduleUi, '加载订单失败', e, stackTrace);
-        AppNotice.error(
-          context,
-          '加载订单失败: $e',
-          duration: const Duration(seconds: 4),
-        );
       }
     }
   }
@@ -192,6 +201,7 @@ class _MealProofOrderSelectScreenState
   }
 
   Future<void> _confirmAndExport() async {
+    if (_isExporting || _isLoading || _loadFailed) return;
     if (_selection.isEmpty) {
       AppNotice.warning(
         context,
@@ -351,7 +361,21 @@ class _MealProofOrderSelectScreenState
         pickDates: _showDateRangePicker,
         clearDates: _clearDateFilter,
       ),
-      emptyTitle: filtered ? '没有找到符合条件的订单' : '暂无订单',
+      failed: _loadFailed,
+      recordName: '订单',
+      filtered: filtered,
+      onRetry: _loadOrders,
+      onReset: () {
+        _searchController.clear();
+        _searchKeyword = '';
+        _startDate = _endDate = null;
+        _relationFilter = InvoiceRelationFilter.all;
+        _loadOrders();
+      },
+      onAdd: () async {
+        await context.push('/orders/new');
+        if (mounted) await _loadOrders();
+      },
       loading: _isLoading,
       exporting: _isExporting,
       selection: (
@@ -387,8 +411,12 @@ class _MealProofOrderSelectScreenState
           selected: _selection.containsId(id),
           onSelect: id == null ? null : () => _toggleSelection(item),
           detailsLabel: '查看订单详情',
-          onDetails: () {
-            if (id != null && id > 0) context.push('/orders/$id');
+          onDetails: () async {
+            if (id == null || id <= 0) return;
+            final revision = LedgerCoordinator.revision;
+            await context.push('/orders/$id');
+            if (!mounted || LedgerCoordinator.revision == revision) return;
+            await _loadOrders(changedId: id);
           },
         );
       },

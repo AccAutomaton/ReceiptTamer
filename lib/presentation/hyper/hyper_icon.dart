@@ -43,11 +43,11 @@ class HyperIcon extends StatelessWidget {
       Icons.calendar_month_outlined ||
       Icons.calendar_today ||
       Icons.calendar_today_outlined ||
-      Icons.event => os.months,
-      Icons.today => os.months,
+      Icons.event ||
+      Icons.today ||
       Icons.date_range ||
       Icons.date_range_rounded ||
-      Icons.date_range_outlined => os.weeks,
+      Icons.date_range_outlined => HyperSymbols.calendar,
       Icons.history_outlined || Icons.history_rounded => os.recent,
       Icons.delete || Icons.delete_outline || Icons.delete_sweep => os.delete,
       Icons.share || Icons.share_outlined => os.share,

@@ -48,6 +48,25 @@ abstract final class HyperSymbols {
     ..moveTo(9, 16.8)
     ..lineTo(15, 16.8);
 
+  static final calendar = _symbol(
+    'Calendar',
+    () => Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTRB(3, 4.5, 21, 21),
+          const Radius.circular(4),
+        ),
+      )
+      ..moveTo(7.5, 2.5)
+      ..lineTo(7.5, 6.5)
+      ..moveTo(16.5, 2.5)
+      ..lineTo(16.5, 6.5)
+      ..moveTo(3, 10)
+      ..lineTo(21, 10)
+      ..moveTo(8, 15.5)
+      ..lineTo(11.5, 15.5),
+  );
+
   static final home = _symbol('Home', house);
   static final sparkle = _symbol(
     'Assistant',

@@ -11,12 +11,12 @@ import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
-import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 
 import 'export_remark_field.dart';
 
@@ -27,7 +27,12 @@ class QuickExportView extends StatelessWidget {
     super.key,
     required this.material,
     required this.filters,
-    required this.emptyTitle,
+    required this.recordName,
+    required this.filtered,
+    required this.onRetry,
+    required this.onReset,
+    required this.onAdd,
+    required this.failed,
     required this.loading,
     required this.exporting,
     required this.itemCount,
@@ -45,7 +50,10 @@ class QuickExportView extends StatelessWidget {
 
   final String material;
   final Widget filters;
-  final String emptyTitle;
+  final String recordName;
+  final bool filtered;
+  final VoidCallback onRetry, onReset, onAdd;
+  final bool failed;
   final bool loading, exporting;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
@@ -59,108 +67,126 @@ class QuickExportView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Scaffold consumes the keyboard inset before it builds its body.
+    final searching = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return PopScope(
+      canPop: !exporting,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && exporting) AppNotice.info(context, '正在导出$material');
+      },
+      child: AbsorbPointer(
+        absorbing: exporting,
+        child: GlassPageScaffold(
+          appBar: HyperBar(title: Text('$material导出')),
+          body: LayoutBuilder(
+            builder: (context, bounds) => _body(context, bounds, searching),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, BoxConstraints bounds, bool searching) {
     final scale = AppTypography.accessibilityScaleOf(context);
-    return GlassPageScaffold(
-      appBar: HyperBar(title: Text('$material导出')),
-      body: LayoutBuilder(
-        builder: (context, bounds) {
-          // Keep a usable viewport with the keyboard up or large type. The
-          // search field stays in the same scrollable, preserving focus.
-          final compact = bounds.maxHeight < 570 || scale > 1.3;
-          final inline =
-              bounds.maxHeight < 260 || bounds.maxHeight / scale < 170;
-          final options = _options(context);
-          final summary = _summary(context);
-          return FloatingOverlayLayout(
-            fadeTop: false,
-            overlayPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 10,
+    // Keep a usable viewport with the keyboard up or large type. The
+    // search field stays in the same scrollable, preserving focus.
+    final compact = searching || bounds.maxHeight < 570 || scale > 1.3;
+    final deferSummary = searching && selection.count == 0;
+    final inline = bounds.maxHeight < 260 || bounds.maxHeight / scale < 170;
+    final options = _options(context);
+    final summary = _summary(context);
+    return FloatingOverlayLayout(
+      fadeTop: false,
+      overlayPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      bottom: inline || deferSummary
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [if (!compact) options, summary],
             ),
-            bottom: inline
-                ? null
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [if (!compact) options, summary],
-                  ),
-            bodyBuilder: (context, padding) => CustomScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        filters,
-                        if (compact) options,
-                        if (inline) summary,
-                      ],
-                    ),
-                  ),
+      bodyBuilder: (context, padding) => CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  filters,
+                  if (compact) options,
+                  if (inline && !deferSummary) summary,
+                ],
+              ),
+            ),
+          ),
+          if (searching && itemCount == 0)
+            const SliverToBoxAdapter(child: SizedBox(height: 4))
+          else if (compact)
+            SliverToBoxAdapter(child: _selectionActions(context))
+          else
+            SliverLayoutBuilder(
+              builder: (context, geometry) => PinnedHeaderSliver(
+                child: _selectionActions(
+                  context,
+                  pinned: geometry.scrollOffset > 0,
                 ),
-                if (compact)
-                  SliverToBoxAdapter(child: _selectionActions(context))
-                else
-                  SliverLayoutBuilder(
-                    builder: (context, geometry) => PinnedHeaderSliver(
-                      child: _selectionActions(
-                        context,
-                        pinned: geometry.scrollOffset > 0,
-                      ),
-                    ),
+              ),
+            ),
+          _results(
+            compact,
+            inline
+                ? 16 + MediaQuery.viewPaddingOf(context).bottom
+                : padding.bottom,
+          ),
+          if (deferSummary)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: summary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _results(bool compact, double bottom) {
+    if (loading || failed || itemCount == 0) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, bottom),
+          child: loading
+              ? const Center(child: HyperProgress())
+              : _emptyState(compact),
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, bottom),
+      sliver: SliverList.builder(
+        itemCount: itemCount,
+        itemBuilder: (context, index) {
+          const radius = Radius.circular(AppRadii.large);
+          return Material(
+            color: AppEntityTokens.fillFor(context),
+            clipBehavior: Clip.antiAlias,
+            borderRadius: BorderRadius.vertical(
+              top: index == 0 ? radius : Radius.zero,
+              bottom: index == itemCount - 1 ? radius : Radius.zero,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (index != 0)
+                  const HyperDivider(
+                    height: 1,
+                    thickness: 0.5,
+                    indent: 48,
+                    endIndent: 16,
                   ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    4,
-                    16,
-                    inline
-                        ? 16 + MediaQuery.viewPaddingOf(context).bottom
-                        : padding.bottom,
-                  ),
-                  sliver: loading || itemCount == 0
-                      ? SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Center(
-                            child: loading
-                                ? const HyperProgress()
-                                : EmptyState(
-                                    icon: Icons.receipt_long_outlined,
-                                    title: emptyTitle,
-                                  ),
-                          ),
-                        )
-                      : SliverList.builder(
-                          itemCount: itemCount,
-                          itemBuilder: (context, index) {
-                            const radius = Radius.circular(AppRadii.large);
-                            return Material(
-                              color: AppEntityTokens.fillFor(context),
-                              clipBehavior: Clip.antiAlias,
-                              borderRadius: BorderRadius.vertical(
-                                top: index == 0 ? radius : Radius.zero,
-                                bottom: index == itemCount - 1
-                                    ? radius
-                                    : Radius.zero,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (index != 0)
-                                    const HyperDivider(
-                                      height: 1,
-                                      thickness: 0.5,
-                                      indent: 48,
-                                      endIndent: 16,
-                                    ),
-                                  itemBuilder(context, index),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                ),
+                itemBuilder(context, index),
               ],
             ),
           );
@@ -169,9 +195,42 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
+  Widget _emptyState(bool compact) {
+    if (failed) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: '$recordName加载失败',
+        isCompact: compact,
+        actionIcon: Icons.refresh_rounded,
+        actionLabel: '重试',
+        onAction: onRetry,
+      );
+    }
+    if (filtered) {
+      return EmptyState(
+        icon: Icons.search_off,
+        title: '没有找到符合条件的$recordName',
+        isCompact: compact,
+        actionIcon: Icons.filter_alt_off,
+        actionLabel: '清除筛选',
+        onAction: onReset,
+      );
+    }
+    return EmptyState(
+      icon: onToggleTime == null
+          ? Icons.receipt_long_outlined
+          : Icons.description_outlined,
+      title: '暂无$recordName',
+      isCompact: compact,
+      actionLabel: '添加$recordName',
+      actionIcon: Icons.add,
+      onAction: onAdd,
+    );
+  }
+
   Widget _selectionActions(BuildContext context, {bool pinned = false}) {
     final theme = Theme.of(context);
-    final canSelect = !loading && itemCount > 0;
+    final canSelect = !loading && !failed && itemCount > 0;
     final actions = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Wrap(
@@ -304,7 +363,9 @@ class QuickExportView extends StatelessWidget {
       isFullWidth: true,
       isDense: true,
       height: 48,
-      onPressed: exporting ? null : onExport,
+      onPressed: selected && !exporting && !loading && !failed
+          ? onExport
+          : null,
       isLoading: exporting,
     );
     return LayoutBuilder(
@@ -428,23 +489,20 @@ class QuickExportFilters<T extends Enum> extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        LedgerFilterStrip(
-          children: [
-            for (final choice in choices.entries)
-              LedgerFilterChip(
-                label: choice.value,
-                selected: filter == choice.key,
-                onPressed: () => onFilter(choice.key),
-              ),
-          ],
+        const SizedBox(height: 10),
+        HyperSegments<T>(
+          options: choices,
+          selected: filter,
+          onChanged: onFilter,
         ),
-        if (start != null || end != null)
+        if (start != null || end != null) ...[
+          const SizedBox(height: 6),
           HyperDateTag(
             label: Text(dates),
             onDeleted: clearDates,
             deleteButtonTooltipMessage: '清除日期筛选',
           ),
+        ],
       ],
     );
   }

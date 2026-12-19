@@ -12,6 +12,8 @@ import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/invoice_quick_select_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/meal_proof_order_select_screen.dart';
 
+import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+
 import 'fixtures/ledger_visual_fixtures.dart';
 import 'harness/ledger_golden_harness.dart';
 
@@ -98,10 +100,14 @@ void main() {
   testWidgets('快捷发票导出在关联筛选后保留隐藏选择、合计与时间标注', (tester) async {
     final variant = LedgerGoldenVariants.androidRegularLight;
     await _pump(tester, const InvoiceQuickSelectScreen(), variant);
+    AppButton export() =>
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '导出发票'));
+    expect(export().onPressed, isNull);
     await tester.tap(find.text('山野餐饮管理有限公司（城南分公司）'));
     await tester.tap(find.text('标注订单时间'));
     await tester.pumpAndSettle();
     expect(find.text('已选 1 张'), findsOneWidget);
+    expect(export().onPressed, isNotNull);
     expect(find.text('合计 ¥13.50'), findsOneWidget);
     await expectLater(
       find.byKey(ledgerGoldenBoundaryKey),
@@ -120,6 +126,7 @@ void main() {
     await tester.tap(find.byTooltip('清空选择'));
     await tester.pumpAndSettle();
     expect(find.text('已选 0 张'), findsOneWidget);
+    expect(export().onPressed, isNull);
     final scroll = find.byType(CustomScrollView);
     await tester.drag(scroll, const Offset(0, -1000));
     await tester.pumpAndSettle();
@@ -158,6 +165,13 @@ void main() {
     await tester.enterText(search, '不存在的记录');
     await tester.pumpAndSettle();
     expect(find.text('没有找到符合条件的发票'), findsOneWidget);
+    expect(find.text('清除筛选').hitTestable(), findsOneWidget);
+    expect(find.text('标注订单时间').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('清除筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('没有找到符合条件的发票'), findsNothing);
+    await tester.enterText(search, '第 10 分店');
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('清除搜索'));
     await tester.pumpAndSettle();
     tester.view.resetViewInsets();

@@ -24,7 +24,7 @@ class EmptyState extends StatelessWidget {
     this.subtitle,
     this.actionLabel,
     this.actionHint,
-    this.actionIcon = Icons.add,
+    this.actionIcon,
     this.onAction,
     this.customWidget,
     this.iconSize = 64,
@@ -39,17 +39,19 @@ class EmptyState extends StatelessWidget {
     if (isCompact) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              HyperIcon(
-                icon,
-                size: iconSize * 0.7,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-              ),
-              const SizedBox(height: 12),
+              if (actionLabel == null || onAction == null) ...[
+                HyperIcon(
+                  icon,
+                  size: iconSize * 0.7,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                ),
+                const SizedBox(height: 12),
+              ],
               Text(
                 title,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -66,6 +68,10 @@ class EmptyState extends StatelessWidget {
                   ),
                   textAlign: TextAlign.center,
                 ),
+              ],
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 12),
+                _action(),
               ],
             ],
           ),
@@ -144,6 +150,7 @@ class EmptyOrders extends StatelessWidget {
     return EmptyState(
       icon: Icons.receipt_long_outlined,
       title: '暂无订单',
+      actionIcon: Icons.add,
       actionLabel: '添加订单',
       onAction: onAdd,
     );
@@ -161,6 +168,7 @@ class EmptyInvoices extends StatelessWidget {
     return EmptyState(
       icon: Icons.description_outlined,
       title: '暂无发票',
+      actionIcon: Icons.add,
       actionLabel: '添加发票',
       onAction: onAdd,
     );
