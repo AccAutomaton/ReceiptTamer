@@ -120,6 +120,7 @@ class UpdateService {
 
   /// HTTP client
   final http.Client _httpClient;
+  bool _disposed = false;
 
   /// Connectivity instance for network detection
   final Connectivity _connectivity;
@@ -185,10 +186,10 @@ class UpdateService {
         );
 
         try {
-          final response = await _httpClient.get(
-            Uri.parse(source.url),
-            headers: headers,
-          );
+          if (_disposed) throw const HttpException('Request cancelled');
+          final response = await _httpClient
+              .get(Uri.parse(source.url), headers: headers)
+              .timeout(const Duration(seconds: 8));
           logService.i(
             LogConfig.moduleUpdate,
             '${source.name} 第 $attempt 次响应状态 ${response.statusCode}',
@@ -210,7 +211,7 @@ class UpdateService {
             );
           }
         } catch (e) {
-          if (!hasFallback) rethrow;
+          if (_disposed || !hasFallback) rethrow;
           if (attempt < maxAttempts) {
             logService.w(
               LogConfig.moduleUpdate,
@@ -276,8 +277,8 @@ class UpdateService {
       );
 
       if (response.statusCode == 200) {
-        final json = _parseJson(response.body);
-        if (json == null) {
+        final json = _parseJson(utf8.decode(response.bodyBytes));
+        if (json == null || !_hasTag(json)) {
           return UpdateCheckResponse(
             result: UpdateCheckResult.error,
             errorMessage: 'Failed to parse release info',
@@ -318,18 +319,18 @@ class UpdateService {
             currentVersion: currentVersion,
           );
         }
-      } else if (response.statusCode == 403) {
+      } else if (response.statusCode == 403 || response.statusCode == 429) {
         // Rate limited by GitHub API
-        logService.w(LogConfig.moduleUpdate, 'GitHub API 请求限流');
+        logService.w(LogConfig.moduleUpdate, 'GitHub API 请求受限');
         return UpdateCheckResponse(
           result: UpdateCheckResult.error,
           errorMessage: 'RATE_LIMITED',
           currentVersion: currentVersion,
         );
       } else if (response.statusCode == 404) {
-        // No releases found
         return UpdateCheckResponse(
-          result: UpdateCheckResult.notAvailable,
+          result: UpdateCheckResult.error,
+          errorMessage: 'NO_RELEASE',
           currentVersion: currentVersion,
         );
       } else {
@@ -340,7 +341,9 @@ class UpdateService {
         );
       }
     } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUpdate, '检查更新失败', e, stackTrace);
+      if (!_disposed) {
+        logService.e(LogConfig.moduleUpdate, '检查更新失败', e, stackTrace);
+      }
       return UpdateCheckResponse(
         result: UpdateCheckResult.error,
         errorMessage: e.toString(),
@@ -719,6 +722,10 @@ class UpdateService {
     }
   }
 
+  bool _hasTag(Map<String, dynamic> entry) =>
+      entry['tag_name'] is String &&
+      (entry['tag_name'] as String).trim().isNotEmpty;
+
   /// Parse JSON string safely
   Map<String, dynamic>? _parseJson(String body) {
     try {
@@ -763,8 +770,8 @@ class UpdateService {
       );
 
       if (response.statusCode == 200) {
-        final jsonList = _parseJsonList(response.body);
-        if (jsonList == null) {
+        final jsonList = _parseJsonList(utf8.decode(response.bodyBytes));
+        if (jsonList == null || !jsonList.every(_hasTag)) {
           return FetchReleasesResult(
             success: false,
             errorMessage: 'Failed to parse releases list',
@@ -788,8 +795,8 @@ class UpdateService {
           releases: releases,
           nextPage: nextPage,
         );
-      } else if (response.statusCode == 403) {
-        logService.w(LogConfig.moduleUpdate, 'GitHub API 请求限流');
+      } else if (response.statusCode == 403 || response.statusCode == 429) {
+        logService.w(LogConfig.moduleUpdate, 'GitHub API 请求受限');
         return FetchReleasesResult(
           success: false,
           errorMessage: 'RATE_LIMITED',
@@ -807,13 +814,16 @@ class UpdateService {
         );
       }
     } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUpdate, '获取更新历史失败', e, stackTrace);
+      if (!_disposed) {
+        logService.e(LogConfig.moduleUpdate, '获取更新历史失败', e, stackTrace);
+      }
       return FetchReleasesResult(success: false, errorMessage: e.toString());
     }
   }
 
   /// Dispose resources
   void dispose() {
+    _disposed = true;
     _httpClient.close();
   }
 }

@@ -59,6 +59,51 @@ class _TestUpdateService extends UpdateService {
 }
 
 void main() {
+  for (final code in [403, 404, 429, 500, 200]) {
+    test('缺失、错误或无版本号的发布信息（$code）不能当作已是最新版本', () async {
+      final service = _TestUpdateService(
+        httpClient: MockClient((request) async {
+          if (code != 200) return http.Response('', code);
+          return _jsonResponse(request.url.path.endsWith('latest') ? {} : [{}]);
+        }),
+      );
+      addTearDown(service.dispose);
+      final latest = await service.checkForUpdates();
+      expect(latest.result, UpdateCheckResult.error);
+      final history = await service.fetchAllReleases();
+      expect(history.success, isFalse);
+      expect(history.rateLimited, code == 403 || code == 429);
+    });
+  }
+
+  test('离开页面后镜像失败不再向已关闭的客户端发起重试', () async {
+    var attempts = 0;
+    late final _TestUpdateService service;
+    service = _TestUpdateService(
+      httpClient: MockClient((request) async {
+        attempts++;
+        service.dispose();
+        throw http.ClientException('Client is already closed.');
+      }),
+    );
+    expect((await service.fetchAllReleases()).success, isFalse);
+    expect(attempts, 1);
+  });
+
+  test('未声明字符集的更新说明也能按 UTF-8 显示', () async {
+    final service = _TestUpdateService(
+      httpClient: MockClient(
+        (_) async =>
+            http.Response.bytes(utf8.encode(jsonEncode([_releaseJson()])), 200),
+      ),
+    );
+    addTearDown(service.dispose);
+    expect(
+      (await service.fetchAllReleases()).releases.single.changelog,
+      '更新说明',
+    );
+  });
+
   test('检查更新优先请求 github.akams.cn 镜像节点', () async {
     final requestedUrls = <String>[];
     final client = MockClient((request) async {

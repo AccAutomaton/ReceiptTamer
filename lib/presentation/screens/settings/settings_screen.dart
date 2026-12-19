@@ -4,7 +4,6 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
@@ -19,6 +18,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
+import 'package:receipt_tamer/presentation/utils/project_links.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
@@ -115,7 +115,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (exportedPath != null) {
         AppNotice.success(
           context,
-          '日志已导出：$exportedPath',
+          '日志已导出',
           duration: const Duration(seconds: 4),
           actionLabel: '查看',
           onAction: () {
@@ -125,12 +125,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           },
         );
       } else {
-        AppNotice.error(
-          context,
-          '日志导出失败',
-          duration: const Duration(seconds: 4),
-        );
+        AppNotice.error(context, '日志导出失败');
       }
+    } catch (_) {
+      if (mounted) AppNotice.error(context, '日志导出失败');
     } finally {
       if (mounted) {
         setState(() => _isExportingLogs = false);
@@ -139,11 +137,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Future<void> _loadCurrentVersion() async {
-    final packageInfo = await PackageInfo.fromPlatform();
-    if (mounted) {
-      setState(() {
-        _currentVersion = packageInfo.version;
-      });
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (mounted) setState(() => _currentVersion = packageInfo.version);
+    } catch (_) {
+      if (mounted) setState(() => _currentVersion = '未知');
     }
   }
 
@@ -176,43 +174,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       } else if (response.result == UpdateCheckResult.notAvailable) {
         AppNotice.info(context, '已是最新版本', duration: const Duration(seconds: 4));
       } else {
-        AppNotice.error(
+        AppNotice.warning(
           context,
-          _updateFailureMessage(response.errorMessage),
-          duration: const Duration(seconds: 4),
+          updateFailureMessage(response.errorMessage),
+          actionLabel: '查看发布页',
+          onAction: () => openProjectPage(context, releases: true),
         );
       }
+    } catch (_) {
+      if (mounted) AppNotice.error(context, '检查更新失败');
     } finally {
       if (mounted) {
         setState(() => _isCheckingUpdate = false);
       }
     }
-  }
-
-  String _updateFailureMessage(String? errorMessage) {
-    if (errorMessage == 'RATE_LIMITED') {
-      return 'GitHub 请求受限，请前往项目页面查看最新版本';
-    }
-
-    final normalized = errorMessage?.toLowerCase() ?? '';
-    final isNetworkFailure = const [
-      'socketexception',
-      'clientexception',
-      'failed host lookup',
-      'connection refused',
-      'connection reset',
-      'network is unreachable',
-      'timed out',
-      'timeout',
-    ].any(normalized.contains);
-
-    if (isNetworkFailure) {
-      return '网络连接失败，请检查网络后重试';
-    }
-    if (normalized.startsWith('server returned')) {
-      return 'GitHub 服务暂时不可用，请稍后重试';
-    }
-    return '检查更新失败，请稍后重试';
   }
 
   void _navigateToInfo(BuildContext context, String type) {
@@ -225,34 +200,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         break;
       default:
         return;
-    }
-  }
-
-  Future<void> _launchGitHubUrl(BuildContext context) async {
-    final uri = Uri.parse('https://github.com/AccAutomaton/ReceiptTamer');
-    try {
-      // 先尝试用外部应用（如 GitHub App）打开
-      if (await canLaunchUrl(uri)) {
-        final launched = await launchUrl(
-          uri,
-          mode: LaunchMode.externalApplication,
-        );
-        // 如果外部应用打开失败，回退到浏览器
-        if (!launched) {
-          await launchUrl(uri, mode: LaunchMode.platformDefault);
-        }
-      } else {
-        // 无法用外部应用打开，直接用浏览器
-        await launchUrl(uri, mode: LaunchMode.platformDefault);
-      }
-    } catch (_) {
-      if (context.mounted) {
-        AppNotice.error(
-          context,
-          '打开链接失败，请重试',
-          duration: const Duration(seconds: 4),
-        );
-      }
     }
   }
 
@@ -350,21 +297,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           child: HyperAction(
             tone: HyperTone.text,
             foregroundColor: muted,
-            onPressed: () => _launchGitHubUrl(context),
+            onPressed: () => openProjectPage(context),
             icon: FaIcon(FontAwesomeIcons.github, size: 19, color: muted),
-            child: const Text('View On GitHub'),
+            child: const Text('在 GitHub 上查看'),
           ),
         ),
-        Text(
-          'Copyright 2026 acautomaton.com. All rights reserved.',
-          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+        DefaultTextStyle(
+          style: theme.textTheme.bodySmall!.copyWith(color: muted),
           textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Powered By Codex With GPT-5.6',
-          style: theme.textTheme.bodySmall?.copyWith(color: muted),
-          textAlign: TextAlign.center,
+          child: const Column(
+            children: [
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                children: [Text('© 2026 acautomaton.com'), Text('保留所有权利')],
+              ),
+              SizedBox(height: 4),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                children: [Text('协助开发'), Text('Codex · GPT-5.6')],
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -410,9 +365,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  AppConstants.appName,
-                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    AppConstants.appName,
+                    maxLines: 1,
+                    style: text.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(

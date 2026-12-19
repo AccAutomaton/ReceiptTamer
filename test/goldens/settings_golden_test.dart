@@ -40,9 +40,9 @@ void main() {
         find.byKey(ledgerGoldenBoundaryKey),
         matchesGoldenFile('baselines/settings-${variant.fileStem}.png'),
       );
-      await tester.scrollUntilVisible(find.text('View On GitHub'), 220);
+      await tester.scrollUntilVisible(find.text('在 GitHub 上查看'), 220);
       await tester.pumpAndSettle();
-      expect(find.text('View On GitHub').hitTestable(), findsOneWidget);
+      expect(find.text('在 GitHub 上查看').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

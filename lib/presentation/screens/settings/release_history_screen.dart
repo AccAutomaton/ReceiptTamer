@@ -1,8 +1,10 @@
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'dart:async';
+
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart';
-import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -14,256 +16,207 @@ import '../../../data/services/release_history_cache.dart';
 import '../../../data/services/update_service.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/empty_state.dart';
+import '../../utils/project_links.dart';
+import '../../widgets/common/release_notes.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
-/// Preprocess changelog to convert HTML img tags to Markdown image syntax
-String _preprocessChangelog(String changelog) {
-  // Convert HTML img tags to Markdown image syntax
-  // Pattern: <img src="url" ...> -> ![image](url)
-  final imgRegex = RegExp(
-    r'<img[^>]+src="([^"]+)"[^>]*>',
-    caseSensitive: false,
-  );
-
-  return changelog.replaceAllMapped(imgRegex, (match) {
-    final url = match.group(1) ?? '';
-    return '![image]($url)';
-  });
-}
-
-/// Release history screen showing all GitHub releases
 class ReleaseHistoryScreen extends StatefulWidget {
-  const ReleaseHistoryScreen({super.key});
+  const ReleaseHistoryScreen({super.key, this.fetchPage});
+  final Future<FetchReleasesResult> Function(int page)? fetchPage;
 
   @override
   State<ReleaseHistoryScreen> createState() => _ReleaseHistoryScreenState();
 }
 
 class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
-  final UpdateService _updateService = UpdateService();
-
-  List<AppVersion> _releases = [];
-  bool _isLoading = true;
-  bool _isRefreshing = false;
-  bool _isLoadingMore = false;
-  bool _hasMorePages = true;
-  int _currentPage = 1;
-  String? _errorMessage;
-  bool _rateLimited = false;
-
-  final ScrollController _scrollController = ScrollController();
+  final _service = UpdateService();
+  final _scrollController = ScrollController();
+  List<AppVersion> _releases = const [];
+  int _generation = 0;
+  int _confirmed = 0;
+  int? _nextPage;
+  int? _pendingPage;
+  String? _error;
+  int? _retryPage;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _loadReleases();
+    _load(readCache: true);
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _updateService.dispose();
+    _service.dispose();
     super.dispose();
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
-      if (!_isLoadingMore && _hasMorePages && !_isLoading && !_isRefreshing) {
-        _loadMoreReleases();
-      }
+    if (_nextPage != null &&
+        _pendingPage == null &&
+        _error == null &&
+        _scrollController.position.extentAfter < 180) {
+      _load(page: _nextPage!);
     }
   }
 
-  Future<void> _loadReleases({bool forceRefresh = false}) async {
-    if (forceRefresh) {
-      setState(() {
-        _isRefreshing = true;
-        _currentPage = 1;
-        _hasMorePages = true;
-        _errorMessage = null;
-        _rateLimited = false;
-      });
-    } else {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-        _rateLimited = false;
-      });
-    }
-
-    // Try to load cache first (if not force refresh)
-    List<AppVersion>? cachedReleases;
-    if (!forceRefresh) {
-      cachedReleases = await ReleaseHistoryCache.getCache();
-      if (!mounted) return;
-      if (cachedReleases != null && cachedReleases.isNotEmpty) {
-        setState(() {
-          _releases = cachedReleases!;
-          _isLoading = false;
-        });
-      }
-    }
-
-    // Fetch from network
-    final result = await _updateService.fetchAllReleases(perPage: 30, page: 1);
-
-    if (!mounted) return;
-
-    if (result.success) {
-      setState(() {
-        _releases = result.releases;
-        _isLoading = false;
-        _isRefreshing = false;
-        _hasMorePages = result.nextPage != null;
-        _currentPage = 1;
-      });
-
-      // Save to cache
-      await ReleaseHistoryCache.saveCache(result.releases);
-    } else {
-      // Handle error
-      if (cachedReleases != null &&
-          cachedReleases.isNotEmpty &&
-          !forceRefresh) {
-        // Keep showing cached releases and surface the refresh failure above.
-        setState(() {
-          _isLoading = false;
-          _isRefreshing = false;
-        });
-        _showErrorNotice(result.errorMessage, result.rateLimited);
-      } else {
-        // No cache, show error state
-        setState(() {
-          _isLoading = false;
-          _isRefreshing = false;
-          _errorMessage = result.errorMessage;
-          _rateLimited = result.rateLimited;
-        });
-      }
-    }
-  }
-
-  Future<void> _loadMoreReleases() async {
-    if (_isLoadingMore || !_hasMorePages) return;
-
+  Future<void> _load({int page = 1, bool readCache = false}) async {
+    if (_pendingPage == 1 || (page > 1 && _pendingPage != null)) return;
+    final generation = ++_generation;
     setState(() {
-      _isLoadingMore = true;
+      _pendingPage = page;
+      _retryPage = null;
+      _error = null;
+    });
+    if (readCache) {
+      final cached = await ReleaseHistoryCache.getCache();
+      if (!mounted || generation != _generation) return;
+      if (cached != null && cached.isNotEmpty) {
+        setState(() => _releases = cached);
+      }
+    }
+
+    FetchReleasesResult result;
+    try {
+      result =
+          await (widget.fetchPage?.call(page) ??
+              _service.fetchAllReleases(page: page));
+    } catch (_) {
+      result = const FetchReleasesResult(success: false);
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _pendingPage = null;
+      if (!result.success) {
+        _retryPage = page;
+        _error = updateFailureMessage(
+          result.rateLimited ? 'RATE_LIMITED' : result.errorMessage,
+          history: true,
+        );
+        return;
+      }
+      _nextPage = result.nextPage;
+      // Revalidate cached pages in order. Keep the older tail only while the
+      // page boundary still matches, and replace it when the next page arrives.
+      final unique = <String, AppVersion>{
+        if (page > 1)
+          for (final item in _releases.take(_confirmed)) item.tagName: item,
+        for (final item in result.releases) item.tagName: item,
+      };
+      _confirmed = unique.length;
+      if (_nextPage != null && unique.isNotEmpty) {
+        final last = unique.keys.last;
+        final boundary = _releases.indexWhere((r) => r.tagName == last);
+        if (boundary >= 0) {
+          for (final item in _releases.skip(boundary + 1)) {
+            unique.putIfAbsent(item.tagName, () => item);
+          }
+        }
+      }
+      _releases = unique.values.toList();
     });
 
-    final nextPage = _currentPage + 1;
-    final result = await _updateService.fetchAllReleases(
-      perPage: 30,
-      page: nextPage,
-    );
-
-    if (!mounted) return;
-
     if (result.success) {
-      setState(() {
-        _releases.addAll(result.releases);
-        _isLoadingMore = false;
-        _hasMorePages = result.nextPage != null;
-        _currentPage = nextPage;
-      });
-
-      // Update cache with all releases
-      await ReleaseHistoryCache.saveCache(_releases);
-    } else {
-      setState(() {
-        _isLoadingMore = false;
-      });
-      _showErrorNotice(result.errorMessage, result.rateLimited);
+      unawaited(ReleaseHistoryCache.saveCache(_releases));
+    } else if (page == 1 && _releases.isNotEmpty) {
+      if (ModalRoute.of(context)?.isCurrent ?? true) {
+        AppNotice.warning(
+          context,
+          '$_error，显示上次记录',
+          actionLabel: '查看发布页',
+          onAction: () => openProjectPage(context, releases: true),
+        );
+      }
     }
-  }
-
-  Future<void> _onRefresh() async {
-    await _loadReleases(forceRefresh: true);
-  }
-
-  void _showErrorNotice(String? errorMessage, bool rateLimited) {
-    String message;
-    if (rateLimited) {
-      message = '检查更新请求因 GitHub 限流被拒绝，请前往 GitHub 仓库查看最新版本。';
-    } else {
-      message = '刷新失败: ${errorMessage ?? "未知错误"}';
-    }
-
-    if (rateLimited) {
-      AppNotice.warning(context, message, duration: const Duration(seconds: 4));
-    } else {
-      AppNotice.error(context, message, duration: const Duration(seconds: 4));
-    }
-  }
-
-  String _formatDate(DateTime? date) {
-    if (date == null) return '';
-    return DateFormat('yyyy-MM-dd').format(date);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return GlassPageScaffold(
-      appBar: HyperBar(title: const Text('更新历史')),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: _buildBody(theme, colorScheme),
+      appBar: HyperBar(
+        title: const Text('更新历史'),
+        actions: [
+          if (_releases.isNotEmpty)
+            HyperIconAction(
+              icon: const FaIcon(FontAwesomeIcons.github, size: 21),
+              tooltip: '在 GitHub 查看发布记录',
+              onPressed: () => openProjectPage(context, releases: true),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ScrollEdgeFog(
+              fadeTopToTransparent: true,
+              topHeight: 12,
+              showBottom: false,
+              child: _body(theme, MediaQuery.viewPaddingOf(context).bottom),
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildBody(ThemeData theme, ColorScheme colorScheme) {
-    // Loading state (no cache)
-    if (_isLoading && _releases.isEmpty) {
-      return const Center(child: HyperProgress());
-    }
-
-    // Error state (no cache)
-    if (_errorMessage != null && _releases.isEmpty) {
+  Widget _body(ThemeData theme, double bottom) {
+    if (_releases.isEmpty) {
+      if (_pendingPage != null) return const Center(child: HyperProgress());
       return Center(
         child: SingleChildScrollView(
-          child: EmptyState(
-            icon: Icons.error_outline,
-            title: _rateLimited
-                ? 'GitHub API 请求受限，请前往 GitHub 仓库查看最新版本'
-                : '加载失败 · ${_errorMessage ?? "未知错误"}',
-            actionLabel: '重试',
-            actionIcon: null,
-            onAction: () => _loadReleases(forceRefresh: true),
+          padding: EdgeInsets.only(top: 12, bottom: bottom + 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EmptyState(
+                icon: _error == null
+                    ? Icons.history_outlined
+                    : Icons.error_outline,
+                title: _error ?? '暂无发布记录',
+                actionLabel: _error == null ? '刷新' : '重试',
+                onAction: _load,
+              ),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: () => openProjectPage(context, releases: true),
+                child: const Text('查看 GitHub 发布页'),
+              ),
+            ],
           ),
         ),
       );
     }
-
-    if (_releases.isEmpty && !_isLoading && !_isRefreshing) {
-      return Center(
-        child: EmptyState(icon: Icons.history_outlined, title: 'GitHub 暂无发布记录'),
-      );
-    }
-
-    // Release list with refresh
     return HyperRefresh(
-      onRefresh: _onRefresh,
+      onRefresh: _load,
       child: ListView.builder(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
-        itemCount: _releases.length + (_isLoadingMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == _releases.length) {
-            // Loading more indicator
-            return const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: HyperProgress()),
-            );
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottom),
+        itemCount:
+            _releases.length + (_nextPage != null || _error != null ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i < _releases.length) {
+            return _buildReleaseCard(_releases[i], theme, theme.colorScheme);
           }
-
-          final release = _releases[index];
-          return _buildReleaseCard(release, theme, colorScheme);
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Center(
+              child: _pendingPage != null
+                  ? const HyperProgress()
+                  : HyperAction(
+                      tone: HyperTone.text,
+                      onPressed: () =>
+                          _load(page: _retryPage ?? _nextPage ?? 1),
+                      child: Text(_error == null ? '加载更多' : '$_error，重试'),
+                    ),
+            ),
+          );
         },
       ),
     );
@@ -302,30 +255,21 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
                         : colorScheme.primary,
                   ),
                 ),
-                Text(
-                  _formatDate(release.publishedAt),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                if (release.publishedAt != null)
+                  Text(
+                    DateFormat(
+                      'yyyy-MM-dd',
+                    ).format(release.publishedAt!.toLocal()),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 12),
             // Changelog
             if (release.changelog != null && release.changelog!.isNotEmpty)
-              MarkdownBody(
-                data: _preprocessChangelog(release.changelog!),
-                extensionSet: md.ExtensionSet.gitHubFlavored,
-                styleSheet: MarkdownStyleSheet(
-                  p: theme.textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurface,
-                  ),
-                  h2: theme.textTheme.titleSmall,
-                  listBullet: theme.textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              ),
+              ReleaseNotes(release.changelog!),
             if (release.changelog == null || release.changelog!.isEmpty)
               Text(
                 '无更新说明',

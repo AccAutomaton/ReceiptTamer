@@ -294,27 +294,19 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
       return '导出的文件';
     }
 
-    // Extract the deepest directory name
-    final parts = _currentPath.split('/');
-    final lastPart = parts.last;
+    return _directoryLabel(_currentPath.split('/').last);
+  }
 
-    // Format date directory name (YYYYMMDD -> YYYY年MM月DD日)
-    if (lastPart.length == 8 && int.tryParse(lastPart) != null) {
-      final year = lastPart.substring(0, 4);
-      final month = lastPart.substring(4, 6);
-      final day = lastPart.substring(6, 8);
-      return '$year年$month月$day日';
+  String _directoryLabel(String name) {
+    if (RegExp(r'^\d{8}$').hasMatch(name)) {
+      return '${name.substring(0, 4)}年${name.substring(4, 6)}月${name.substring(6)}日';
     }
-
-    // Translate known directory names
-    switch (lastPart) {
-      case 'materials':
-        return '报销材料';
-      case 'backup':
-        return '备份数据';
-      default:
-        return lastPart;
-    }
+    return switch (name) {
+      'materials' => '报销材料',
+      'backup' => '备份数据',
+      LogConfig.logDirName => '运行日志',
+      _ => name,
+    };
   }
 
   Widget _buildContent(ThemeData theme) {
@@ -402,20 +394,9 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
   }
 
   Widget _buildDirectoryItem(SavedDirectory dir) {
-    // Format directory name for display
-    String displayName = dir.name;
-
-    // Format date directory (YYYYMMDD -> YYYY年MM月DD日)
-    if (dir.name.length == 8 && int.tryParse(dir.name) != null) {
-      final year = dir.name.substring(0, 4);
-      final month = dir.name.substring(4, 6);
-      final day = dir.name.substring(6, 8);
-      displayName = '$year年$month月$day日';
-    }
-
     return HyperPreference(
       leading: const FeatureIcon(Icons.folder, color: FeatureIcon.orange),
-      title: Text(displayName),
+      title: Text(_directoryLabel(dir.name)),
       trailing: const HyperIcon(Icons.chevron_right),
       onTap: () => _navigateToDirectory(dir),
     );
