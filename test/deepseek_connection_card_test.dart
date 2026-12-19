@@ -73,7 +73,13 @@ void main() {
     expect(fixture.requests, hasLength(2));
     fixture.available = false;
     await enter('更换密钥', 'sk-synthetic-replacement-test');
-    expect(find.textContaining('余额不足'), findsOneWidget);
+    final error = find.textContaining('余额不足');
+    expect(error, findsOneWidget);
+    expect(tester.getCenter(error).dy, inInclusiveRange(0, 600));
+    expect(
+      tester.getTopLeft(error).dy,
+      greaterThan(tester.getTopLeft(find.text('撤销表单上传授权')).dy),
+    );
     expect((await fixture.adapter.account()).connectionId, id);
     expect(choices, isEmpty);
     await tap('断开连接');
@@ -142,7 +148,23 @@ void main() {
       find.byType(TextField).at(0),
       'https://api.example.com/v1',
     );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请填写 HTTPS 接口根地址'), findsNothing);
+    await tap(find.text('输入密钥并连接'));
+    expect(find.text('请填写有效的模型 ID'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(1), 'alpha');
+    await tester.pumpAndSettle();
+    expect(find.text('请填写有效的模型 ID'), findsNothing);
+    await tap(find.byType(AppSelectField<bool>));
+    await tap(find.text('DeepSeek').last);
+    expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    await tap(find.byType(AppSelectField<bool>));
+    await tap(find.text('自定义（OpenAI 兼容）').last);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text,
+      'alpha',
+    );
+    expect(fx.requests, isEmpty);
     await tap(find.text('输入密钥并连接'));
     expect(
       find.textContaining('将向 https://api.example.com/v1 验证密钥和模型 alpha'),
@@ -164,6 +186,17 @@ void main() {
     await tap(find.text('切换模型或供应商'));
     await tap(find.byType(AppSelectField<String>));
     await tap(find.text('beta').last);
+    final address = find.byType(TextField).first;
+    await tester.enterText(address, 'https://different.example.com/v1');
+    await tester.pumpAndSettle();
+    expect(find.text('验证并切换模型'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text,
+      isEmpty,
+    );
+    await tester.enterText(address, 'https://api.example.com/v1/');
+    await tester.pumpAndSettle();
+    expect(find.text('beta'), findsOneWidget);
     expect(fx.requests, hasLength(1));
     await tap(find.text('验证并切换模型'));
     expect(find.text('已连接 · beta'), findsOneWidget);
@@ -171,5 +204,65 @@ void main() {
     expect(next.cloud.modelName, 'beta');
     expect(next.connectionId, isNot(initial.connectionId));
     expect(fx.requests, hasLength(2));
+  });
+
+  testWidgets('横屏大字和键盘同时出现仍可编辑隐藏的密钥，关闭时不发请求', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final fx = DeepSeekFixture();
+    addTearDown(fx.adapter.dispose);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(1.85)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ModelProviderCard(
+                adapter: fx.adapter,
+                enabled: true,
+                recognition: false,
+                sendImages: false,
+                onBusy: (_) {},
+                onRecognitionChanged: (_) {},
+                onImagesChanged: (_) {},
+                onConnectionChanged: () async {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final open = find.text('手动输入密钥');
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    final key = find.byType(TextField);
+    await tester.enterText(key, 'synthetic-key');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 209);
+    await tester.pumpAndSettle();
+    expect(key.hitTestable(), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(key);
+    expect(field.controller!.text, 'synthetic-key');
+    expect(field.obscureText, isTrue);
+    await tester.ensureVisible(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(fx.requests, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 }

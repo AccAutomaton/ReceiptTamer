@@ -1,5 +1,12 @@
 part of 'deepseek_adapter.dart';
 
+enum ModelProviderField { endpoint, model }
+
+class ModelProviderInputError extends DeepSeekException {
+  const ModelProviderInputError(this.field, super.message);
+  final ModelProviderField field;
+}
+
 /// An HTTPS API root and the selected model. Secrets are never part of this
 /// value, the caller's form preferences, or a label shown in a disclosure.
 class ModelProviderConfig {
@@ -27,7 +34,10 @@ class ModelProviderConfig {
   static final _modelId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_./:@+-]{0,255}$');
 
   ModelProviderConfig validated() {
-    const invalidAddress = DeepSeekException('请填写 HTTPS 接口根地址，不含账号、查询参数或请求方法');
+    const invalidAddress = ModelProviderInputError(
+      ModelProviderField.endpoint,
+      '请填写 HTTPS 接口根地址，不含账号、查询参数或请求方法',
+    );
     final raw = endpoint.trim();
     // Reject ambiguous forms before Uri has a chance to normalize them
     // (empty user info, dot segments, escaped separators, backslashes).
@@ -49,7 +59,10 @@ class ModelProviderConfig {
     }
     final normalized = uri.toString().replaceFirst(RegExp(r'/$'), '');
     if (isDeepSeek && normalized != 'https://${DeepSeekAdapter.host}') {
-      throw const DeepSeekException('DeepSeek 官方连接只能使用官方接口地址');
+      throw const ModelProviderInputError(
+        ModelProviderField.endpoint,
+        'DeepSeek 官方连接只能使用官方接口地址',
+      );
     }
     if (normalized.endsWith('/models') ||
         normalized.endsWith('/chat/completions')) {
@@ -57,7 +70,10 @@ class ModelProviderConfig {
     }
     final selected = model.trim();
     if (!_modelId.hasMatch(selected)) {
-      throw const DeepSeekException('请填写有效的模型 ID');
+      throw const ModelProviderInputError(
+        ModelProviderField.model,
+        '请填写有效的模型 ID',
+      );
     }
     return ModelProviderConfig(
       isDeepSeek: isDeepSeek,

@@ -47,9 +47,13 @@ class ModelProviderCard extends StatefulWidget {
   State<ModelProviderCard> createState() => _ModelProviderCardState();
 }
 
+enum _Area { header, editor, keys, legacy }
+
 class _ModelProviderCardState extends State<ModelProviderCard>
     with AutomaticKeepAliveClientMixin {
   DeepSeekAccount? _account;
+  final _feedbackKey = GlobalKey();
+  _Area _area = _Area.header;
   String? _error;
   int _revision = 0;
   bool _busy = false;
@@ -86,18 +90,58 @@ class _ModelProviderCardState extends State<ModelProviderCard>
       }
     } catch (_) {
       if (mounted && revision == _revision) {
-        setState(() => _error = '无法读取本机连接，请重试。手工录入仍可使用。');
+        _showError(_Area.header, '无法读取本机连接，请重试。手工录入仍可使用。');
       }
     }
   }
 
+  void _showError(_Area area, String message) {
+    setState(() {
+      _area = area;
+      _error = message;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _feedbackKey.currentContext;
+      if (target != null && _error != null) {
+        Scrollable.ensureVisible(target, alignment: .45);
+      }
+    });
+  }
+
+  Widget? _feedback(_Area area) {
+    if (_area != area) return null;
+    if (_busy || (_account == null && _error == null)) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: HyperProgress.line(semanticsLabel: '正在检查连接'),
+      );
+    }
+    if (_error == null) return null;
+    final theme = Theme.of(context);
+    return Semantics(
+      key: _feedbackKey,
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          _error!,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _run(
     Future<DeepSeekAccount> Function() action, {
+    _Area area = _Area.header,
     bool changesConnection = false,
   }) async {
     if (!_enabled) return;
     _revision++;
     setState(() {
+      _area = area;
       _busy = true;
       _error = null;
     });
@@ -107,13 +151,13 @@ class _ModelProviderCardState extends State<ModelProviderCard>
       if (!mounted) return;
       setState(() {
         _account = updated;
-        _editing = false;
+        if (changesConnection) _editing = false;
       });
       if (changesConnection) await widget.onConnectionChanged();
     } on DeepSeekException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) _showError(area, e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = '未能完成操作，请稍后重试。');
+      if (mounted) _showError(area, '未能完成操作，请稍后重试。');
     } finally {
       if (mounted) {
         widget.onBusy(false);
@@ -149,6 +193,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
 
   Future<void> _connect(
     ModelProviderConfig provider, {
+    _Area area = _Area.editor,
     bool paste = false,
     bool reuse = false,
   }) async {
@@ -156,6 +201,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     if (reuse) {
       await _run(
         () => widget.adapter.configure(provider),
+        area: area,
         changesConnection: true,
       );
       return;
@@ -170,7 +216,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
       if (!mounted) return;
       if (value == null ||
           !RegExp(r'^sk-[A-Za-z0-9_-]{12,}$').hasMatch(value)) {
-        setState(() => _error = '剪贴板里没有有效的 DeepSeek API Key。请复制后重试，或手动输入。');
+        _showError(area, '剪贴板里没有有效的 DeepSeek API Key。请复制后重试，或手动输入。');
         return;
       }
     } else {
@@ -183,6 +229,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     final key = value;
     await _run(
       () => widget.adapter.configure(provider, key: key),
+      area: area,
       changesConnection: true,
     );
   }
@@ -214,6 +261,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
             child: const Text('取消'),
           ),
           HyperAction(
+            backgroundColor: Theme.of(dialogContext).colorScheme.error,
             onPressed: () => Navigator.pop(dialogContext, true),
             child: Text(legacy ? '删除' : '断开'),
           ),
@@ -223,7 +271,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     if (!mounted || confirmed != true) return;
     await _run(
       legacy ? widget.adapter.removeLegacy : widget.adapter.disconnect,
-      changesConnection: true,
+      area: legacy ? _Area.legacy : _Area.keys,
+      changesConnection: !legacy,
     );
   }
 
@@ -289,32 +338,25 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               ],
             ),
             const SizedBox(height: 14),
-            if (_busy || (account == null && _error == null))
-              const HyperProgress.line(semanticsLabel: '正在检查连接'),
-            if (_error != null) ...[
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.error,
-                  ),
-                ),
+            ?_feedback(_Area.header),
+            if (account == null && _error != null)
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: _readLocal,
+                child: const Text('重试'),
               ),
-              if (account == null)
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: _readLocal,
-                  child: const Text('重试'),
-                ),
-              const SizedBox(height: 8),
-            ],
             if (account != null && editing)
               ModelProviderEditor(
                 key: ValueKey(account.connectionId),
                 account: account,
                 enabled: _enabled,
                 onConnect: _connect,
+                feedback: _feedback(_Area.editor),
+                onEdited: () {
+                  if (_area == _Area.editor && _error != null) {
+                    setState(() => _error = null);
+                  }
+                },
                 onOpenPlatform: _openPlatform,
                 onCancel: () => setState(() {
                   _error = null;
@@ -392,12 +434,15 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 ),
               ),
               const HyperDivider(),
+              ?_feedback(_Area.keys),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   HyperAction(
                     tone: HyperTone.text,
-                    onPressed: _enabled ? () => _connect(provider) : null,
+                    onPressed: _enabled
+                        ? () => _connect(provider, area: _Area.keys)
+                        : null,
                     child: const Text('更换密钥'),
                   ),
                   if (provider.isDeepSeek)
@@ -427,6 +472,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                     : '旧配置保存在本机，可随时删除。',
                 style: theme.textTheme.bodySmall,
               ),
+              ?_feedback(_Area.legacy),
               Wrap(
                 children: [
                   if (account.canReuseLegacy && !connected)
@@ -435,6 +481,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                       onPressed: _enabled
                           ? () => _run(
                               widget.adapter.connectLegacy,
+                              area: _Area.legacy,
                               changesConnection: true,
                             )
                           : null,
@@ -445,6 +492,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                     onPressed: _enabled
                         ? () => _confirmRemoval(legacy: true)
                         : null,
+                    foregroundColor: colors.error,
                     child: const Text('删除旧连接'),
                   ),
                 ],
@@ -572,42 +620,63 @@ class _KeyDialogState extends State<_KeyDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => GlassAlertDialog(
-    scrollable: true,
-    title: const Text('输入 API Key'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '将向 ${widget.provider.endpoint} 验证密钥和模型 ${widget.provider.model}。'
-          '${widget.provider.isDeepSeek ? "同时查询账户余额。" : ""}验证成功后加密保存在本机。',
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final height =
+        media.size.height - media.viewInsets.bottom - media.padding.vertical;
+    final compact = height < media.textScaler.scale(16) * 6 + 62;
+    return GlassAlertDialog(
+      scrollable: true,
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 2)
+          : null,
+      contentPadding: compact ? const EdgeInsets.fromLTRB(12, 4, 12, 8) : null,
+      title: compact ? null : const Text('输入 API Key'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppTextField(
+            controller: _controller,
+            autofocus: true,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            enableIMEPersonalizedLearning: false,
+            keyboardType: TextInputType.visiblePassword,
+            hint: 'API Key',
+            textInputAction: TextInputAction.done,
+            contentPadding: compact
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                : null,
+            suffixIcon: media.viewInsets.bottom == 0
+                ? null
+                : HyperIconAction(
+                    tooltip: '收起键盘',
+                    icon: const HyperIcon(Icons.keyboard_hide_rounded),
+                    onPressed: () => FocusScope.of(context).unfocus(),
+                  ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '将向 ${widget.provider.endpoint} 验证密钥和模型 ${widget.provider.model}。'
+            '${widget.provider.isDeepSeek ? "同时查询账户余额。" : ""}验证成功后加密保存在本机。',
+          ),
+        ],
+      ),
+      actions: [
+        HyperAction(
+          tone: HyperTone.text,
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
         ),
-        const SizedBox(height: 16),
-        AppTextField(
-          controller: _controller,
-          autofocus: true,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          enableIMEPersonalizedLearning: false,
-          keyboardType: TextInputType.visiblePassword,
-          hint: 'API Key',
-          onChanged: (_) => setState(() {}),
+        HyperAction(
+          onPressed: _controller.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('验证并连接'),
         ),
       ],
-    ),
-    actions: [
-      HyperAction(
-        tone: HyperTone.text,
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      HyperAction(
-        onPressed: _controller.text.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, _controller.text.trim()),
-        child: const Text('验证并连接'),
-      ),
-    ],
-  );
+    );
+  }
 }

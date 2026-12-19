@@ -16,12 +16,15 @@ class ModelProviderEditor extends StatefulWidget {
     required this.onConnect,
     required this.onOpenPlatform,
     required this.onCancel,
+    required this.onEdited,
+    this.feedback,
   });
   final DeepSeekAccount account;
   final bool enabled;
   final void Function(ModelProviderConfig config, {bool paste, bool reuse})
   onConnect;
-  final VoidCallback onOpenPlatform, onCancel;
+  final VoidCallback onOpenPlatform, onCancel, onEdited;
+  final Widget? feedback;
 
   @override
   State<ModelProviderEditor> createState() => _ModelProviderEditorState();
@@ -30,18 +33,29 @@ class ModelProviderEditor extends StatefulWidget {
 class _ModelProviderEditorState extends State<ModelProviderEditor> {
   ModelProviderConfig get _original => widget.account.provider;
   late bool _official = _original.isDeepSeek;
-  late bool _images = !_original.isDeepSeek && _original.images;
   late final _url = TextEditingController(
     text: _original.isDeepSeek ? '' : _original.endpoint,
   );
-  final _manual = TextEditingController();
-  late String _model = _original.model;
-  String? _error;
+  // Keep changes to the saved connection apart from new services. A draft
+  // contains the model choice only, never a key or upload consent.
+  final _drafts = <(bool, bool), _ModelDraft>{};
+  _ModelDraft get _draft => _drafts.putIfAbsent(
+    (_official, _sameService),
+    () => _sameService
+        ? _ModelDraft(_original.model, images: _original.images)
+        : _ModelDraft(_official ? DeepSeekAdapter.modelId : ''),
+  );
+  final _addressField = GlobalKey();
+  final _manualField = GlobalKey();
+  final _choiceField = GlobalKey();
+  ModelProviderInputError? _error;
 
   @override
   void dispose() {
     _url.dispose();
-    _manual.dispose();
+    for (final draft in _drafts.values) {
+      draft.manual.dispose();
+    }
     super.dispose();
   }
 
@@ -54,41 +68,56 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
 
   void _submit({bool paste = false, bool reuse = false}) {
     FocusScope.of(context).unfocus();
+    final draft = _draft;
     try {
       final next = ModelProviderConfig(
         isDeepSeek: _official,
         endpoint: _official
             ? const ModelProviderConfig().endpoint
             : _url.text.trim(),
-        model: _model.isEmpty ? _manual.text.trim() : _model,
-        images: !_official && _images,
+        model: draft.model.isEmpty ? draft.manual.text.trim() : draft.model,
+        images: !_official && draft.images,
       ).validated();
       setState(() => _error = null);
       widget.onConnect(next, paste: paste, reuse: reuse);
-    } on DeepSeekException catch (error) {
-      setState(() => _error = error.message);
+    } on ModelProviderInputError catch (error) {
+      setState(() => _error = error);
+      final key = error.field == ModelProviderField.endpoint
+          ? _addressField
+          : draft.model.isEmpty
+          ? _manualField
+          : _choiceField;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = key.currentContext;
+        if (target != null && identical(_error, error)) {
+          Scrollable.ensureVisible(target, alignment: .4);
+        }
+      });
     }
+  }
+
+  void _edit({VoidCallback? change, ModelProviderField? field}) {
+    setState(() {
+      change?.call();
+      if (field == null || field == _error?.field) _error = null;
+    });
+    widget.onEdited();
   }
 
   void _changeProvider(bool? value) {
     if (value == null || value == _official) return;
-    setState(() {
-      _official = value;
-      _error = null;
-      _manual.clear();
-      _images = !_official && _sameService && _original.images;
-      _model = _sameService
-          ? _original.model
-          : _official
-          ? DeepSeekAdapter.modelId
-          : '';
-    });
+    FocusScope.of(context).unfocus();
+    _edit(change: () => _official = value);
   }
 
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
     final same = _sameService;
+    final draft = _draft;
+    final modelError = _error?.field == ModelProviderField.model
+        ? _error!.message
+        : null;
     final choices = <String>{
       if (_official) DeepSeekAdapter.modelId,
       if (same) ...widget.account.modelIds,
@@ -110,7 +139,11 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
         if (!_official) ...[
           const SizedBox(height: 14),
           AppTextField(
+            key: _addressField,
             label: 'API 基础地址',
+            errorText: _error?.field == ModelProviderField.endpoint
+                ? _error!.message
+                : null,
             hint: 'https://api.example.com/v1',
             keyboardType: TextInputType.url,
             textCapitalization: TextCapitalization.none,
@@ -119,21 +152,16 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             enableSuggestions: false,
             controller: _url,
             enabled: enabled,
-            onChanged: (_) => setState(() {
-              if (!_sameService) {
-                _model = '';
-                _images = false;
-              }
-              _error = null;
-            }),
+            onChanged: (_) => _edit(),
           ),
         ],
         if (choices.length > 1) ...[
           const SizedBox(height: 14),
           AppSelectField<String>(
-            key: ValueKey((_official, same)),
+            key: _choiceField,
+            errorText: draft.model.isEmpty ? null : modelError,
             label: '模型',
-            value: _model,
+            value: draft.model,
             options: choices.toList(),
             enabled: enabled,
             isExpanded: true,
@@ -142,25 +170,36 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
                 : _official && id == DeepSeekAdapter.modelId
                 ? const ModelProviderConfig().modelLabel
                 : id,
-            onChanged: (id) => setState(() {
-              if (id != null && id != _model) {
-                _model = id;
-                _images =
-                    !_official &&
-                    same &&
-                    id == _original.model &&
-                    _original.images;
-              }
-              _error = null;
-            }),
+            onChanged: (id) {
+              if (id == null || id == draft.model) return;
+              _edit(
+                change: () {
+                  draft.model = id;
+                  draft.images =
+                      !_official &&
+                      same &&
+                      id == _original.model &&
+                      _original.images;
+                },
+                field: ModelProviderField.model,
+              );
+            },
           ),
         ],
-        if (_model.isEmpty) ...[
+        if (draft.model.isEmpty) ...[
           const SizedBox(height: 14),
           AppTextField(
+            key: _manualField,
             label: '模型 ID',
+            errorText: modelError,
             hint: '填写服务商提供的模型 ID',
-            controller: _manual,
+            controller: draft.manual,
+            onChanged: (_) {
+              if (_error?.field == ModelProviderField.model ||
+                  widget.feedback != null) {
+                _edit(field: ModelProviderField.model);
+              }
+            },
             textCapitalization: TextCapitalization.none,
             autocorrect: false,
             enableSuggestions: false,
@@ -172,20 +211,16 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
           HyperToggleRow(
             contentPadding: EdgeInsets.zero,
             title: const Text('模型支持图片输入'),
-            value: _images,
+            value: draft.images,
             onChanged: enabled
-                ? (value) => setState(() => _images = value)
+                ? (value) {
+                    setState(() => draft.images = value);
+                    widget.onEdited();
+                  }
                 : null,
           ),
         ],
-        if (_error != null)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
+        ?widget.feedback,
         const SizedBox(height: 16),
         if (same) ...[
           HyperAction(
@@ -230,4 +265,11 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
       ],
     );
   }
+}
+
+class _ModelDraft {
+  _ModelDraft(this.model, {this.images = false});
+  String model;
+  bool images;
+  final manual = TextEditingController();
 }
