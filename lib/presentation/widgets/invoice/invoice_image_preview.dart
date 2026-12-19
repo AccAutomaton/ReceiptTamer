@@ -76,7 +76,10 @@ class FullScreenPdfPreview extends StatefulWidget {
 }
 
 class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
-  late ReceiptPdfRef _ref = ReceiptPdfRef(widget.filePath);
+  late ReceiptPdfRef _ref = ReceiptPdfRef(widget.filePath, isolated: true);
+  final _controller = pdfrx.PdfViewerController();
+  List<pdfrx.PdfPage>? _original;
+  int _turns = 0;
   int _current = 1;
   int _total = 0;
 
@@ -84,7 +87,9 @@ class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
   void didUpdateWidget(covariant FullScreenPdfPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.filePath != widget.filePath) {
-      _ref = ReceiptPdfRef(widget.filePath);
+      _ref = ReceiptPdfRef(widget.filePath, isolated: true);
+      _original = null;
+      _turns = 0;
       _current = 1;
       _total = 0;
     }
@@ -114,6 +119,39 @@ class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
     return low + 1;
   }
 
+  Future<void> _rotate() async {
+    if (!_controller.isReady) return;
+    final doc = _controller.document;
+    final original = _original ??= List.of(doc.pages);
+    final current = _current;
+    final next = (_turns + 3) % 4;
+    try {
+      doc.pages = next == 0
+          ? List.of(original)
+          : [
+              for (final page in original)
+                page.rotatedBy(pdfrx.PdfPageRotation.values[next]),
+            ];
+      setState(() => _turns = next);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted ||
+          _turns != next ||
+          !_controller.isReady ||
+          !identical(_controller.document, doc)) {
+        return;
+      }
+      final page = _controller.layout.pageLayouts[current - 1];
+      final width = _controller.viewSize.width - _controller.params.margin * 2;
+      if (width <= 0 || page.width <= 0) return;
+      await _controller.goTo(
+        _controller.calcMatrixFor(page.center, zoom: width / page.width),
+        duration: Duration.zero,
+      );
+    } catch (_) {
+      if (mounted) AppNotice.error(context, '无法旋转预览');
+    }
+  }
+
   Future<void> _share() async {
     try {
       await SharePlus.instance.share(
@@ -131,8 +169,20 @@ class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
     return Scaffold(
       backgroundColor: background,
       appBar: HyperBar(
-        title: Text(_total > 1 ? 'PDF 预览  $_current / $_total' : 'PDF 预览'),
+        title: Text(
+          _total <= 1
+              ? 'PDF 预览'
+              : widget.onOpen != null
+              ? 'PDF  $_current / $_total'
+              : 'PDF 预览  $_current / $_total',
+        ),
         actions: [
+          if (_total > 0)
+            HyperIconAction(
+              tooltip: '向左旋转',
+              icon: const HyperIcon(Icons.rotate_left),
+              onPressed: _rotate,
+            ),
           if (widget.onOpen case final open?)
             HyperIconAction(
               tooltip: '用其他应用打开',
@@ -157,6 +207,7 @@ class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
               top: false,
               child: pdfrx.PdfViewer(
                 _ref,
+                controller: _controller,
                 fontManager: _ref.fontManager,
                 params: pdfrx.PdfViewerParams(
                   backgroundColor: background,

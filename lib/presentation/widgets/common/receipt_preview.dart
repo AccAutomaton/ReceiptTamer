@@ -246,7 +246,7 @@ class _ZoomableDocumentState extends State<_ZoomableDocument> {
   );
 }
 
-class ReceiptImageViewer extends StatelessWidget {
+class ReceiptImageViewer extends StatefulWidget {
   final String imagePath;
 
   final String subject;
@@ -258,8 +258,21 @@ class ReceiptImageViewer extends StatelessWidget {
   });
 
   @override
+  State<ReceiptImageViewer> createState() => _ReceiptImageViewerState();
+}
+
+class _ReceiptImageViewerState extends State<ReceiptImageViewer> {
+  int _turns = 0;
+
+  @override
+  void didUpdateWidget(ReceiptImageViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imagePath != widget.imagePath) _turns = 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final file = File(imagePath);
+    final file = File(widget.imagePath);
     final systemUiStyle = AppSystemUi.overlayStyleFor(Brightness.dark);
     final Widget content;
     if (!file.existsSync()) {
@@ -278,7 +291,6 @@ class ReceiptImageViewer extends StatelessWidget {
     } else {
       content = Scaffold(
         backgroundColor: Colors.black,
-        extendBodyBehindAppBar: true,
         appBar: HyperBar(
           backgroundColor: Colors.transparent,
 
@@ -286,12 +298,20 @@ class ReceiptImageViewer extends StatelessWidget {
           systemOverlayStyle: systemUiStyle,
           actions: [
             HyperIconAction(
+              tooltip: '向左旋转',
+              icon: const HyperIcon(Icons.rotate_left),
+              onPressed: () => setState(() => _turns = (_turns + 3) % 4),
+            ),
+            HyperIconAction(
               tooltip: '分享',
               icon: const HyperIcon(Icons.share),
               onPressed: () async {
                 try {
                   await SharePlus.instance.share(
-                    ShareParams(files: [XFile(imagePath)], subject: subject),
+                    ShareParams(
+                      files: [XFile(widget.imagePath)],
+                      subject: widget.subject,
+                    ),
                   );
                 } catch (_) {
                   if (context.mounted) {
@@ -307,15 +327,24 @@ class ReceiptImageViewer extends StatelessWidget {
           onTap: () {
             Navigator.of(context).maybePop();
           },
-          child: Center(
-            child: InteractiveViewer(
-              minScale: 0.5,
-              maxScale: 5.0,
-              child: Image.file(
-                file,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    const Text('无法预览图片', style: TextStyle(color: Colors.white)),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: InteractiveViewer(
+                key: ValueKey(_turns),
+                minScale: 0.5,
+                maxScale: 5.0,
+                child: RotatedBox(
+                  quarterTurns: _turns,
+                  child: Image.file(
+                    file,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Text(
+                      '无法预览图片',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

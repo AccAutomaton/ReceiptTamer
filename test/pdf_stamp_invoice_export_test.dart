@@ -320,6 +320,9 @@ void main() {
     await file.writeAsString('first');
     final prepared = ReceiptPdfRef(file.path);
     expect(ReceiptPdfRef(file.path).key, prepared.key);
+    final viewer = ReceiptPdfRef(file.path, isolated: true);
+    expect(viewer.key, isNot(prepared.key));
+    expect(ReceiptPdfRef(file.path, isolated: true).key, isNot(viewer.key));
     expect(pdfrx.PdfDocumentRefFile(file.path).key, isNot(prepared.key));
     await file.writeAsString('changed');
     expect(ReceiptPdfRef(file.path).key, isNot(prepared.key));

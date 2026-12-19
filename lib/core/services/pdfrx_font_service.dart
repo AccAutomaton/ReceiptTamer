@@ -562,13 +562,15 @@ class PdfFontDiagnostics {
 /// pdfrx 按引用键复用文档。缩略图和全屏都必须先准备字体，否则全屏
 /// 会继续显示缩略图首次打开时已经缺字的页面。
 class ReceiptPdfRef extends pdfrx.PdfDocumentRefFile {
-  ReceiptPdfRef(super.file)
-    : super(useProgressiveLoading: false, key: _keyFor(file));
+  ReceiptPdfRef(super.file, {bool isolated = false})
+    : super(useProgressiveLoading: false, key: _keyFor(file, isolated));
 
-  static pdfrx.PdfDocumentRefKey _keyFor(String path) {
+  static pdfrx.PdfDocumentRefKey _keyFor(String path, bool isolated) {
     final stat = File(path).statSync();
     return pdfrx.PdfDocumentRefKey(path, [
       ReceiptPdfRef,
+      // Rotating a full-screen view must never rotate a shared thumbnail.
+      if (isolated) Object(),
       stat.size,
       stat.modified,
     ]);
