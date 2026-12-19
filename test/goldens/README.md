@@ -20,15 +20,18 @@
 
 ## 当前基线
 
-- `ledger_representative_golden_test.dart`：12 张真实首页，覆盖双视口、浅暗色和
-  1.0/1.3/2.0 字号；约束三栏待关联订单入口、最近订单纸页与雾边重排。
-- `relief_shell_component_golden_test.dart`：4 张主壳组件，覆盖连续月账页、四个
-  手工业务目的地与底部居中的助手。
-- `reimbursement_check_golden_test.dart`：3 张关系检查页，覆盖常规、紧凑及暗色
-  2.0× 字号下的范围摘要、范围外闭包和固定底部操作。
-- `assistant_golden_test.dart` 覆盖助手欢迎页、附件草稿与暗色大字，并校验输入框和导航的边界。
+共 48 张 Flutter PNG，使用模拟账本，覆盖 14 个页面或状态。每组使用的视口、颜色与字号以文件名为准。
 
-目前共有 22 张可比较 PNG。
+| 测试文件 | 张数 | 检查内容 |
+| --- | ---: | --- |
+| `ledger_representative_golden_test.dart` | 14 | 首页总览的 12 种视口、主题与字号组合，另有 2 张信息流与悬浮导航 |
+| `relief_shell_component_golden_test.dart` | 8 | 订单、发票两种月账，吸顶筛选、快速跳月及五栏导航 |
+| `assistant_golden_test.dart` | 3 | 居中助手、模型供应商、附件草稿、输入区及导航 |
+| `reimbursement_check_golden_test.dart` | 6 | 按订单或发票选择、同票联动、范围外确认及底部操作 |
+| `quick_export_golden_test.dart` | 2 | 用餐证明和发票快捷导出 |
+| `receipt_details_golden_test.dart` | 6 | 订单、发票详情的金额、原件状态和关联明细 |
+| `receipt_editor_golden_test.dart` | 6 | 两类手工录入的全部字段、选择原件、识别和保存入口 |
+| `settings_golden_test.dart` | 3 | 设置分组、模型管理和供应商入口 |
 
 ## 运行
 
