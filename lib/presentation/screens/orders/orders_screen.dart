@@ -8,13 +8,13 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_search_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
-import 'package:receipt_tamer/presentation/widgets/common/syncfusion_month_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/order/month_group.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_ledger_row.dart';
@@ -35,7 +35,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   final Map<String, GlobalKey> _monthAnchors = {};
   List<MonthGroup> _monthGroups = [];
   _OrderLedgerFilter _activeFilter = _OrderLedgerFilter.all;
-  MonthRangeResult? _selectedMonthRange;
+  LedgerDateRange? _selectedMonthRange;
   String? _activeSearchQuery;
   bool _isTodayFilter = false;
   int _knownTotalCount = 0;
@@ -366,7 +366,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   }
 
   Future<void> _pickMonthRange() async {
-    final result = await SyncfusionMonthRangePicker.show(
+    final result = await LedgerRangePicker.months(
       context,
       initialStartMonth: _selectedMonthRange?.startDate,
       initialEndMonth: _selectedMonthRange?.endDate,
@@ -463,7 +463,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   final now = DateTime.now();
                   setState(() {
                     _activeFilter = _OrderLedgerFilter.month;
-                    _selectedMonthRange = MonthRangeResult(
+                    _selectedMonthRange = LedgerDateRange(
                       startDate: DateTime(now.year, now.month),
                       endDate: DateTime(now.year, now.month + 1, 0),
                     );

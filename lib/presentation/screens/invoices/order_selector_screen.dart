@@ -224,7 +224,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
   }
 
   void _showDateRangePicker() async {
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: _startDate,
       initialEndDate: _endDate,

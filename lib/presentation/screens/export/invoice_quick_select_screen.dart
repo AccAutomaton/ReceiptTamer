@@ -186,7 +186,7 @@ class _InvoiceQuickSelectScreenState
   }
 
   void _showDateRangePicker() async {
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: _startDate,
       initialEndDate: _endDate,

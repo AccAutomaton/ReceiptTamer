@@ -11,13 +11,13 @@ import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_search_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
-import 'package:receipt_tamer/presentation/widgets/common/syncfusion_month_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_ledger_row.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_month_group.dart';
 import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.dart';
@@ -45,7 +45,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
   List<int> _invoiceOrderCountIds = const [];
   Future<Map<int, int>>? _invoiceOrderCountsFuture;
   _InvoiceLedgerFilter _activeFilter = _InvoiceLedgerFilter.all;
-  MonthRangeResult? _selectedMonthRange;
+  LedgerDateRange? _selectedMonthRange;
   String? _activeSearchQuery;
   bool _isTodayFilter = false;
   int _knownTotalCount = 0;
@@ -491,7 +491,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
   }
 
   Future<void> _pickMonthRange() async {
-    final result = await SyncfusionMonthRangePicker.show(
+    final result = await LedgerRangePicker.months(
       context,
       initialStartMonth: _selectedMonthRange?.startDate,
       initialEndMonth: _selectedMonthRange?.endDate,
@@ -594,7 +594,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
                   final now = DateTime.now();
                   setState(() {
                     _activeFilter = _InvoiceLedgerFilter.month;
-                    _selectedMonthRange = MonthRangeResult(
+                    _selectedMonthRange = LedgerDateRange(
                       startDate: DateTime(now.year, now.month),
                       endDate: DateTime(now.year, now.month + 1, 0),
                     );

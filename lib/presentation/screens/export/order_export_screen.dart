@@ -39,7 +39,7 @@ class _OrderExportScreenState extends ConsumerState<OrderExportScreen> {
 
   Future<void> _showDateRangePicker() async {
     final state = ref.read(exportProvider);
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: state.startDate,
       initialEndDate: state.endDate,

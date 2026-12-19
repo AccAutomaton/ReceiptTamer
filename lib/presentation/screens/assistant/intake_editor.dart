@@ -4,6 +4,7 @@ import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_parser.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_calendar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
@@ -115,7 +116,7 @@ class _IntakeEditorState extends State<IntakeEditor> {
                     : HyperIconAction(
                         tooltip: '选择日期',
                         onPressed: () async {
-                          final day = await showDatePicker(
+                          final day = await showHyperDatePicker(
                             context: context,
                             initialDate: IntakeParser.date(controller.text),
                             firstDate: DateTime(1),

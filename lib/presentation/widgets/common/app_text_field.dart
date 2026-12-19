@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_calendar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
@@ -555,7 +556,7 @@ class _AppDateFieldState extends State<AppDateField> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showHyperDatePicker(
       context: context,
       initialDate: _selectedDate ?? now,
       firstDate: widget.firstDate ?? DateTime(now.year - 10),

@@ -91,7 +91,7 @@ Licensed under the MIT License.
 
 ---
 
-## syncfusion_flutter_datepicker / syncfusion_flutter_pdf / syncfusion_flutter_pdfviewer / syncfusion_flutter_xlsio
+## syncfusion_flutter_pdf / syncfusion_flutter_pdfviewer / syncfusion_flutter_xlsio
 
 Copyright 2001-2024 Syncfusion Inc.
 

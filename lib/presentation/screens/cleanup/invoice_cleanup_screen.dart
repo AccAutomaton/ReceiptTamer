@@ -41,7 +41,7 @@ class _InvoiceCleanupScreenState extends ConsumerState<InvoiceCleanupScreen> {
 
   Future<void> _showDateRangePicker() async {
     final state = ref.read(cleanupProvider);
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: state.startDate,
       initialEndDate: state.endDate,

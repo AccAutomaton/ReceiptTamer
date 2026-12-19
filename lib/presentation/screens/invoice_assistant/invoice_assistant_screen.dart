@@ -45,7 +45,7 @@ class _InvoiceAssistantScreenState
 
   Future<void> _showDateRangePicker() async {
     final state = ref.read(invoiceAssistantProvider);
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: state.startDate,
       initialEndDate: state.endDate,

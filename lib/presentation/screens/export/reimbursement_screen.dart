@@ -196,7 +196,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         ref.read(invoiceExportProvider).endDate,
       ),
     };
-    final result = await SyncfusionDateRangePicker.show(
+    final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: startDate,
       initialEndDate: endDate,
