@@ -21,6 +21,8 @@ import '../../providers/ledger_refresh.dart';
 import '../../screens/export/saved_files_screen.dart';
 import '../common/app_button.dart';
 import '../common/app_notice.dart';
+import '../common/glass_bottom_sheet.dart';
+import '../common/feature_icon.dart';
 import 'backup_restore_review.dart';
 
 typedef _Archive = ({
@@ -33,7 +35,9 @@ typedef _Archive = ({
 
 /// Backup dialog for creating and restoring backups
 class BackupDialog extends ConsumerStatefulWidget {
-  const BackupDialog({super.key, this.backupService});
+  const BackupDialog({super.key, this.backupService, this.source});
+
+  final SavedBackup? source;
 
   final BackupService? backupService;
 
@@ -55,6 +59,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
     super.initState();
     _backupService = widget.backupService ?? BackupService();
     _loadAppVersion();
+    if (widget.source case final source?) unawaited(_restoreBackup(source));
   }
 
   Future<void> _loadAppVersion() async {
@@ -128,8 +133,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
           await fileService.deleteTempFile(tempPath);
           tempPath = null;
           if (!mounted) return;
-          Navigator.pop(context);
-          unawaited(showSavedFilesScreen(context, initialSubDir: subDir));
+          Navigator.pop(context, subDir);
         } else {
           _showErrorDialog('备份失败', '保存到下载目录失败');
         }
@@ -153,36 +157,54 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
     if (cache != null) unawaited(FileService().deleteTempFile(cache));
   }
 
-  Future<void> _restoreBackup() async {
+  Future<void> _openExternally() async {
+    final opened = await FileService().openDownloadedFile(widget.source!.file);
+    if (mounted && !opened) AppNotice.error(context, '没有可打开 ZIP 的应用');
+  }
+
+  Future<void> _restoreBackup([SavedBackup? source]) async {
     if (_isLoading) return;
     String? pickedCache;
     setState(() {
       _isLoading = true;
       _progress = null;
-      _statusMessage = '正在选择备份文件';
+      _statusMessage = source == null ? '正在选择备份文件' : '正在读取本机备份';
     });
     try {
-      final result = await FilePicker.platform.pickFiles(
-        dialogTitle: '选择备份文件',
-        type: FileType.custom,
-        allowedExtensions: ['zip'],
-      );
-      if (result == null || result.files.isEmpty) return;
-      final picked = result.files.first;
-      final zipPath = picked.path;
-      if (zipPath == null || zipPath.isEmpty) {
-        _showErrorDialog('无法读取备份', '请重新选择本机可读取的 ZIP 文件。', reselect: true);
-        return;
-      }
-
-      // The picker returns a cache copy on Android, but may return the user's
-      // original elsewhere. Do not purge other imports, exports, or drafts.
-      if (Platform.isAndroid) {
-        final pickerDir = path.join(
-          (await getTemporaryDirectory()).path,
-          'file_picker',
+      final String fileName;
+      final String zipPath;
+      if (source != null) {
+        final staged = await FileService().stageSavedBackup(source);
+        if (staged == null) {
+          _showErrorDialog('无法读取备份', '文件已移动或不可用，请刷新目录后重试。');
+          return;
+        }
+        pickedCache = staged;
+        zipPath = staged;
+        fileName = source.file.name;
+      } else {
+        final result = await FilePicker.platform.pickFiles(
+          dialogTitle: '选择备份文件',
+          type: FileType.custom,
+          allowedExtensions: ['zip'],
         );
-        if (path.isWithin(pickerDir, zipPath)) pickedCache = zipPath;
+        if (result == null || result.files.isEmpty) return;
+        final picked = result.files.first;
+        final pickedPath = picked.path;
+        if (pickedPath == null || pickedPath.isEmpty) {
+          _showErrorDialog('无法读取备份', '请重新选择本机可读取的 ZIP 文件。', reselect: true);
+          return;
+        }
+        fileName = picked.name;
+        zipPath = pickedPath;
+        // Never delete the user's original or other pending attachments.
+        if (Platform.isAndroid) {
+          final pickerDir = path.join(
+            (await getTemporaryDirectory()).path,
+            'file_picker',
+          );
+          if (path.isWithin(pickerDir, zipPath)) pickedCache = zipPath;
+        }
       }
       if (!mounted) return;
       setState(() => _statusMessage = '正在验证备份文件');
@@ -202,7 +224,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         return;
       }
       _selected = (
-        name: picked.name,
+        name: fileName,
         file: zipPath,
         cache: pickedCache,
         metadata: metadata,
@@ -294,8 +316,15 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
     final theme = Theme.of(context);
     final error = _failure;
     if (error != null) {
-      void close() => setState(() => _failure = null);
-      final reselect = error.reselect;
+      void close() {
+        if (widget.source != null) {
+          Navigator.pop(context);
+        } else {
+          setState(() => _failure = null);
+        }
+      }
+
+      final reselect = widget.source == null && error.reselect;
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (popped, _) {
@@ -307,10 +336,17 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
           actions: [
             HyperAction(
               onPressed: close,
-              tone: reselect ? HyperTone.text : HyperTone.primary,
-              child: Text(reselect ? '返回' : '确定'),
+              tone: reselect || widget.source != null
+                  ? HyperTone.text
+                  : HyperTone.primary,
+              child: Text(reselect || widget.source != null ? '返回' : '确定'),
             ),
-            if (reselect)
+            if (widget.source != null)
+              HyperAction(
+                onPressed: _openExternally,
+                child: const Text('其他应用打开'),
+              )
+            else if (reselect)
               HyperAction(
                 onPressed: () {
                   close();
@@ -330,7 +366,10 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         versionWarning: selection.versionWarning,
         appVersion: _currentAppVersion,
         databaseVersion: _backupService.databaseVersion,
-        onCancel: () => setState(_discardSelection),
+        onCancel: widget.source != null
+            ? () => Navigator.pop(context)
+            : () => setState(_discardSelection),
+        onOpen: widget.source != null ? _openExternally : null,
         onRestore: _restoreValidated,
       );
     }
@@ -360,32 +399,31 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '当前版本 $_currentAppVersion',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 24),
                   AppButton(
                     text: '创建备份',
                     icon: const HyperIcon(Icons.backup),
                     onPressed: _createBackup,
                     isFullWidth: true,
                   ),
-                  const SizedBox(height: 12),
-                  AppButton(
-                    text: '还原备份',
-                    icon: const HyperIcon(Icons.restore),
-                    onPressed: _restoreBackup,
-                    type: AppButtonType.outlined,
-                    isFullWidth: true,
-                  ),
                   const SizedBox(height: 16),
+                  Text('还原备份', style: theme.textTheme.titleSmall),
+                  GlassActionTile(
+                    icon: Icons.folder,
+                    color: FeatureIcon.orange,
+                    title: '本机备份',
+                    onTap: () => Navigator.pop(context, 'backup'),
+                  ),
+                  GlassActionTile(
+                    icon: Icons.restore,
+                    title: '选择 ZIP 文件',
+                    onTap: _restoreBackup,
+                  ),
+                  const SizedBox(height: 8),
                   Text(
-                    '备份包含订单、发票、关联关系及引用的图片和 PDF。助手对话和撤销记录仅留在本机。',
+                    '当前版本 $_currentAppVersion · 订单、发票、关联、图片和 PDF\n助手对话与撤销记录仅留在本机。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
@@ -407,10 +445,15 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
 Future<void> showBackupDialog(
   BuildContext context, {
   BackupService? backupService,
-}) {
-  return showDialog(
+  SavedBackup? source,
+}) async {
+  final directory = await showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => BackupDialog(backupService: backupService),
+    builder: (context) =>
+        BackupDialog(backupService: backupService, source: source),
   );
+  if (directory != null && context.mounted) {
+    await showSavedFilesScreen(context, initialSubDir: directory);
+  }
 }

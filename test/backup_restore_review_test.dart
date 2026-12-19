@@ -27,6 +27,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final applied = <RestoreMode>[];
       int cancelled = 0;
+      int opened = 0;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
@@ -42,6 +43,7 @@ void main() {
             appVersion: '1.1.0',
             databaseVersion: 3,
             onRestore: applied.add,
+            onOpen: () => opened++,
             onCancel: () => cancelled++,
           ),
         ),
@@ -72,6 +74,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(cancelled, 0);
       expect(find.text('选择还原方式'), findsOneWidget);
+      await choose('用其他应用打开');
+      expect(opened, 1);
+      expect(applied, isEmpty);
       final action = overwrite ? '覆盖还原' : '增量还原';
       await choose(action);
       expect(applied, isEmpty);

@@ -16,6 +16,7 @@ import '../../../core/services/log_config.dart';
 import '../../../core/services/log_service.dart';
 import '../../../data/services/file_service.dart';
 import '../../widgets/common/app_notice.dart';
+import '../../widgets/settings/backup_dialog.dart';
 
 /// Saved file item model
 class SavedFile {
@@ -127,9 +128,20 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
   }
 
   Future<void> _open(SavedFile file) async {
-    final opened = await _fileService.openDownloadedFile(
-      DownloadedFileReference(name: file.name, uri: file.uri, path: file.path),
+    final reference = DownloadedFileReference(
+      name: file.name,
+      uri: file.uri,
+      path: file.path,
     );
+    if (_currentPath.split('/').first == 'backup' &&
+        file.name.toLowerCase().endsWith('.zip')) {
+      await showBackupDialog(
+        context,
+        source: (subDir: _currentPath, file: reference),
+      );
+      return;
+    }
+    final opened = await _fileService.openDownloadedFile(reference);
     if (!opened && mounted) AppNotice.error(context, '暂时无法打开文件');
   }
 
@@ -359,7 +371,8 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
   }
 
   String _formatDate(DateTime date) {
-    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
+    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} '
+        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
 }
 

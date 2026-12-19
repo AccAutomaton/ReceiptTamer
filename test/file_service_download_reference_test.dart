@@ -32,7 +32,7 @@ void main() {
                 'path': '/Download/$name',
                 'uri': uri,
                 'size': 2048,
-                'date': DateTime(2026, 7, 29).millisecondsSinceEpoch,
+                'date': DateTime(2026, 7, 29, 8, 5).millisecondsSinceEpoch,
               },
             ];
           case 'getDownloadDirectoryPath':
@@ -49,7 +49,7 @@ void main() {
         const MaterialApp(home: SavedFilesScreen(initialSubDir: 'materials')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2.0 KB · 2026/07/29'), findsOneWidget);
+      expect(find.text('2.0 KB · 2026/07/29 08:05'), findsOneWidget);
       expect(calls, isEmpty);
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();

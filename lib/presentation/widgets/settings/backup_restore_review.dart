@@ -20,6 +20,7 @@ class BackupRestoreReview extends StatefulWidget {
     required this.databaseVersion,
     required this.onCancel,
     required this.onRestore,
+    this.onOpen,
   });
 
   final String fileName;
@@ -29,6 +30,7 @@ class BackupRestoreReview extends StatefulWidget {
   final int databaseVersion;
   final VoidCallback onCancel;
   final ValueChanged<RestoreMode> onRestore;
+  final VoidCallback? onOpen;
 
   @override
   State<BackupRestoreReview> createState() => _BackupRestoreReviewState();
@@ -119,6 +121,13 @@ class _BackupRestoreReviewState extends State<BackupRestoreReview> {
                 color: FeatureIcon.orange,
                 onTap: () => setState(() => _mode = RestoreMode.overwrite),
               ),
+              if (widget.onOpen case final open?)
+                GlassActionTile(
+                  title: '用其他应用打开',
+                  icon: Icons.open_in_new,
+                  color: FeatureIcon.jade,
+                  onTap: open,
+                ),
             ] else ...[
               const SizedBox(height: 12),
               Text(

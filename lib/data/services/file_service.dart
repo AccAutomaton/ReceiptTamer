@@ -12,6 +12,8 @@ import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 import 'ledger_coordinator.dart';
 
+typedef SavedBackup = ({String subDir, DownloadedFileReference file});
+
 class DownloadedFileReference {
   final String path;
   final String uri;
@@ -145,6 +147,23 @@ class FileService {
       logService.e(LogConfig.moduleFile, '打开文件失败', e, stackTrace);
       return false;
     }
+  }
+
+  /// The platform checks the MediaStore entry and reads the content URI.
+  Future<String?> stageSavedBackup(SavedBackup source) async {
+    final temp = await getTemporaryDirectory();
+    final staged = await _channel.invokeMethod<String>('stageSavedBackup', {
+      'subDir': source.subDir,
+      'fileUri': source.file.uri,
+      'fileName': source.file.name,
+    });
+    if (staged == null) return null;
+    if (!path.equals(temp.path, path.dirname(staged)) ||
+        !path.basename(staged).startsWith('receipt_backup_') ||
+        !staged.endsWith('.zip')) {
+      return null;
+    }
+    return staged;
   }
 
   /// Open a file from its durable Download/MediaStore reference.
@@ -578,7 +597,7 @@ class FileService {
       final file = File(filePath);
 
       // Only delete if file exists and is in temp directory
-      if (await file.exists() && filePath.startsWith(tempDir.path)) {
+      if (await file.exists() && path.isWithin(tempDir.path, filePath)) {
         await file.delete();
         return true;
       }
