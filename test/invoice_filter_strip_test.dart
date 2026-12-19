@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -28,8 +29,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final strip = find.byType(LedgerFilterStrip);
-    final appBarFinder = find.byType(AppBar);
-    final appBar = tester.widget<AppBar>(appBarFinder);
+    final appBarFinder = find.byType(MiuixGlassTopAppBar);
+    final appBar = tester.widget<MiuixGlassTopAppBar>(appBarFinder);
     final firstChip = find.byType(LedgerFilterChip).first;
     final initialTop = tester.getTopLeft(strip).dy;
     final initialFirstChipLeft = tester.getTopLeft(firstChip).dx;
@@ -42,11 +43,7 @@ void main() {
     );
     final edgeFog = tester.widget<ScrollEdgeFog>(find.byType(ScrollEdgeFog));
 
-    expect(
-      appBar.forceMaterialTransparency,
-      isTrue,
-      reason: '顶栏必须透出整页背景，不能用实色 Material 画出横向分界',
-    );
+    expect(appBar.scrollBehavior, isNotNull, reason: '滚动时大标题必须跟随列表收起');
     expect(
       tester.getRect(strip).top,
       closeTo(tester.getRect(appBarFinder).bottom, 0.01),
@@ -54,8 +51,8 @@ void main() {
     );
     expect(
       initialFirstChipLeft,
-      closeTo(16, 0.01),
-      reason: '第一枚筛选框应与标题及账页的 16dp 左边线对齐',
+      greaterThanOrEqualTo(16),
+      reason: '第一个选项不越出筛选栏',
     );
     expect(edgeFog.showTop, isTrue, reason: '账页顶部渐隐效果必须保留');
     expect(edgeFog.topHeight, ledgerMonthFadeSafeTop);
@@ -74,7 +71,7 @@ void main() {
     );
     expect(topMask, findsOneWidget);
     expect(tester.widget<ShaderMask>(topMask).blendMode, BlendMode.dstIn);
-    final refreshIndicator = find.byType(RefreshIndicator);
+    final refreshIndicator = find.byType(MiuixPullToRefresh);
     expect(
       find.ancestor(of: topMask, matching: refreshIndicator),
       findsOneWidget,
@@ -89,7 +86,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(scrollView.controller!.offset, greaterThan(0));
-    expect(tester.getTopLeft(strip).dy, closeTo(initialTop, 0.01));
+    expect(tester.getTopLeft(strip).dy, lessThan(initialTop));
+    expect(
+      tester.getTopLeft(strip).dy,
+      closeTo(tester.getRect(appBarFinder).bottom, .01),
+    );
     expect(
       tester.getTopLeft(firstChip).dx,
       closeTo(initialFirstChipLeft, 0.01),

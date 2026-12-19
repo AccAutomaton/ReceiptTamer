@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,15 +20,11 @@ void main() {
 
     final strip = find.byType(LedgerFilterStrip);
     final list = find.byType(CustomScrollView);
-    final appBarFinder = find.byType(AppBar);
-    final appBar = tester.widget<AppBar>(appBarFinder);
+    final appBarFinder = find.byType(MiuixGlassTopAppBar);
+    final appBar = tester.widget<MiuixGlassTopAppBar>(appBarFinder);
     final firstChip = find.byType(LedgerFilterChip).first;
     expect(strip, findsOneWidget);
-    expect(
-      appBar.forceMaterialTransparency,
-      isTrue,
-      reason: '顶栏必须透出整页背景，不能用实色 Material 画出横向分界',
-    );
+    expect(appBar.scrollBehavior, isNotNull, reason: '滚动时大标题必须跟随列表收起');
     expect(
       tester.getRect(strip).top,
       closeTo(tester.getRect(appBarFinder).bottom, 0.01),
@@ -35,8 +32,8 @@ void main() {
     );
     expect(
       tester.getTopLeft(firstChip).dx,
-      closeTo(16, 0.01),
-      reason: '第一枚筛选框应与标题及账页的 16dp 左边线对齐',
+      greaterThanOrEqualTo(16),
+      reason: '第一个选项不越出筛选栏',
     );
     expect(
       find.ancestor(of: strip, matching: list),
@@ -63,7 +60,7 @@ void main() {
     );
     expect(topMask, findsOneWidget);
     expect(tester.widget<ShaderMask>(topMask).blendMode, BlendMode.dstIn);
-    final refreshIndicator = find.byType(RefreshIndicator);
+    final refreshIndicator = find.byType(MiuixPullToRefresh);
     expect(
       find.ancestor(of: topMask, matching: refreshIndicator),
       findsOneWidget,
@@ -81,7 +78,11 @@ void main() {
 
     final scrollView = tester.widget<CustomScrollView>(list);
     expect(scrollView.controller!.offset, greaterThan(0));
-    expect(tester.getTopLeft(strip).dy, stripTopLeft.dy);
+    expect(tester.getTopLeft(strip).dy, lessThan(stripTopLeft.dy));
+    expect(
+      tester.getTopLeft(strip).dy,
+      closeTo(tester.getRect(appBarFinder).bottom, .01),
+    );
     expect(tester.getTopLeft(firstChip).dx, firstChipLeft);
   });
 

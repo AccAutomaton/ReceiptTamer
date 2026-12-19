@@ -236,7 +236,7 @@ void main() {
     final lastVisibleRow = tester.getRect(
       find.byKey(const ValueKey('july-row-4')),
     );
-    expect(pinnedTitleTop, greaterThanOrEqualTo(28));
+    expect(pinnedTitleTop, greaterThanOrEqualTo(ledgerMonthFadeSafeTop));
     expect(
       lastVisibleRow.bottom,
       greaterThan(
@@ -261,12 +261,12 @@ void main() {
     controller.jumpTo(520);
     await tester.pump();
     expect(
-      tester.getRect(find.text('2026 年 7 月')).bottom,
+      tester.getRect(find.text('2026 年 7 月', skipOffstage: false)).bottom,
       lessThanOrEqualTo(0),
     );
     expect(
       tester.getRect(find.text('2026 年 6 月')).top,
-      greaterThanOrEqualTo(28),
+      greaterThanOrEqualTo(ledgerMonthFadeSafeTop),
     );
   });
 

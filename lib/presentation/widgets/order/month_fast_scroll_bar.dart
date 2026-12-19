@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
@@ -170,49 +173,68 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
 
     if (widget.items.isEmpty) return const SizedBox.shrink();
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // The scroll bar rail
-        GestureDetector(
-          onVerticalDragStart: (details) {
-            _startDrag(details.localPosition.dy);
-          },
-          onVerticalDragUpdate: (details) {
-            _updateDrag(details.localPosition.dy);
-          },
-          onVerticalDragEnd: (details) {
-            _endDrag();
-          },
-          onTapDown: (details) {
-            _startDrag(details.localPosition.dy);
-          },
-          onTapUp: (details) {
-            _endDrag();
-          },
-          child: Container(
-            width: widget.width,
-            height: double.infinity,
-            color: Colors.transparent,
-            child: CustomPaint(
-              painter: _ScrollBarPainter(
-                items: widget.items,
-                hoveredIndex: _isDragging ? _hoveredIndex : -1,
-                colorScheme: colorScheme,
-                labelBackgroundColor: widget.labelBackgroundColor,
-                textScaler: textScaler,
+    final index = _hoveredIndex.clamp(0, widget.items.length - 1);
+    String name(int i) => '${widget.items[i].year}年${widget.items[i].month}月';
+    void jump(int i) {
+      setState(() => _hoveredIndex = i);
+      widget.onJumpToIndex(i);
+    }
+
+    return Semantics(
+      label: '跳转月份',
+      value: name(index),
+      onIncrease: index < widget.items.length - 1
+          ? () => jump(index + 1)
+          : null,
+      increasedValue: index < widget.items.length - 1 ? name(index + 1) : null,
+      onDecrease: index > 0 ? () => jump(index - 1) : null,
+      decreasedValue: index > 0 ? name(index - 1) : null,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          GestureDetector(
+            excludeFromSemantics: true,
+            onVerticalDragStart: (details) {
+              _startDrag(details.localPosition.dy);
+            },
+            onVerticalDragUpdate: (details) {
+              _updateDrag(details.localPosition.dy);
+            },
+            onVerticalDragCancel: _endDrag,
+            onTapCancel: _endDrag,
+            onVerticalDragEnd: (details) {
+              _endDrag();
+            },
+            onTapDown: (details) {
+              _startDrag(details.localPosition.dy);
+            },
+            onTapUp: (details) {
+              _endDrag();
+            },
+            child: Container(
+              width: widget.width,
+              height: double.infinity,
+              color: Colors.transparent,
+              child: CustomPaint(
+                painter: _ScrollBarPainter(
+                  items: widget.items,
+                  hoveredIndex: _isDragging ? _hoveredIndex : -1,
+                  colorScheme: colorScheme,
+                  labelBackgroundColor: widget.labelBackgroundColor,
+                  textScaler: textScaler,
+                ),
               ),
             ),
           ),
-        ),
-        // The bubble indicator (only visible when dragging)
-        if (_isDragging)
-          Positioned(
-            right: widget.width + 8,
-            top: _dragY - 28,
-            child: _buildBubble(colorScheme),
-          ),
-      ],
+          // The bubble indicator (only visible when dragging)
+          if (_isDragging)
+            Positioned(
+              right: widget.width + 8,
+              top: _dragY - 28,
+              child: _buildBubble(colorScheme),
+            ),
+        ],
+      ),
     );
   }
 
@@ -223,10 +245,10 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
 
     final item = widget.items[_hoveredIndex];
 
-    return Material(
-      elevation: 0,
-      borderRadius: BorderRadius.circular(18),
-      color: AppGlassTokens.sheetFillFor(context),
+    return MiuixGlassPanel(
+      shape: const MiuixGlassShape(cornerRadius: 20),
+      fill: AppGlassTokens.sheetFillFor(context),
+      stroke: MiuixGlassStrokes.small(AppPalette.isDark(context)),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Column(
@@ -291,7 +313,8 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || box.size.height <= 0) return 0;
 
-    final ratio = (localY / box.size.height).clamp(0.0, 1.0);
+    final track = _monthTrack(box.size, widget.items.length);
+    final ratio = ((localY - track.top) / track.height).clamp(0.0, 1.0);
     return (ratio * widget.items.length).floor().clamp(
       0,
       widget.items.length - 1,
@@ -308,6 +331,14 @@ class MonthScrollItem {
 }
 
 /// Custom painter for drawing the scroll bar rail
+/// Painting and hit testing share the same slots, including the first and
+/// last months when most of the rail is empty.
+Rect _monthTrack(Size size, int count) => Rect.fromCenter(
+  center: size.center(Offset.zero),
+  width: math.max(1.0, size.width - 4),
+  height: math.min(size.height, count * 38.0),
+);
+
 class _ScrollBarPainter extends CustomPainter {
   final List<MonthScrollItem> items;
   final int hoveredIndex;
@@ -327,130 +358,85 @@ class _ScrollBarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (items.isEmpty) return;
 
-    final topPadding = 18.0; // Extra padding to avoid app bar overlap
-    final bottomPadding = 12.0;
-    final railHeight = size.height - topPadding - bottomPadding;
-    final centerX = size.width / 2;
-
-    // Draw the center rail line
-    final railPaint = Paint()
-      ..color = colorScheme.outlineVariant.withValues(alpha: 0.62)
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawLine(
-      Offset(centerX, topPadding),
-      Offset(centerX, size.height - bottomPadding),
-      railPaint,
+    if (size.isEmpty) return;
+    final track = _monthTrack(size, items.length);
+    final x = track.center.dx;
+    final step = track.height / items.length;
+    final fill = labelBackgroundColor.a > 0
+        ? labelBackgroundColor
+        : colorScheme.surfaceContainerLow.withValues(alpha: .88);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(track, const Radius.circular(16)),
+      Paint()..color = fill,
     );
-
-    final bgPaint = labelBackgroundColor.a > 0
-        ? (Paint()
-            ..color = labelBackgroundColor
-            ..style = PaintingStyle.fill)
-        : null;
-
-    // Styles for different states
-    final normalStyle = TextStyle(
-      fontSize: 8,
-      fontWeight: FontWeight.w400,
-      color: colorScheme.onSurfaceVariant,
-    );
-
-    final yearMarkerStyle = TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.w600,
-      color: colorScheme.primary,
-    );
-
-    final hoveredStyle = TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.bold,
-      color: colorScheme.primary,
-    );
-
-    int? currentYear;
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      final y =
-          topPadding +
-          (i / (items.length - 1).clamp(1, items.length)) * railHeight;
-
-      final isHovered = i == hoveredIndex;
-      final isYearStart = currentYear != item.year;
-      currentYear = item.year;
-
-      // For year starts, draw the year label above the month
-      if (isYearStart && !isHovered) {
-        final yearSpan = TextSpan(
-          text: '${item.year}',
+    final stride = (16 / step).ceil();
+    void label(
+      String text,
+      double y,
+      double fontSize,
+      Color color,
+      double maxHeight,
+    ) {
+      final p = TextPainter(
+        text: TextSpan(
+          text: text,
           style: TextStyle(
-            fontSize: 7,
+            fontFamily: AppTypography.numberFamily,
+            fontSize: fontSize,
+            height: 1.1,
             fontWeight: FontWeight.w500,
-            color: colorScheme.primary.withValues(alpha: 0.8),
+            color: color,
           ),
-        );
-        final yearPainter = TextPainter(
-          text: yearSpan,
-          textDirection: TextDirection.ltr,
-          textScaler: textScaler,
-        )..layout();
-
-        if (bgPaint != null) {
-          canvas.drawRect(
-            Rect.fromLTWH(
-              centerX - yearPainter.width / 2 - 2,
-              y - 16,
-              yearPainter.width + 4,
-              yearPainter.height + 2,
-            ),
-            bgPaint,
-          );
-        }
-
-        yearPainter.paint(
-          canvas,
-          Offset(centerX - yearPainter.width / 2, y - 15),
-        );
-      }
-
-      // Determine style based on state
-      final textStyle = isHovered
-          ? hoveredStyle
-          : isYearStart
-          ? yearMarkerStyle
-          : normalStyle;
-
-      // Draw month label centered on the rail
-      final textSpan = TextSpan(text: '${item.month}', style: textStyle);
-      final textPainter = TextPainter(
-        text: textSpan,
+        ),
         textDirection: TextDirection.ltr,
         textScaler: textScaler,
       )..layout();
+      final fit = math.min(
+        1.0,
+        math.min((track.width - 3) / p.width, maxHeight / p.height),
+      );
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.scale(fit);
+      p.paint(canvas, Offset(-p.width / 2, -p.height / 2));
+      canvas.restore();
+      p.dispose();
+    }
 
-      if (bgPaint != null) {
-        canvas.drawRect(
-          Rect.fromLTWH(
-            centerX - textPainter.width / 2 - 2,
-            y - textPainter.height / 2 - 1,
-            textPainter.width + 4,
-            textPainter.height + 2,
-          ),
-          bgPaint,
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final year = i == 0 || item.year != items[i - 1].year;
+      final y = track.top + (i + .5) * step;
+      final hovered = i == hoveredIndex;
+      if (!hovered && i % stride != 0) continue;
+      if (hovered) {
+        canvas.drawCircle(
+          Offset(x, y),
+          math.min(12, step / 2),
+          Paint()..color = colorScheme.primary,
         );
       }
-
-      textPainter.paint(
-        canvas,
-        Offset(centerX - textPainter.width / 2, y - textPainter.height / 2),
+      final withYear = year && step >= 28 && !hovered;
+      if (withYear)
+        label('${item.year}', y - 6, 8, colorScheme.onSurfaceVariant, 10);
+      label(
+        '${item.month}',
+        withYear ? y + 6 : y,
+        hovered ? 13 : 12,
+        hovered
+            ? colorScheme.onPrimary
+            : year
+            ? colorScheme.primary
+            : colorScheme.onSurfaceVariant,
+        math.min(step, 18),
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _ScrollBarPainter oldDelegate) {
-    return oldDelegate.hoveredIndex != hoveredIndex ||
+    return oldDelegate.colorScheme != colorScheme ||
+        oldDelegate.hoveredIndex != hoveredIndex ||
         oldDelegate.items != items ||
         oldDelegate.labelBackgroundColor != labelBackgroundColor ||
         oldDelegate.textScaler != textScaler;

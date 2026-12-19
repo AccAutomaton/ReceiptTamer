@@ -56,7 +56,7 @@ void main() {
       await tester.pumpWidget(_railApp(textScaler: recordingScaler));
       await tester.pumpAndSettle();
       final basePainter = _railPainter(tester);
-      expect(recordingScaler.scaledFontSizes, containsAll(<double>[7, 8, 10]));
+      expect(recordingScaler.scaledFontSizes, containsAll(<double>[8, 12]));
       expect((basePainter as dynamic).textScaler, same(recordingScaler));
 
       final steppedScaler = AppTypography.enlargeUiText(TextScaler.noScaling);

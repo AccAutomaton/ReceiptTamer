@@ -18,6 +18,7 @@ class HyperFlow extends StatefulWidget {
     this.leading,
     this.background,
     this.onRefresh,
+    this.pinContent = false,
   });
 
   final String title;
@@ -25,6 +26,9 @@ class HyperFlow extends StatefulWidget {
   final List<Widget> actions;
   final Widget? leading;
   final Widget? background;
+
+  /// Reserve only the current bar height for filter rows outside the scrollable.
+  final bool pinContent;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -109,10 +113,13 @@ class _HyperFlowState extends State<HyperFlow> {
             child: MiuixScaffold(
               containerColor: Colors.transparent,
               topBar: bar,
-              content: (_) {
+              content: (insets) {
                 final content = MiuixScrollBehaviorListener(
                   behavior: _behavior,
-                  child: widget.content(context, top),
+                  child: widget.content(
+                    context,
+                    widget.pinContent && insets.top > 0 ? insets.top : top,
+                  ),
                 );
                 if (widget.onRefresh == null) return content;
                 return HyperRefresh(
@@ -191,21 +198,26 @@ class HyperTool extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final solid = MediaQuery.highContrastOf(context);
-    return Tooltip(
-      message: tooltip,
-      excludeFromSemantics: true,
-      child: MiuixGlassIconButton(
-        onPressed: onPressed,
-        size: 48,
-        semanticLabel: tooltip,
-        inheritTopBarMaterial: !persistent && !highlight,
-        surfaceAlpha: highlight || solid ? 1 : .68,
-        fill: highlight ? scheme.primary : AppEntityTokens.fillFor(context),
-        shadow: null,
-        child: MiuixIcon(
-          vector: symbol,
-          size: 24,
-          tint: highlight ? scheme.onPrimary : scheme.onSurface,
+    return Semantics(
+      button: true,
+      label: tooltip,
+      enabled: onPressed != null,
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip,
+        child: MiuixGlassIconButton(
+          onPressed: onPressed,
+          size: 48,
+          inheritTopBarMaterial: !persistent && !highlight,
+          surfaceAlpha: highlight || solid ? 1 : .68,
+          fill: highlight ? scheme.primary : AppEntityTokens.fillFor(context),
+          shadow: null,
+          child: MiuixIcon(
+            vector: symbol,
+            size: 24,
+            tint: highlight ? scheme.onPrimary : scheme.onSurface,
+          ),
         ),
       ),
     );

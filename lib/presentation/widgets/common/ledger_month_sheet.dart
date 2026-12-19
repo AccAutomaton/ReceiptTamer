@@ -8,8 +8,8 @@ import '../ledger_mark.dart';
 
 enum LedgerRelationTone { neutral, linked, action }
 
-const ledgerMonthFadeSafeTop = 28.0;
-const ledgerMonthSheetRadius = 22.0;
+const ledgerMonthFadeSafeTop = 14.0;
+const ledgerMonthSheetRadius = 28.0;
 
 /// Clips a ledger scroll viewport to the same rounded top edge as its pinned
 /// month sheet.
@@ -86,16 +86,27 @@ class LedgerFilterStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          for (var index = 0; index < children.length; index++) ...[
-            if (index > 0) const SizedBox(width: 7),
-            children[index],
-          ],
-        ],
+    final dark = AppPalette.isDark(context);
+    return MiuixGlassPanel(
+      shape: const MiuixGlassShape(cornerRadius: 999),
+      alpha: MediaQuery.highContrastOf(context) ? 1 : .74,
+      shadow: null,
+      fill: AppEntityTokens.fillFor(context),
+      stroke: MiuixGlassStrokes.small(dark),
+      shading: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: constraints.hasBoundedWidth ? constraints.maxWidth : 0,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: children,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -119,56 +130,68 @@ class LedgerFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final solid = MediaQuery.highContrastOf(context);
     final foreground = selected
-        ? Theme.of(context).colorScheme.onPrimary
-        : AppPalette.textPrimaryFor(context);
-
+        ? (solid ? scheme.onPrimary : scheme.primary)
+        : scheme.onSurface;
+    final vector = switch (icon) {
+      Icons.calendar_month || Icons.date_range => MiuixIcons.os4.months,
+      Icons.close => MiuixIcons.os4.close,
+      Icons.search => MiuixIcons.os4.search,
+      _ => null,
+    };
     return Semantics(
+      label: semanticLabel ?? label,
       button: true,
       selected: selected,
-      label: semanticLabel ?? label,
       onTap: onPressed,
       excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Center(
-              child: AnimatedContainer(
-                duration: AppMotion.adaptive(context, AppMotion.standard),
-                curve: AppMotion.curve,
-                constraints: const BoxConstraints(minHeight: 34),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-                decoration: ShapeDecoration(
-                  color: selected
-                      ? AppPalette.actionPrimaryFor(context)
-                      : AppEntityTokens.fillFor(context),
-                  shape: const StadiumBorder(),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 15, color: foreground),
-                      const SizedBox(width: 5),
-                    ],
-                    Text(
-                      label,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: foreground,
-                        fontWeight: selected
-                            ? FontWeight.w500
-                            : FontWeight.w500,
-                      ),
+      child: HyperPress(
+        borderRadius: BorderRadius.circular(99),
+        scale: .95,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Center(
+            child: AnimatedContainer(
+              duration: AppMotion.adaptive(context, AppMotion.standard),
+              curve: AppMotion.curve,
+              constraints: const BoxConstraints(minHeight: 40),
+              margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: ShapeDecoration(
+                color: selected
+                    ? solid
+                          ? scheme.primary
+                          : scheme.primary.withValues(alpha: .125)
+                    : Colors.transparent,
+                shape: const StadiumBorder(),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (vector != null && icon != Icons.close) ...[
+                    MiuixIcon(vector: vector, size: 17, tint: foreground),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontSize: 13,
+                      color: foreground,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  if (icon == Icons.close) ...[
+                    const SizedBox(width: 5),
+                    MiuixIcon(
+                      vector: MiuixIcons.os4.close,
+                      size: 14,
+                      tint: foreground,
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
@@ -178,10 +201,6 @@ class LedgerFilterChip extends StatelessWidget {
   }
 }
 
-/// One continuous paper sheet for a calendar month.
-///
-/// The header and entries share the same surface so rows read as a ledger,
-/// rather than as a stack of unrelated cards.
 class LedgerMonthSheet extends StatelessWidget {
   final String monthLabel;
   final String summary;
@@ -221,7 +240,7 @@ class LedgerMonthSheet extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 0.5,
-                indent: 62,
+                indent: 68,
                 endIndent: 16,
                 color: borderColor,
               ),
@@ -309,6 +328,9 @@ class LedgerMonthSheetSliver extends StatelessWidget {
 /// Returns the fixed extent needed by a sticky month header at the active text
 /// scale. The regular and stacked calculations mirror [_LedgerMonthHeader]'s
 /// typography and spacing so accessibility text never overflows the sliver.
+bool _stackMonth(double availableWidth, TextScaler scaler) =>
+    availableWidth < 15.5 * scaler.scale(14) || scaler.scale(14) >= 22;
+
 double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   // Text boxes with explicit line heights can still differ by a few logical
   // pixels across bundled serif fallback/rasterizer combinations. Keep that
@@ -322,18 +344,21 @@ double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   final estimatedSheetWidth =
       sheetWidth ?? MediaQuery.sizeOf(context).width - 32;
   // Match the inner width used by the header after its start/end padding.
-  final usesStackedLayout =
-      estimatedSheetWidth - 31 < 280 || scaler.scale(14) >= 22;
+  final usesStackedLayout = _stackMonth(estimatedSheetWidth - 31, scaler);
 
   if (usesStackedLayout) {
     // At compact widths the scaled year/month label wraps to a second line.
     // Include that line in the fixed sliver extent instead of clipping it.
     final wrappedMonthLine = estimatedSheetWidth <= 360 ? 23.4 * scale : 0;
-    return (82 * scale + 77 + wrappedMonthLine + fontMetricSafety)
+    return (82 * scale +
+            21 +
+            ledgerMonthFadeSafeTop * 2 +
+            wrappedMonthLine +
+            fontMetricSafety)
         .ceilToDouble();
   }
-  return (40 * scale + 62 + fontMetricSafety)
-      .clamp(101, double.infinity)
+  return (40 * scale + 6 + ledgerMonthFadeSafeTop * 2 + fontMetricSafety)
+      .clamp(74, double.infinity)
       .ceilToDouble();
 }
 
@@ -417,7 +442,7 @@ class _LedgerMonthEntries extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 0.5,
-                indent: 62,
+                indent: 68,
                 endIndent: 16,
                 color: borderColor,
               ),
@@ -538,8 +563,10 @@ class _LedgerMonthHeader extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final useStackedLayout =
-                  constraints.maxWidth < 280 || scaler.scale(14) >= 22;
+              final useStackedLayout = _stackMonth(
+                constraints.maxWidth,
+                scaler,
+              );
 
               if (useStackedLayout) {
                 return Column(
@@ -668,7 +695,12 @@ class LedgerEntryRow extends StatelessWidget {
                     height: 1.35,
                   ),
                 );
-                final metadata = _buildMetadata(context);
+                // Long reference numbers use the entire line below the date and status.
+                final ownLine = !stacked && !showMonth && subtitle.length > 11;
+                final metadata = _buildMetadata(
+                  context,
+                  showReference: !ownLine,
+                );
                 final value = FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
@@ -748,6 +780,8 @@ class LedgerEntryRow extends StatelessWidget {
                                   ),
                                 ],
                               ),
+                              if (ownLine)
+                                Text(subtitle, style: _detailStyle(context)),
                             ],
                           ],
                         ),
@@ -763,7 +797,14 @@ class LedgerEntryRow extends StatelessWidget {
     );
   }
 
-  Widget _buildMetadata(BuildContext context) {
+  TextStyle _detailStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodySmall!.copyWith(
+        color: AppPalette.textSecondaryFor(context),
+        height: 1.4,
+        fontSize: 12,
+      );
+
+  Widget _buildMetadata(BuildContext context, {required bool showReference}) {
     final first = showMonth
         ? [Text(dateCaption), Text(day), const Text('日')]
         : [
@@ -776,17 +817,13 @@ class LedgerEntryRow extends StatelessWidget {
             ],
           ];
     return DefaultTextStyle(
-      style: Theme.of(context).textTheme.bodySmall!.copyWith(
-        color: AppPalette.textSecondaryFor(context),
-        height: 1.4,
-        fontSize: 12,
-      ),
+      style: _detailStyle(context),
       child: Wrap(
         spacing: 6,
         runSpacing: 1,
         children: [
           Row(mainAxisSize: MainAxisSize.min, children: first),
-          Text(subtitle),
+          if (showReference) Text(subtitle),
         ],
       ),
     );

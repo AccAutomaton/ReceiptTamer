@@ -2,7 +2,8 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import '../../hyper/hyper_flow.dart';
+import '../../hyper/ledger_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -132,7 +133,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final orderState = ref.watch(orderProvider);
-    final textScale = AppTypography.accessibilityScaleOf(context);
 
     // Group orders by month
     _monthGroups = orderState.orders.isEmpty
@@ -145,36 +145,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           .length;
     }
 
-    return Scaffold(
-      extendBody: true,
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        forceMaterialTransparency: true,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        centerTitle: false,
-        titleSpacing: 16,
-        toolbarHeight: textScale >= 1.6 ? 96 : 74,
-        title: _buildPageTitle(context, '订单列表'),
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        actions: [
-          AppIconButton(
-            icon: Icons.search,
-            onPressed: () => _showSearchDialog(context),
-            tooltip: '搜索',
-          ),
-          const SizedBox(width: 8),
-          AppIconButton(
-            icon: Icons.filter_list,
-            onPressed: () => _showFilterDialog(context),
-            tooltip: '筛选',
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: _buildBody(orderState),
+    return LedgerPage(
+      title: '订单列表',
+      onSearch: () => _showSearchDialog(context),
+      onFilter: () => _showFilterDialog(context),
+      child: _buildBody(orderState),
     );
   }
 
@@ -196,14 +171,14 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: Align(
             alignment: Alignment.centerLeft,
             child: _buildFilterStrip(),
           ),
         ),
         Expanded(
-          child: RefreshIndicator(
+          child: HyperRefresh(
             onRefresh: _refreshCurrentView,
             child: MonthFastScrollLayout(
               items: _monthGroups
@@ -227,28 +202,15 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     );
   }
 
-  Widget _buildPageTitle(BuildContext context, String title) {
-    final theme = Theme.of(context);
-
-    return AppTypography.preserveOriginalSize(
-      child: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.headlineMedium?.copyWith(
-          color: AppPalette.textPrimaryFor(context),
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
-
   Widget _buildGroupedList() {
     final validKeys = _monthGroups.map((group) => group.key).toSet();
     _monthAnchors.removeWhere((key, value) => !validKeys.contains(key));
 
     return CustomScrollView(
       controller: _scrollController,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: ClampingScrollPhysics(),
+      ),
       slivers: [
         ..._buildSliverGroups(),
         if (_monthGroups.isEmpty)

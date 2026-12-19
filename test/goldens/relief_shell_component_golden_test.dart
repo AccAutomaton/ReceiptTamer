@@ -1,6 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
+import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/screens/orders/orders_screen.dart';
+import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
@@ -38,122 +47,88 @@ void main() {
   setUpAll(loadLedgerGoldenFonts);
 
   for (final variant in _variants) {
-    testWidgets('relief shell ${variant.fileStem}', (tester) async {
-      addTearDown(tester.resetLedgerGoldenView);
-      await tester.pumpLedgerGolden(
-        variant: variant,
-        child: const _ReliefShellFixture(),
-      );
-      await tester.settleLedgerGolden();
+    for (final invoices in [false, true]) {
+      final name = invoices ? 'invoice-shell' : 'relief-shell';
+      testWidgets('$name ${variant.fileStem}', (tester) async {
+        addTearDown(tester.resetLedgerGoldenView);
+        await tester.pumpLedgerGolden(
+          variant: variant,
+          child: ProviderScope(
+            overrides: [
+              orderRepositoryProvider.overrideWithValue(_Orders()),
+              invoiceRepositoryProvider.overrideWithValue(_Invoices()),
+            ],
+            child: MainShellLayout(
+              selectedIndex: invoices
+                  ? MainDestination.invoices.index
+                  : MainDestination.orders.index,
+              onDestinationSelected: (_) {},
+              child: invoices ? const InvoicesScreen() : const OrdersScreen(),
+            ),
+          ),
+        );
+        await tester.settleLedgerGolden();
 
-      expect(tester.takeException(), isNull);
-      expect(find.byType(AppIconButton), findsNWidgets(2));
-      expect(find.byType(LedgerMonthSheet), findsOneWidget);
-      expect(find.byType(LedgerEntryRow), findsNWidgets(3));
-      expect(find.byKey(const ValueKey('glass_nav_island')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(HyperTool), findsNWidgets(2));
+        expect(
+          find.byType(LedgerMonthSheetSliver, skipOffstage: false),
+          findsNWidgets(2),
+        );
+        expect(find.byType(LedgerEntryRow), findsWidgets);
+        expect(find.byKey(const ValueKey('glass_nav_island')), findsOneWidget);
 
-      final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
-      expect(
-        tester.getCenter(assistant).dx,
-        closeTo(variant.size.width / 2, 0.5),
-      );
-      expect(tester.getSize(assistant).shortestSide, greaterThanOrEqualTo(48));
+        final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
+        expect(
+          tester.getCenter(assistant).dx,
+          closeTo(variant.size.width / 2, 0.5),
+        );
+        expect(
+          tester.getSize(assistant).shortestSide,
+          greaterThanOrEqualTo(48),
+        );
 
-      await expectLater(
-        find.byKey(ledgerGoldenBoundaryKey),
-        matchesGoldenFile('baselines/relief-shell-${variant.fileStem}.png'),
-      );
-    });
+        await expectLater(
+          find.byKey(ledgerGoldenBoundaryKey),
+          matchesGoldenFile('baselines/$name-${variant.fileStem}.png'),
+        );
+      });
+    }
   }
 }
 
-class _ReliefShellFixture extends StatelessWidget {
-  const _ReliefShellFixture();
+const _names = ['南风小馆', '青禾餐厅', '云栖食堂', '米香小厨', '半山面馆'];
 
+class _Orders extends OrderRepository {
   @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width <= 360;
-
-    return MainShellLayout(
-      selectedIndex: MainDestination.orders.index,
-      onDestinationSelected: _noopIndex,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          centerTitle: false,
-          titleSpacing: compact ? 12 : 16,
-          title: Text(
-            '订单',
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          actions: [
-            AppIconButton(
-              icon: Icons.filter_list,
-              size: 48,
-              tooltip: '筛选',
-              onPressed: _noop,
-            ),
-            const SizedBox(width: 6),
-            AppIconButton(
-              icon: Icons.search,
-              size: 48,
-              tooltip: '搜索',
-              onPressed: _noop,
-            ),
-            SizedBox(width: compact ? 10 : 12),
-          ],
-        ),
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(
-            compact ? 12 : 14,
-            10,
-            compact ? 12 : 14,
-            GlassNavigationBar.scrollClearance(context),
-          ),
-          children: const [
-            LedgerMonthSheet(
-              monthLabel: '2026 年 7 月',
-              summary: '3 笔',
-              totalLabel: '合计',
-              totalAmount: '¥106.50',
-              entries: [
-                LedgerEntryRow(
-                  day: '10',
-                  dateCaption: '午餐',
-                  title: '南风小馆',
-                  subtitle: '#RT-0710',
-                  amount: '¥36.00',
-                  relationLabel: '已关联发票',
-                  relationTone: LedgerRelationTone.linked,
-                ),
-                LedgerEntryRow(
-                  day: '08',
-                  dateCaption: '晚餐',
-                  title: '青禾餐厅',
-                  subtitle: '#RT-0708',
-                  amount: '¥28.50',
-                  relationLabel: '未关联发票',
-                ),
-                LedgerEntryRow(
-                  day: '03',
-                  dateCaption: '午餐',
-                  title: '云栖食堂',
-                  subtitle: '#RT-0703',
-                  amount: '¥42.00',
-                  relationLabel: '已关联发票',
-                  relationTone: LedgerRelationTone.linked,
-                ),
-              ],
-            ),
-          ],
-        ),
+  Future<List<Order>> getAll({int? limit, int? offset}) async => [
+    for (var i = 0; i < 12; i++)
+      Order(
+        id: i + 1,
+        shopName: _names[i % 5],
+        orderNumber: '2026070915120600010$i',
+        orderDate: i < 5 ? '2026-07-0${9 - i}' : '2026-06-${29 - i}',
+        amount: [36.0, 28.5, 42.0, 26.0, 19.8][i % 5],
+        mealTime: ['lunch', 'dinner', 'breakfast'][i % 3],
+        hasInvoice: i % 3 != 1,
       ),
-    );
-  }
+  ];
+}
 
-  static void _noop() {}
-
-  static void _noopIndex(int _) {}
+class _Invoices extends InvoiceRepository {
+  @override
+  Future<List<Invoice>> getAll({int? limit, int? offset}) async => [
+    for (var i = 0; i < 12; i++)
+      Invoice(
+        id: i + 1,
+        sellerName: '${_names[i % 5]}餐饮管理有限公司',
+        invoiceNumber: '2026070915120600010$i',
+        invoiceDate: i < 5 ? '2026-07-0${9 - i}' : '2026-06-${29 - i}',
+        totalAmount: [36.0, 28.5, 42.0, 26.0, 19.8][i % 5],
+      ),
+  ];
+  @override
+  Future<Map<int, int>> getOrderCountsForInvoices(List<int> ids) async => {
+    for (final id in ids) id: id % 3,
+  };
 }

@@ -8,11 +8,13 @@ class HyperCanvas extends StatelessWidget {
     this.tint = const Color(0xFF55ACFF),
     this.light = const Color(0xFF87E5EF),
     this.height = 440,
+    this.grouped = false,
   });
 
   final Color tint;
   final Color light;
   final double height;
+  final bool grouped;
 
   static Color paper(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
@@ -22,7 +24,9 @@ class HyperCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final bg = paper(context);
+    final bg = grouped
+        ? Theme.of(context).scaffoldBackgroundColor
+        : paper(context);
     if (MediaQuery.highContrastOf(context)) return ColoredBox(color: bg);
     return ColoredBox(
       color: bg,
