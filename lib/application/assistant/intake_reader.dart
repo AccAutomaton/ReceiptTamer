@@ -1,10 +1,7 @@
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
-import 'dart:ui' show ImageByteFormat;
 
 import 'package:crypto/crypto.dart';
-import 'package:pdfrx/pdfrx.dart' as pdf;
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/models/ocr_text_block.dart';
@@ -55,11 +52,12 @@ class IntakeReader {
       var source = '本机 OCR';
       String text;
       if (file.isPdf) {
-        pages = await _pdf.getPageCount(file.path);
-        text = await _pdf.extractTextFromPdf(file.path);
+        final content = await _pdf.read(file.path);
+        pages = content.pages;
+        text = content.text;
         source = 'PDF 原文';
         if (text.trim().isEmpty && pages == 1) {
-          text = await _scanPdf(file.path);
+          text = await _scan(await _pdf.renderSinglePage(file.path));
           source = 'PDF 本机 OCR';
         }
       } else {
@@ -74,14 +72,16 @@ class IntakeReader {
         multiPage: pages > 1,
         source: source,
       );
-    } catch (_) {
+    } catch (error) {
       return IntakeDraft(
         path: file.path,
         hash: hash,
         isInvoice: file.isPdf,
         multiple: pages > 1,
         requiresReview: true,
-        error: pages > 1
+        error: error is PdfReadFailure
+            ? error.message
+            : pages > 1
             ? '多页 PDF 需要拆分或核对，请走手工录入'
             : hash.isEmpty
             ? '文件不可用，请重新选择'
@@ -95,33 +95,6 @@ class IntakeReader {
     if (!await _ocr.waitForInitialization()) return '';
     final result = await _ocr.recognizeRaw(bytes);
     return result.success ? result.sortedText : '';
-  }
-
-  Future<String> _scanPdf(String path) async {
-    await pdf.pdfrxFlutterInitialize();
-    final doc = await pdf.PdfDocument.openFile(path);
-    try {
-      final page = doc.pages.single;
-      final scale = min(3.0, 2048 / max(page.width, page.height));
-      final rendered = await page.render(
-        fullWidth: page.width * scale,
-        fullHeight: page.height * scale,
-      );
-      if (rendered == null) return '';
-      try {
-        final image = await rendered.createImage();
-        try {
-          final png = await image.toByteData(format: ImageByteFormat.png);
-          return png == null ? '' : await _scan(Uint8List.sublistView(png));
-        } finally {
-          image.dispose();
-        }
-      } finally {
-        rendered.dispose();
-      }
-    } finally {
-      await doc.dispose();
-    }
   }
 
   Future<List<IntakeDraft>> check(

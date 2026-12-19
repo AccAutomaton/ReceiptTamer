@@ -1,69 +1,87 @@
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
 
+import 'package:pdfrx/pdfrx.dart' as pdf;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
-import '../../core/services/log_service.dart';
-import '../../core/services/log_config.dart';
+enum PdfReadFailure implements Exception {
+  missing('PDF 文件不存在，请重新选择'),
+  encrypted('PDF 已加密，请选择未加密的文件'),
+  unreadable('无法读取 PDF，请检查文件或重新选择'),
+  multipleScans('多页扫描件请拆分后识别，或手动填写'),
+  render('无法读取扫描页，请上传图片或手动填写');
 
-/// PDF service for extracting text from PDF files
+  const PdfReadFailure(this.message);
+  final String message;
+}
+
+typedef ReceiptPdfContent = ({String path, int pages, String text});
+
+/// Receipt recognition only. Extract text and page count in one pass, off
+/// the UI isolate. A page image stays local and never enters a cloud request.
 class PdfService {
-  /// Extract text content from a PDF file
-  /// Returns the extracted text, or empty string if extraction fails
-  Future<String> extractTextFromPdf(String pdfPath) async {
+  Future<ReceiptPdfContent> read(String path) => Isolate.run(() => _read(path));
+
+  static ReceiptPdfContent _read(String path) {
+    final file = File(path);
+    if (!file.existsSync()) throw PdfReadFailure.missing;
+    PdfDocument? document;
     try {
-      final file = File(pdfPath);
-      if (!await file.exists()) {
-        logService.w(LogConfig.moduleFile, 'PDF 文件不存在: $pdfPath');
-        return '';
+      document = PdfDocument(inputBytes: file.readAsBytesSync());
+      final pages = document.pages.count;
+      if (pages < 1) throw PdfReadFailure.unreadable;
+      final text = PdfTextExtractor(document).extractText().trim();
+      return (path: path, pages: pages, text: text);
+    } on ArgumentError catch (error) {
+      // Syncfusion reports protected files through ArgumentError.
+      final reason = error.message.toString().toLowerCase();
+      if (reason.contains('password') || reason.contains('encrypted')) {
+        throw PdfReadFailure.encrypted;
       }
-
-      final bytes = await file.readAsBytes();
-      final document = PdfDocument(inputBytes: bytes);
-
-      final textExtractor = PdfTextExtractor(document);
-      final text = textExtractor.extractText();
-
-      document.dispose();
-
-      logService.i(LogConfig.moduleFile, '从 PDF 提取了 ${text.length} 个字符');
-      return text;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '从 PDF 提取文本失败', e, stackTrace);
-      return '';
+      throw PdfReadFailure.unreadable;
+    } on PdfReadFailure {
+      rethrow;
+    } catch (_) {
+      throw PdfReadFailure.unreadable;
+    } finally {
+      document?.dispose();
     }
   }
 
-  /// Check if a PDF is text-based (contains extractable text)
-  /// Returns true if text content exceeds the minimum threshold
-  Future<bool> isTextBasedPdf(String pdfPath, {int minTextLength = 50}) async {
+  Future<Uint8List> renderSinglePage(String path) async {
     try {
-      final text = await extractTextFromPdf(pdfPath);
-      // Clean up whitespace and check length
-      final cleanText = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      return cleanText.length >= minTextLength;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '检查 PDF 类型失败', e, stackTrace);
-      return false;
-    }
-  }
-
-  /// Get PDF page count
-  Future<int> getPageCount(String pdfPath) async {
-    try {
-      final file = File(pdfPath);
-      if (!await file.exists()) {
-        return 0;
+      await pdf.pdfrxFlutterInitialize();
+      final doc = await pdf.PdfDocument.openFile(path);
+      try {
+        final page = doc.pages.single;
+        final scale = min(3.0, 2048 / max(page.width, page.height));
+        final rendered = await page.render(
+          fullWidth: page.width * scale,
+          fullHeight: page.height * scale,
+        );
+        if (rendered == null) throw PdfReadFailure.render;
+        try {
+          final image = await rendered.createImage();
+          try {
+            final png = await image.toByteData(format: ImageByteFormat.png);
+            if (png == null) throw PdfReadFailure.render;
+            return Uint8List.sublistView(png);
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          rendered.dispose();
+        }
+      } finally {
+        await doc.dispose();
       }
-
-      final bytes = await file.readAsBytes();
-      final document = PdfDocument(inputBytes: bytes);
-      final count = document.pages.count;
-      document.dispose();
-
-      return count;
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '获取 PDF 页数失败', e, stackTrace);
-      return 0;
+    } on PdfReadFailure {
+      rethrow;
+    } catch (_) {
+      throw PdfReadFailure.render;
     }
   }
 }

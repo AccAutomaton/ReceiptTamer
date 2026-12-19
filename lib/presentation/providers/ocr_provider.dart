@@ -884,210 +884,96 @@ class OcrNotifier extends Notifier<OcrState> {
     await recognizeInvoiceWithProgress(imagePath);
   }
 
-  /// Recognize invoice from PDF file with progress
-  /// For text-based PDF: extract text and call LLM directly
-  /// For image-based PDF: not supported (syncfusion_flutter_pdf doesn't support image extraction)
+  /// Text PDFs bypass image OCR. Scanned invoices use only the local
+  /// recognizer, even if the selected provider accepts images.
   Future<OcrResult?> recognizeInvoiceFromPdf(
     String pdfPath, {
     LlmBackendConfig? approvedConfig,
+    ReceiptPdfContent? prepared,
   }) async {
     final operationId = _beginRecognition();
+    OcrResult? fail(String message) {
+      if (!_isCurrentRecognition(operationId)) return null;
+      state = state.copyWith(
+        isLoading: false,
+        isModelLoading: false,
+        stage: OcrStage.idle,
+        errorMessage: message,
+      );
+      return OcrResult.failure(errorMessage: message, type: OcrType.invoice);
+    }
 
     try {
-      final backendConfig = approvedConfig ?? await _loadBackendConfig();
-      if (!_isCurrentRecognition(operationId)) return null;
-      if (backendConfig.backendType == LlmBackendType.unset) {
-        final failure = _backendUnsetFailure(OcrType.invoice);
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: failure.errorMessage,
-        );
-        return failure;
-      }
-
-      // 确保OCR服务已初始化
-      if (!_service.isModelAvailable) {
-        logService.i(LogConfig.moduleOcr, 'OCR模型未初始化，开始初始化...');
-        await _service.initialize();
-        if (!_isCurrentRecognition(operationId)) return null;
-        // 更新状态
-        state = state.copyWith(
-          isInitialized: _service.isModelAvailable,
-          isModelAvailable: _service.isModelAvailable,
-          isModelLoading: _service.isModelLoading,
-          archNotSupported: _service.archNotSupported,
-          llmService: _service.llmService,
-        );
-      }
-
-      // Wait for model if loading (使用轮询，不阻塞主线程)
-      if (!await _waitWhileCurrent(operationId)) return null;
-
-      final llmService = _service.llmService;
-
-      // Check architecture support
-      if (backendConfig.backendType == LlmBackendType.localMnn &&
-          llmService?.archNotSupported == true) {
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
-        );
-        return OcrResult.failure(
-          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
-          type: OcrType.invoice,
-        );
-      }
-
-      if (llmService == null) {
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: 'LLM未初始化',
-        );
-        return OcrResult.failure(
-          errorMessage: 'LLM未初始化',
-          type: OcrType.invoice,
-        );
-      }
-
-      // Check if file exists
-      final file = File(pdfPath);
-      if (!await file.exists()) {
-        if (!_isCurrentRecognition(operationId)) return null;
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: 'PDF文件不存在',
-        );
-        return OcrResult.failure(
-          errorMessage: 'PDF文件不存在',
-          type: OcrType.invoice,
-        );
-      }
-
-      // Phase 1: Extract text from PDF (skip OCR for text-based PDF)
+      final pdf = ref.read(pdfServiceProvider);
       _startProgressAnimation(
         OcrStage.ocrRecognizing,
         const Duration(milliseconds: _ocrDurationMs),
         operationId,
       );
-
-      final pdfService = PdfService();
-      final isTextBased = await pdfService.isTextBasedPdf(
-        pdfPath,
-        minTextLength: 20,
-      );
+      final source = prepared != null && prepared.path == pdfPath
+          ? prepared
+          : await pdf.read(pdfPath);
       if (!_isCurrentRecognition(operationId)) return null;
+      if (source.text.isEmpty && source.pages != 1) {
+        return fail(PdfReadFailure.multipleScans.message);
+      }
+      final backend = approvedConfig ?? await _loadBackendConfig();
+      if (!_isCurrentRecognition(operationId)) return null;
+      if (backend.backendType == LlmBackendType.unset) {
+        return fail('请先选择识别方式');
+      }
+      final service = _service;
+      final llm = service.llmService;
+      if (llm == null) return fail('模型不可用，请检查模型设置');
+      if (backend.backendType == LlmBackendType.localMnn &&
+          llm.archNotSupported) {
+        return fail('此设备不支持本地模型，可改用云端或手动填写');
+      }
 
-      OcrRawResult rawResult;
-
-      if (isTextBased) {
-        // Text-based PDF: extract text directly
-        logService.d(LogConfig.moduleOcr, '检测到文本型 PDF，直接提取文本');
-        final text = await pdfService.extractTextFromPdf(pdfPath);
+      var text = source.text;
+      if (text.isEmpty) {
+        final pixels = await pdf.renderSinglePage(pdfPath);
         if (!_isCurrentRecognition(operationId)) return null;
-        // Create a simple text block from the extracted text
-        // Use dummy bounding box and confidence since we don't have position info
-        rawResult = OcrRawResult(
-          success: true,
-          textBlocks: [
-            OcrTextBlock(
-              text: text,
-              boundingBox: [
-                OcrPoint(x: 0, y: 0),
-                OcrPoint(x: 100, y: 0),
-                OcrPoint(x: 100, y: 100),
-                OcrPoint(x: 0, y: 100),
-              ],
-              confidence: 1.0,
-            ),
-          ],
-        );
-      } else {
-        // Image-based PDF: not supported
-        _stopProgressAnimation(operationId);
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: '图片型PDF暂不支持OCR识别，请上传图片或文本型PDF',
-        );
-        return OcrResult.failure(
-          errorMessage: '图片型PDF暂不支持OCR识别，请上传图片或文本型PDF',
-          type: OcrType.invoice,
-        );
+        final ready = await service.waitForInitialization();
+        if (!_isCurrentRecognition(operationId)) return null;
+        if (!ready) return fail('本机文字识别不可用，请重试或手动填写');
+        final scan = await service.recognizeRaw(pixels);
+        if (!_isCurrentRecognition(operationId)) return null;
+        text = scan.sortedText.trim();
+        if (!scan.success || text.isEmpty) return fail('未识别出文字，请上传清晰图片或手动填写');
       }
-
-      _stopProgressAnimation(operationId);
-
-      if (!rawResult.success || rawResult.fullText.isEmpty) {
-        state = state.copyWith(
-          isLoading: false,
-          isModelLoading: false,
-          stage: OcrStage.idle,
-          errorMessage: 'PDF文本提取失败',
-        );
-        return OcrResult.failure(
-          errorMessage: 'PDF文本提取失败',
-          type: OcrType.invoice,
-        );
-      }
-
-      logService.diag(
-        LogConfig.moduleOcr,
-        'PDF text length',
-        rawResult.fullText.length,
-      );
-
-      // Phase 2: LLM parsing
       _startProgressAnimation(
         OcrStage.llmParsing,
         const Duration(milliseconds: _llmDurationMs),
         operationId,
       );
-
-      final llmResult = await llmService.extractStructuredData(
-        rawResult,
+      final result = await llm.extractStructuredDataFromText(
+        text,
         OcrType.invoice,
-        approvedConfig: backendConfig,
+        approvedConfig: backend,
       );
       if (!_isCurrentRecognition(operationId)) return null;
-
-      _stopProgressAnimation(operationId);
-
       state = state.copyWith(
-        result: llmResult,
+        result: result,
         isLoading: false,
         isModelLoading: false,
         stage: OcrStage.idle,
-        progress: 1.0,
+        progress: 1,
+        errorMessage: result.errorMessage,
       );
-      return llmResult;
+      return result;
+    } on PdfReadFailure catch (error) {
+      return fail(error.message);
     } catch (e) {
-      _stopProgressAnimation(operationId);
-      if (!_isCurrentRecognition(operationId)) return null;
       logService.e(
         LogConfig.moduleOcr,
-        'PDF 识别错误',
+        'PDF 识别失败',
         e.runtimeType,
         StackTrace.current,
       );
-      state = state.copyWith(
-        isLoading: false,
-        isModelLoading: false,
-        stage: OcrStage.idle,
-        errorMessage: 'PDF识别失败: ${e.toString()}',
-      );
-      return OcrResult.failure(
-        errorMessage: 'PDF识别失败: ${e.toString()}',
-        type: OcrType.invoice,
-      );
+      return fail('PDF 识别失败，请重试或手动填写');
+    } finally {
+      _stopProgressAnimation(operationId);
     }
   }
 
@@ -1167,6 +1053,8 @@ class OcrNotifier extends Notifier<OcrState> {
     state = state.copyWith(clearError: true);
   }
 }
+
+final pdfServiceProvider = Provider<PdfService>((ref) => PdfService());
 
 /// Provider for OcrService
 final ocrServiceProvider = Provider<OcrService>((ref) {

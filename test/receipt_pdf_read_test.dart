@@ -1,0 +1,186 @@
+import 'dart:typed_data';
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart';
+
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/intake_reader.dart';
+import 'package:receipt_tamer/data/models/llm_backend.dart';
+import 'package:receipt_tamer/data/models/ocr_result.dart';
+import 'package:receipt_tamer/data/models/ocr_text_block.dart';
+import 'package:receipt_tamer/data/services/llm_service.dart';
+import 'package:receipt_tamer/data/services/ocr_service.dart';
+import 'package:receipt_tamer/data/services/pdf_service.dart';
+import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late File file;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('receipt_pdf_read_');
+    file = File('${root.path}/receipt.pdf');
+  });
+  tearDown(() => root.delete(recursive: true));
+  void writePdf({String? text, int pages = 1, bool encrypted = false}) {
+    final document = PdfDocument();
+    try {
+      if (encrypted) document.security.userPassword = 'protected';
+      for (var page = 0; page < pages; page++) {
+        final graphics = document.pages.add().graphics;
+        if (text != null) {
+          graphics.drawString(
+            text,
+            PdfStandardFont(PdfFontFamily.helvetica, 14),
+            bounds: const Rect.fromLTWH(20, 20, 350, 35),
+          );
+        }
+      }
+      file.writeAsBytesSync(document.saveSync());
+    } finally {
+      document.dispose();
+    }
+  }
+
+  test('缺失、损坏、加密文件给出不同原因，助手保留手工入口', () async {
+    final service = PdfService();
+    await expectLater(service.read(file.path), throwsA(PdfReadFailure.missing));
+    file.writeAsStringSync('not a PDF');
+    await expectLater(
+      service.read(file.path),
+      throwsA(PdfReadFailure.unreadable),
+    );
+    writePdf(text: 'invoice', encrypted: true);
+    await expectLater(
+      service.read(file.path),
+      throwsA(PdfReadFailure.encrypted),
+    );
+    final draft = await IntakeReader().read(AssistantAttachment(file.path));
+    expect(draft.error, PdfReadFailure.encrypted.message);
+    expect(draft.requiresReview, isTrue);
+  });
+
+  test('不足 20 字的原文不需要图片识别，预读结果可直接交给所选文字模型', () async {
+    writePdf(text: 'CNY 21.30');
+    final source = await PdfService().read(file.path);
+    expect(source.pages, 1);
+    expect(source.text, 'CNY 21.30');
+    final service = _TextOnlyOcr();
+    final container = ProviderContainer(
+      overrides: [ocrServiceProvider.overrideWithValue(service)],
+    );
+    addTearDown(container.dispose);
+    const config = LlmBackendConfig(backendType: LlmBackendType.localMnn);
+    final result = await container
+        .read(ocrProvider.notifier)
+        .recognizeInvoiceFromPdf(
+          file.path,
+          approvedConfig: config,
+          prepared: source,
+        );
+    expect(result?.success, isTrue);
+    expect(service.llmService.text, source.text);
+    expect(service.llmService.approved, same(config));
+    expect(container.read(ocrProvider).isLoading, isFalse);
+    expect(service.initializations, 0);
+  });
+
+  test('单页扫描件先在本机识字，即使支持多模态也只提交文字', () async {
+    writePdf();
+    final service = _ScanOcr();
+    final container = ProviderContainer(
+      overrides: [
+        ocrServiceProvider.overrideWithValue(service),
+        pdfServiceProvider.overrideWithValue(_Scanner()),
+      ],
+    );
+    addTearDown(container.dispose);
+    const config = LlmBackendConfig(
+      backendType: LlmBackendType.openAiCompatible,
+      connectionId: 'test',
+      cloud: OpenAiCompatibleConfig(
+        isMultimodal: true,
+        modelName: 'model',
+        endpoint: 'https://example.com',
+      ),
+    );
+    final result = await container
+        .read(ocrProvider.notifier)
+        .recognizeInvoiceFromPdf(file.path, approvedConfig: config);
+    expect(result?.success, isTrue);
+    expect(service.llmService.text, 'printed value');
+    expect(service.llmService.approved, same(config));
+    expect(container.read(ocrProvider).isLoading, isFalse);
+  });
+
+  test('多页无文字文件保留核对标志，不会把第一页当作整张发票', () async {
+    writePdf(pages: 2);
+    final source = await PdfService().read(file.path);
+    expect(source.pages, 2);
+    expect(source.text, isEmpty);
+    final draft = await IntakeReader().read(AssistantAttachment(file.path));
+    expect(draft.multiple, isTrue);
+    expect(draft.requiresReview, isTrue);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final result = await container
+        .read(ocrProvider.notifier)
+        .recognizeInvoiceFromPdf(file.path);
+    expect(result?.errorMessage, PdfReadFailure.multipleScans.message);
+    expect(container.read(ocrProvider).isLoading, isFalse);
+  });
+}
+
+class _TextOnlyOcr extends OcrService {
+  @override
+  final _TextModel llmService = _TextModel();
+  int initializations = 0;
+  @override
+  Future<bool> initialize() async {
+    initializations++;
+    return false;
+  }
+}
+
+class _TextModel extends LlmService {
+  String? text;
+  LlmBackendConfig? approved;
+  @override
+  Future<OcrResult> extractStructuredDataFromText(
+    String input,
+    OcrType type, {
+    LlmBackendConfig? approvedConfig,
+  }) async {
+    text = input;
+    approved = approvedConfig;
+    return OcrResult.invoiceSuccess(
+      invoiceNumber: '1',
+      invoiceDate: '2026-12-19',
+      totalAmount: 21.30,
+    );
+  }
+}
+
+class _Scanner extends PdfService {
+  @override
+  Future<Uint8List> renderSinglePage(String path) async =>
+      Uint8List.fromList([10, 20]);
+}
+
+class _ScanOcr extends _TextOnlyOcr {
+  @override
+  Future<bool> waitForInitialization() async => true;
+
+  @override
+  Future<OcrRawResult> recognizeRaw(Uint8List imageBytes) async {
+    expect(imageBytes, [10, 20]);
+    return OcrRawResultFactory.success(
+      textBlocks: const [
+        OcrTextBlock(text: 'printed value', boundingBox: [], confidence: 1),
+      ],
+    );
+  }
+}
