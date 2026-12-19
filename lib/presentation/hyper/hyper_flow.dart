@@ -172,6 +172,29 @@ class HyperRefresh extends StatefulWidget {
 
 class _HyperRefreshState extends State<HyperRefresh> {
   bool _refreshing = false;
+  var _controller = MiuixPullToRefreshController();
+  int _pointers = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onDown(PointerDownEvent event) {
+    if (_pointers++ != 0 || _refreshing) return;
+    // Miuix cancels a pending release when tapped during the spring, and
+    // leaves the header expanded. Finish that gesture without eating the tap.
+    final state = _controller.refreshState;
+    if (state != MiuixRefreshState.thresholdReached &&
+        state != MiuixRefreshState.pulling) {
+      return;
+    }
+    final previous = _controller;
+    setState(() => _controller = MiuixPullToRefreshController());
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    if (state == MiuixRefreshState.thresholdReached) _refresh();
+  }
 
   Future<void> _refresh() async {
     if (_refreshing) return;
@@ -184,14 +207,29 @@ class _HyperRefreshState extends State<HyperRefresh> {
   }
 
   @override
-  Widget build(BuildContext context) => MiuixPullToRefresh(
-    isRefreshing: _refreshing,
-    onRefresh: _refresh,
-    contentPadding: EdgeInsets.only(top: widget.edgeOffset),
-    refreshTexts: const ['下拉刷新', '松开刷新', '正在刷新', '已刷新'],
-    color: AppPalette.textSecondaryFor(context),
-    refreshTextStyle: Theme.of(context).textTheme.bodySmall!,
-    child: widget.child,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _onDown,
+    onPointerUp: (_) => _pointers--,
+    onPointerCancel: (_) => _pointers--,
+    child: MiuixPullToRefresh(
+      controller: _controller,
+      isRefreshing: _refreshing,
+      onRefresh: _refresh,
+      contentPadding: EdgeInsets.only(top: widget.edgeOffset),
+      refreshTexts: const ['下拉刷新', '松开刷新', '正在刷新', '已刷新'],
+      color: AppPalette.textSecondaryFor(context),
+      refreshTextStyle: Theme.of(context).textTheme.bodySmall!,
+      // Ballistic overscroll can arrive after pointer-up and interrupt the
+      // pull-to-refresh header while it is settling. Only actual pulls count.
+      child: NotificationListener<OverscrollNotification>(
+        onNotification: (event) =>
+            event.depth == 0 &&
+            event.dragDetails == null &&
+            event.metrics.axis == Axis.vertical &&
+            event.metrics.extentBefore == 0,
+        child: widget.child,
+      ),
+    ),
   );
 }
 
