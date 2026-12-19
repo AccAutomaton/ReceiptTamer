@@ -489,17 +489,20 @@ class _LedgerMonthHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        Text(
-          totalAmount,
-          maxLines: 1,
-          overflow: TextOverflow.fade,
-          softWrap: false,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: 20,
-            height: 1.15,
-            fontWeight: FontWeight.w500,
-            color: AppPalette.amountFor(context),
-            fontFeatures: AppTypography.tabularFigures,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            totalAmount,
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontSize: 20,
+              height: 1.15,
+              fontWeight: FontWeight.w500,
+              color: AppPalette.amountFor(context),
+              fontFeatures: AppTypography.tabularFigures,
+            ),
           ),
         ),
       ],
@@ -547,9 +550,20 @@ class _LedgerMonthHeader extends StatelessWidget {
 
               return Row(
                 children: [
-                  Expanded(child: buildMonthCopy(allowWrap: false)),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: buildMonthCopy(allowWrap: false),
+                    ),
+                  ),
                   const SizedBox(width: 12),
-                  totalCopy,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (constraints.maxWidth - 12) / 2,
+                    ),
+                    child: totalCopy,
+                  ),
                 ],
               );
             },
@@ -636,7 +650,8 @@ class LedgerEntryRow extends StatelessWidget {
               builder: (context, constraints) {
                 final scaler = MediaQuery.textScalerOf(context);
                 final useStackedLayout =
-                    constraints.maxWidth < 270 || scaler.scale(13) >= 20;
+                    constraints.maxWidth - (leading == null ? 0 : 36) < 270 ||
+                    scaler.scale(13) >= 20;
                 return useStackedLayout
                     ? _buildStacked(context)
                     : _buildInline(context);
@@ -789,8 +804,6 @@ class LedgerEntryRow extends StatelessWidget {
       children: [
         Text(
           title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.titleSmall?.copyWith(
             fontSize: 14,
             height: 1.38,
@@ -800,8 +813,6 @@ class LedgerEntryRow extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             fontSize: 11,
             height: 1.45,
@@ -825,17 +836,20 @@ class LedgerEntryRow extends StatelessWidget {
               ? const Color(0xFF63DCAB)
               : const Color(0xFF13AB7F))
         : relationColor;
-    final amountWidget = Text(
-      amount,
-      maxLines: 1,
-      overflow: TextOverflow.fade,
-      softWrap: false,
-      style: theme.textTheme.titleMedium?.copyWith(
-        fontSize: 16,
-        height: 1.15,
-        fontWeight: FontWeight.w500,
-        color: AppPalette.amountFor(context),
-        fontFeatures: AppTypography.tabularFigures,
+    final amountWidget = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        amount,
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 16,
+          height: 1.15,
+          fontWeight: FontWeight.w500,
+          color: AppPalette.amountFor(context),
+          fontFeatures: AppTypography.tabularFigures,
+        ),
       ),
     );
     final relationWidget = Row(
@@ -858,8 +872,6 @@ class LedgerEntryRow extends StatelessWidget {
         Flexible(
           child: Text(
             relationLabel,
-            maxLines: stacked ? 2 : 1,
-            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: 11,

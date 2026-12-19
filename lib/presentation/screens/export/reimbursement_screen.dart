@@ -319,6 +319,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         wrapTopInSurface: false,
         wrapBottomInSurface: false,
         topMargin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+        navigationGap: GlassNavigationBar.gap,
         bottomMargin: EdgeInsets.fromLTRB(
           14,
           0,

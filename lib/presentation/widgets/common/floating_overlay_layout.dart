@@ -18,6 +18,7 @@ class FloatingOverlayLayout extends StatefulWidget {
     this.overlayPadding = const EdgeInsets.all(12),
     this.topSpacing = 8,
     this.bottomSpacing = 8,
+    this.navigationGap = 0,
     this.fadeTop = true,
     this.wrapTopInSurface = true,
     this.wrapBottomInSurface = true,
@@ -31,6 +32,10 @@ class FloatingOverlayLayout extends StatefulWidget {
   final EdgeInsetsGeometry overlayPadding;
   final double topSpacing;
   final double bottomSpacing;
+
+  /// A second floating surface (the main navigation) sits below this one.
+  /// Soften only the sliver of text between the two, before drawing either.
+  final double navigationGap;
   final bool fadeTop;
   final bool wrapTopInSurface;
   final bool wrapBottomInSurface;
@@ -60,6 +65,7 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
       bottom: widget.bottom == null ? 0 : _bottomHeight + widget.bottomSpacing,
     );
 
+    final bottomMargin = _bottomMarginFor(context);
     return Stack(
       children: [
         Positioned.fill(
@@ -87,6 +93,14 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
               ),
             ),
           ),
+        if (widget.bottom != null && widget.navigationGap > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: bottomMargin.bottom - widget.navigationGap - 16,
+            height: 32 + widget.navigationGap,
+            child: const IgnorePointer(child: _NavigationGap()),
+          ),
         if (widget.bottom != null)
           Positioned(
             left: 0,
@@ -96,7 +110,7 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
               onChange: _setBottomSize,
               child: _buildOverlay(
                 context: context,
-                margin: _bottomMarginFor(context),
+                margin: bottomMargin,
                 child: widget.bottom!,
                 wrapInSurface: widget.wrapBottomInSurface,
               ),
@@ -144,13 +158,38 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
     );
   }
 
-  EdgeInsetsGeometry _bottomMarginFor(BuildContext context) {
+  EdgeInsets _bottomMarginFor(BuildContext context) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    if (bottomInset == 0) return widget.bottomMargin;
 
     final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
     final margin = widget.bottomMargin.resolve(textDirection);
     return margin.copyWith(bottom: margin.bottom + bottomInset);
+  }
+}
+
+class _NavigationGap extends StatelessWidget {
+  const _NavigationGap();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final tint = Color.lerp(
+      colors.surface,
+      colors.surfaceContainerHighest,
+      0.19,
+    )!;
+    final clear = tint.withValues(alpha: 0);
+    final soft = tint.withValues(alpha: 0.62);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [clear, soft, soft, clear],
+          stops: const [0, 0.36, 0.64, 1],
+        ),
+      ),
+    );
   }
 }
 

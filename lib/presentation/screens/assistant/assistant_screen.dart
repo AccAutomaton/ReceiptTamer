@@ -706,7 +706,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final inset = ime ? 8.0 : GlassNavigationBar.overlayMargin(context) + 2;
+    const composerSpacing = 2.0;
+    final gap = ime ? 0.0 : GlassNavigationBar.gap + composerSpacing;
+    final inset = ime
+        ? 8.0
+        : GlassNavigationBar.overlayMargin(context) + composerSpacing;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -728,6 +732,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           fadeTop: false,
                           wrapBottomInSurface: false,
                           bottomSpacing: 12,
+                          navigationGap: gap,
                           bottomMargin: EdgeInsets.only(bottom: inset),
                           bottom: _composer(
                             constraints.maxHeight - inset < 280,

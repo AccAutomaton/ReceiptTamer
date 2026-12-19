@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
@@ -452,6 +453,17 @@ void main() {
       expect(find.text('10'), findsOneWidget);
       expect(find.text('日'), findsOneWidget);
       expect(find.text('开票'), findsNothing);
+      for (final label in [
+        '青禾餐饮管理有限公司职工餐厅测试店',
+        '#23891000000000000000',
+        '云帆城市服务有限公司测试销售分部',
+        '发票号 04400000000000009801',
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(label),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      }
     }
   });
 }
