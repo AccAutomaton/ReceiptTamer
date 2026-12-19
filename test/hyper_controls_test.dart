@@ -10,6 +10,45 @@ import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 void main() {
+  testWidgets('读屏把工具键与相邻标题分开，文字按钮只有一个操作目标', (tester) async {
+    var presses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('本机记录')),
+                  HyperIconAction(
+                    tooltip: '查看规则',
+                    icon: const HyperIcon(Icons.info_outline),
+                    onPressed: () => presses++,
+                  ),
+                ],
+              ),
+              HyperAction(
+                onPressed: () => presses++,
+                child: const Text('确认保存'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final label in ['查看规则', '确认保存']) {
+      final finder = find.semantics.byLabel(label);
+      expect(finder, findsOneWidget);
+      expect(
+        finder.evaluate().single.getSemanticsData().flagsCollection.isButton,
+        isTrue,
+      );
+      tester.semantics.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    expect(presses, 2);
+  });
+
   testWidgets('读屏和触摸提示共用文案，长按不触发主操作，帮助可点按', (tester) async {
     int pressed = 0;
     await tester.pumpWidget(

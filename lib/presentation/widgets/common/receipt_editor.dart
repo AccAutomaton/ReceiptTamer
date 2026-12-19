@@ -215,7 +215,7 @@ class ReceiptEditor extends StatelessWidget {
                   ),
                 for (final (index, field) in fields.indexed) ...[
                   if (index > 0) const SizedBox(height: 16),
-                  field,
+                  Semantics(container: true, child: field),
                 ],
               ],
             ),
@@ -241,8 +241,12 @@ class _OriginalAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
+      excludeSemantics: true,
       button: true,
       enabled: onPressed != null,
+      onTap: onPressed,
+      label: label,
       hint: hint,
       child: HyperPress(
         onTap: onPressed,

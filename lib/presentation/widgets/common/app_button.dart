@@ -58,6 +58,7 @@ class AppButton extends StatelessWidget {
     };
     return _applyWidth(
       HyperAction(
+        semanticLabel: text,
         tone: tone,
         onPressed: isLoading ? onPressedWhileLoading : onPressed,
         onLongPress: onLongPress,

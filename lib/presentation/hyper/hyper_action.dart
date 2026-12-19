@@ -20,6 +20,7 @@ class HyperAction extends StatelessWidget {
     super.key,
     required this.onPressed,
     required this.child,
+    this.semanticLabel,
     this.tone = HyperTone.primary,
     this.icon,
     this.onLongPress,
@@ -34,6 +35,7 @@ class HyperAction extends StatelessWidget {
 
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
+  final String? semanticLabel;
   final HyperTone tone;
   final Widget child;
   final Widget? icon;
@@ -144,7 +146,23 @@ class HyperAction extends StatelessWidget {
     if (onPressed != null && onLongPress != null) {
       body = GestureDetector(onLongPress: onLongPress, child: body);
     }
-    return body;
+    final name =
+        semanticLabel ??
+        switch (child) {
+          Text(:final data, :final semanticsLabel) => semanticsLabel ?? data,
+          _ => null,
+        };
+    if (name == null) return MergeSemantics(child: body);
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: onPressed != null,
+      label: name,
+      excludeSemantics: true,
+      onTap: onPressed,
+      onLongPress: onPressed == null ? null : onLongPress,
+      child: body,
+    );
   }
 }
 
@@ -261,6 +279,7 @@ class HyperIconAction extends StatelessWidget {
     }
     if (tooltip != null) {
       result = Semantics(
+        container: true,
         button: true,
         enabled: enabled,
         label: tooltip,

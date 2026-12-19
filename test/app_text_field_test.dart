@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,40 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
+  testWidgets('读屏可独立选择日期，取消不填入日期，外部更新会读出新值', (tester) async {
+    final date = TextEditingController();
+    addTearDown(date.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Column(
+            children: [
+              const AppAmountField(label: '实付金额', required: true),
+              AppDateField(label: '日期', required: true, controller: date),
+              const AppTextField(label: '订单号'),
+            ],
+          ),
+        ),
+      ),
+    );
+    final picker = find.bySemanticsLabel('日期，必填');
+    final node = tester.getSemantics(picker);
+    final data = node.getSemanticsData();
+    expect(data.flagsCollection.isButton, isTrue);
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(data.value, '选择日期');
+    expect(node.rect.height, greaterThanOrEqualTo(48));
+    tester.semantics.tap(find.semantics.byLabel('日期，必填'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(date.text, isEmpty);
+    date.text = '2026年7月12日 星期日';
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(picker).getSemanticsData().value, date.text);
+  });
+
   testWidgets('AppTextField suffix IconButton uses plain field styling', (
     tester,
   ) async {

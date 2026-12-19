@@ -265,15 +265,49 @@ class _AppTextFieldState extends State<AppTextField> {
               ),
             ),
           );
+    // A read-only, empty text field may drop out of the Android semantics
+    // tree. Expose the picker as one action, including its current value.
+    final picker =
+        widget.readOnly && !widget.obscureText && widget.suffixIcon == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.label != null) ...[
-          _buildLabel(theme, colorScheme),
+          ExcludeSemantics(
+            excluding: picker,
+            child: Semantics(
+              container: true,
+              child: _buildLabel(theme, colorScheme),
+            ),
+          ),
           const SizedBox(height: 7),
         ],
-        field,
+        if (picker)
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _effectiveController,
+            child: field,
+            builder: (context, value, child) => Semantics(
+              container: true,
+              excludeSemantics: true,
+              enabled: widget.enabled && widget.onTap != null,
+              button: true,
+              label: [
+                if (widget.label != null)
+                  widget.label!
+                else if (widget.hint != null)
+                  widget.hint!,
+                if (widget.required) '必填',
+              ].join('，'),
+              value: value.text.isEmpty && widget.label != null
+                  ? widget.hint
+                  : value.text,
+              onTap: widget.enabled ? widget.onTap : null,
+              child: child,
+            ),
+          )
+        else
+          field,
         if (widget.errorText != null || widget.helperText != null)
           Padding(
             padding: const EdgeInsets.only(left: 10, top: 6),
