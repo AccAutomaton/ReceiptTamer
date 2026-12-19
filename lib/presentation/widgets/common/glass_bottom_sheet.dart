@@ -2,6 +2,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
@@ -150,27 +151,62 @@ class GlassActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return MiuixArrowPreference(
-      title: title,
-      startAction: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 7),
-        child: FeatureIcon(icon, color: color, size: 38),
-      ),
-      insideMargin: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      endActions: value == null
-          ? null
-          : [
-              Flexible(
-                child: Text(
-                  value!,
-                  textAlign: TextAlign.end,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+    final leading = Padding(
+      padding: const EdgeInsetsDirectional.only(end: 7),
+      child: FeatureIcon(icon, color: color, size: 38),
+    );
+    const inset = EdgeInsets.symmetric(horizontal: 10, vertical: 12);
+    if (value == null) {
+      return MiuixArrowPreference(
+        title: title,
+        startAction: leading,
+        insideMargin: inset,
+        onClick: onTap,
+      );
+    }
+    // Give both strings their intrinsic widths before falling back to two
+    // rows. Independent flex columns can break both strings at the same time.
+    return MiuixBasicComponent(
+      insideMargin: inset,
+      startAction: leading,
+      onClick: onTap,
+      role: MiuixBasicComponentRole.button,
+      content: [
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                value!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
-      onClick: onTap,
+          ),
+        ),
+      ],
+      endActions: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 5),
+          child: HyperIcon(
+            Icons.chevron_right,
+            size: 17,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

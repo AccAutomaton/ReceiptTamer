@@ -27,12 +27,53 @@ void main() {
     await tester.tap(find.text('选择方式'));
     await tester.pumpAndSettle();
 
-    expect(find.text('纯手工'), findsOneWidget);
-    expect(find.text('本地模型'), findsOneWidget);
-    expect(find.text('云端模型'), findsOneWidget);
-    expect(find.textContaining('不调用模型'), findsOneWidget);
-    expect(find.textContaining('全程在本机处理'), findsOneWidget);
-    expect(find.textContaining('可能产生服务商费用'), findsOneWidget);
+    expect(find.text('手动填写').hitTestable(), findsOneWidget);
+    expect(find.text('本机识别').hitTestable(), findsOneWidget);
+    expect(find.text('云端识别').hitTestable(), findsOneWidget);
+    expect(find.textContaining('授权后上传，可能收费'), findsOneWidget);
+    await tester.tap(find.text('手动填写'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择录入方式'), findsNothing);
+  });
+
+  testWidgets('小屏大字下云端录入与授权费用各占完整行，仍可选择', (tester) async {
+    tester.view.physicalSize = const Size(320, 650);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AiAnalysisChoice? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.85)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async {
+                result = await showAiAnalysisChoiceDialog(context);
+              },
+              child: const Text('选择方式'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('选择方式'));
+    await tester.pumpAndSettle();
+    final cloud = find.text('云端识别');
+    final cost = find.text('授权后上传，可能收费');
+    expect(
+      tester.getTopLeft(cost).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(cloud).dy),
+    );
+    expect(tester.getSize(cloud).height, lessThan(60));
+    await tester.tap(cloud);
+    await tester.pumpAndSettle();
+    expect(result, AiAnalysisChoice.cloud);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('自定义模型上传前明确显示所选服务地址与模型', (tester) async {

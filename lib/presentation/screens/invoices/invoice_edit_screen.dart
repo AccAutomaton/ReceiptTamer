@@ -11,13 +11,11 @@ import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
-import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/image_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
-import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
@@ -26,7 +24,6 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/order_selector_screen.dart';
-import 'package:receipt_tamer/presentation/utils/ai_use_disclosure.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
@@ -34,6 +31,7 @@ import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dial
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
 
@@ -75,6 +73,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   final _formKey = GlobalKey<FormState>();
   final _invoiceNumberController = TextEditingController();
   final _amountController = TextEditingController();
+  final _amountFocus = FocusNode();
+  bool _preparing = false;
   final _sellerNameController = TextEditingController();
 
   DateTime? _invoiceDate;
@@ -154,6 +154,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   @override
   void dispose() {
     _invoiceNumberController.dispose();
+    _amountFocus.dispose();
     _amountController.dispose();
     _sellerNameController.dispose();
     super.dispose();
@@ -295,103 +296,49 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _handleOCR() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final filePath = _filePath;
-    if (filePath == null || filePath.isEmpty) {
-      AppNotice.warning(context, '请先选择图片或PDF');
-      return;
-    }
-
-    logService.i(LogConfig.moduleUi, '开始发票 OCR 识别');
-
-    final backendConfig = await _ensureAiBackendConfigured();
-    if (backendConfig == null || !mounted) return;
-
-    final isPdf = _isPdf;
-    final sendsImage = !isPdf && backendConfig.cloud.isMultimodal;
-    final uploadAllowed = await confirmCloudUploadIfNeeded(
-      context,
-      config: backendConfig,
-      content: sendsImage
-          ? CloudUploadContent.invoiceImage
-          : CloudUploadContent.invoiceText,
-    );
-    if (!uploadAllowed ||
-        !mounted ||
-        _filePath != filePath ||
-        _isPdf != isPdf) {
-      return;
-    }
-
-    // Show progress dialog (handles both image and PDF)
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => PopScope(
-          canPop: false,
-          child: _InvoiceOcrProgressDialog(
-            filePath: filePath,
-            approvedConfig: backendConfig,
-            isPdf: isPdf,
-            onResult: (ocrResult) {
-              if (ocrResult?.success == true) {
-                setState(() {
-                  _hasOcrResult = true;
-                  if (ocrResult?.invoiceNumber != null &&
-                      ocrResult!.invoiceNumber!.isNotEmpty) {
-                    _invoiceNumberController.text = ocrResult.invoiceNumber!;
-                  }
-                  if (ocrResult?.totalAmount != null &&
-                      ocrResult!.totalAmount! > 0) {
-                    _amountController.text = ocrResult.totalAmount!
-                        .toStringAsFixed(2);
-                  }
-                  if (ocrResult?.invoiceDate != null &&
-                      ocrResult!.invoiceDate!.isNotEmpty) {
-                    _invoiceDate = DateTime.tryParse(ocrResult.invoiceDate!);
-                  }
-                  if (ocrResult?.sellerName != null &&
-                      ocrResult!.sellerName!.isNotEmpty) {
-                    _sellerNameController.text = ocrResult.sellerName!;
-                  }
-                });
-                logService.i(LogConfig.moduleUi, '发票 OCR 识别成功');
-                AppNotice.success(context, 'OCR 识别成功');
-              } else {
-                AppNotice.error(context, ocrResult?.errorMessage ?? 'OCR 识别失败');
-              }
-            },
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<LlmBackendConfig?> _ensureAiBackendConfigured() async {
-    final config = await LlmConfigService().load();
-    if (config.backendType != LlmBackendType.unset) return config;
-    if (!mounted) return null;
-
-    final choice = await showAiAnalysisChoiceDialog(context);
-    if (!mounted || choice == null) return null;
-    if (choice == AiAnalysisChoice.manual) {
-      if (mounted) {
-        AppNotice.info(context, '已选择手工录入，可直接填写并保存');
+    if (_preparing || _saveInProgress) return;
+    final request = _loadRequest;
+    setState(() => _preparing = true);
+    try {
+      if (_filePath == null || _filePath!.isEmpty) await _pickFile();
+      final path = _filePath;
+      if (!mounted || path == null || path.isEmpty || request != _loadRequest) {
+        return;
       }
-      return null;
-    }
+      bool current() => request == _loadRequest && _filePath == path;
+      final ocrResult = await recognizeReceipt(
+        context,
+        ref,
+        path: path,
+        type: OcrType.invoice,
+        manualFocus: _amountFocus,
+        current: current,
+        isPdf: _isPdf,
+      );
+      if (!mounted || !current() || ocrResult == null) return;
+      setState(() {
+        _hasOcrResult = true;
+        if (ocrResult.invoiceNumber != null &&
+            ocrResult.invoiceNumber!.isNotEmpty) {
+          _invoiceNumberController.text = ocrResult.invoiceNumber!;
+        }
+        if (ocrResult.totalAmount != null && ocrResult.totalAmount! > 0) {
+          _amountController.text = ocrResult.totalAmount!.toStringAsFixed(2);
+        }
+        if (ocrResult.invoiceDate != null &&
+            ocrResult.invoiceDate!.isNotEmpty) {
+          _invoiceDate =
+              DateTime.tryParse(ocrResult.invoiceDate!) ?? _invoiceDate;
+        }
+        if (ocrResult.sellerName != null && ocrResult.sellerName!.isNotEmpty) {
+          _sellerNameController.text = ocrResult.sellerName!;
+        }
+      });
 
-    await context.push(
-      choice == AiAnalysisChoice.cloud
-          ? '/settings/model-management?section=provider'
-          : '/settings/model-management',
-    );
-    if (!mounted) return null;
-    final updatedConfig = await LlmConfigService().load();
-    return updatedConfig.backendType == LlmBackendType.unset
-        ? null
-        : updatedConfig;
+      AppNotice.success(context, '识别完成');
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
   }
 
   void _showOrderSelector() async {
@@ -785,6 +732,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       saving: _isLoading,
       onSave: _handleSave,
       onPick: _pickFile,
+      preparing: _preparing,
       onRecognize: _handleOCR,
       original: _filePath == null || _filePath!.isEmpty
           ? null
@@ -821,6 +769,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           hint: '0.00',
           emphasized: true,
           controller: _amountController,
+          focusNode: _amountFocus,
           required: true,
         ),
         AppDateField(
@@ -856,89 +805,4 @@ class _FilePickResult {
   final bool isPdf;
 
   _FilePickResult(this.imageSource, this.isPdf);
-}
-
-/// Invoice OCR progress dialog widget
-class _InvoiceOcrProgressDialog extends ConsumerStatefulWidget {
-  final String filePath;
-  final bool isPdf;
-  final LlmBackendConfig approvedConfig;
-  final void Function(OcrResult?) onResult;
-
-  const _InvoiceOcrProgressDialog({
-    required this.filePath,
-    required this.isPdf,
-    required this.approvedConfig,
-    required this.onResult,
-  });
-
-  @override
-  ConsumerState<_InvoiceOcrProgressDialog> createState() =>
-      _InvoiceOcrProgressDialogState();
-}
-
-class _InvoiceOcrProgressDialogState
-    extends ConsumerState<_InvoiceOcrProgressDialog> {
-  bool _started = false;
-  bool _cancelled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Start OCR after the dialog is built
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _startOcr();
-    });
-  }
-
-  Future<void> _startOcr() async {
-    if (_started) return;
-    _started = true;
-
-    final OcrResult? result;
-    if (widget.isPdf) {
-      // PDF file: use PDF recognition
-      result = await ref
-          .read(ocrProvider.notifier)
-          .recognizeInvoiceFromPdf(
-            widget.filePath,
-            approvedConfig: widget.approvedConfig,
-          );
-    } else {
-      // Image file: use image recognition
-      result = await ref
-          .read(ocrProvider.notifier)
-          .recognizeInvoiceWithProgress(
-            widget.filePath,
-            approvedConfig: widget.approvedConfig,
-          );
-    }
-
-    if (_cancelled) {
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-      return;
-    }
-
-    if (mounted) {
-      Navigator.of(context).pop();
-      widget.onResult(result);
-    }
-  }
-
-  void _handleCancel() {
-    if (_cancelled) return;
-    setState(() {
-      _cancelled = true;
-    });
-    ref.read(ocrProvider.notifier).cancelRecognition();
-  }
-
-  @override
-  Widget build(BuildContext context) => ReceiptRecognitionStatus(
-    ocr: ref.watch(ocrProvider),
-    cancelled: _cancelled,
-    onCancel: _handleCancel,
-  );
 }

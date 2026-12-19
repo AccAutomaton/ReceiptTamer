@@ -36,6 +36,7 @@ class ReceiptEditor extends StatelessWidget {
     required this.onSave,
     required this.onPick,
     required this.onRecognize,
+    required this.preparing,
     required this.fields,
     this.original,
     this.relations,
@@ -52,6 +53,7 @@ class ReceiptEditor extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onPick;
   final VoidCallback onRecognize;
+  final bool preparing;
   final Widget? original;
   final Widget? relations;
   final List<Widget> fields;
@@ -80,7 +82,8 @@ class ReceiptEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final tight = media.viewInsets.bottom > 0 || media.size.height < 450;
-    final busy = ocr.isLoading || ocr.isModelLoading;
+    final checking = preparing && ModalRoute.isCurrentOf(context) != false;
+    final busy = checking || ocr.isLoading || ocr.isModelLoading;
     final scheme = Theme.of(context).colorScheme;
     final source = invoice ? '发票文件' : '订单图片';
     final form = Form(
@@ -156,7 +159,9 @@ class ReceiptEditor extends StatelessWidget {
                         onPressed: saving || busy ? null : onPick,
                       );
                       final recognize = _OriginalAction(
-                        label: ocr.isLoading
+                        label: checking && !ocr.isLoading
+                            ? '准备识别…'
+                            : ocr.isLoading
                             ? 'OCR 识别中…'
                             : ocr.isModelLoading
                             ? '模型加载中…'
@@ -312,7 +317,7 @@ class ReceiptEditor extends StatelessWidget {
           child: form!,
         );
       },
-      child: AbsorbPointer(absorbing: saving, child: form),
+      child: AbsorbPointer(absorbing: saving || preparing, child: form),
     );
   }
 }
@@ -439,10 +444,12 @@ class ReceiptRecognitionStatus extends StatelessWidget {
     super.key,
     required this.ocr,
     required this.cancelled,
+    required this.cloud,
     required this.onCancel,
   });
   final OcrState ocr;
   final bool cancelled;
+  final bool cloud;
   final VoidCallback onCancel;
   @override
   Widget build(BuildContext context) {
@@ -514,7 +521,7 @@ class ReceiptRecognitionStatus extends StatelessWidget {
           ),
           if (cancelled) ...[
             const SizedBox(height: 14),
-            const Text('结果不会写入表单。底层任务结束前将保持此窗口。已发出的云端请求仍可能产生费用。'),
+            Text(cloud ? '结果不会写入表单。已发出的云端请求仍可能产生费用。' : '结果不会写入表单。'),
           ],
         ],
       ),

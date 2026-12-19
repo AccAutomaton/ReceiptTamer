@@ -1,53 +1,61 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 
 import '../../data/models/llm_backend.dart';
 import '../../data/services/ai_use_disclosure_service.dart';
 import '../widgets/common/app_notice.dart';
+import '../widgets/common/feature_icon.dart';
 import '../widgets/common/glass_alert_dialog.dart';
+import '../widgets/common/glass_bottom_sheet.dart';
 
 enum AiAnalysisChoice { manual, local, cloud }
 
 enum CloudUploadContent { orderImage, orderText, invoiceImage, invoiceText }
 
 Future<AiAnalysisChoice?> showAiAnalysisChoiceDialog(BuildContext context) {
-  return showDialog<AiAnalysisChoice>(
+  return showGlassContentBottomSheet<AiAnalysisChoice>(
     context: context,
-    builder: (dialogContext) => GlassAlertDialog(
-      title: const Text('选择录入方式'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _AiChoiceTile(
-            icon: Icons.edit_note,
-            title: '纯手工',
-            description: '直接填写，不调用模型',
-            onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.manual),
-          ),
-          _AiChoiceTile(
-            icon: Icons.phone_android,
-            title: '本地模型',
-            description: '全程在本机处理',
-            onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.local),
-          ),
-          _AiChoiceTile(
-            icon: Icons.cloud_outlined,
-            title: '云端模型',
-            description: '经确认后上传，可能产生服务商费用',
-            onTap: () => Navigator.pop(dialogContext, AiAnalysisChoice.cloud),
-          ),
-        ],
-      ),
-      actions: [
-        HyperAction(
-          tone: HyperTone.text,
-          onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('返回'),
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                '选择录入方式',
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+            ),
+            GlassActionTile(
+              icon: Icons.edit_note,
+              title: '手动填写',
+              onTap: () => Navigator.pop(sheet, AiAnalysisChoice.manual),
+            ),
+            GlassActionTile(
+              icon: Icons.phone_android,
+              color: FeatureIcon.jade,
+              title: '本机识别',
+              onTap: () => Navigator.pop(sheet, AiAnalysisChoice.local),
+            ),
+            GlassActionTile(
+              icon: Icons.cloud_outlined,
+              color: FeatureIcon.indigo,
+              title: '云端识别',
+              value: '授权后上传，可能收费',
+              onTap: () => Navigator.pop(sheet, AiAnalysisChoice.cloud),
+            ),
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: () => Navigator.pop(sheet),
+              child: const Text('返回'),
+            ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }
@@ -139,30 +147,4 @@ String _privacyDescription(CloudUploadContent content) {
     CloudUploadContent.orderText ||
     CloudUploadContent.invoiceText => '发送内容可能包含单号、商家、日期和金额等信息。',
   };
-}
-
-class _AiChoiceTile extends StatelessWidget {
-  const _AiChoiceTile({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return HyperPreference(
-      contentPadding: EdgeInsets.zero,
-      leading: HyperIcon(icon, color: Theme.of(context).colorScheme.primary),
-      title: Text(title),
-      detail: Text(description),
-      trailing: const HyperIcon(Icons.chevron_right),
-      onTap: onTap,
-    );
-  }
 }
