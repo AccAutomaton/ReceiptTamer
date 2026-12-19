@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
@@ -341,7 +342,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               const SizedBox(height: 16),
               _usage(theme, _month ? account.month : account.today),
               const SizedBox(height: 14),
-              const Divider(),
+              const HyperDivider(),
               Padding(
                 padding: const EdgeInsets.only(top: 12, bottom: 4),
                 child: Row(
@@ -390,7 +391,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                   child: const Text('撤销表单上传授权'),
                 ),
               ),
-              const Divider(),
+              const HyperDivider(),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 children: [
@@ -417,7 +418,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
             ],
             if (account != null && account.hasLegacy) ...[
               const SizedBox(height: 12),
-              const Divider(),
+              const HyperDivider(),
               const SizedBox(height: 12),
               Text('旧连接已停用', style: theme.textTheme.titleMedium),
               Text(

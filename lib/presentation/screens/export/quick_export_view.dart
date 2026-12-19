@@ -5,6 +5,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -139,7 +140,7 @@ class QuickExportView extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (index != 0)
-                                    const Divider(
+                                    const HyperDivider(
                                       height: 1,
                                       thickness: 0.5,
                                       indent: 48,

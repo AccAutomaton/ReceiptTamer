@@ -9,6 +9,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -369,7 +370,7 @@ class _RewindScreenState extends State<RewindScreen> {
               ],
             ),
             for (final entry in group) ...[
-              const Divider(),
+              const HyperDivider(),
               Text(entry.label),
               Align(
                 alignment: AlignmentDirectional.centerEnd,

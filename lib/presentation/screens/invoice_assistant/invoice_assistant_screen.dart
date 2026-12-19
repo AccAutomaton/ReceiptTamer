@@ -9,6 +9,7 @@ import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
@@ -384,7 +385,7 @@ class _ShopSummaryCard extends StatelessWidget {
             ),
           ),
           if (isExpanded) ...[
-            const Divider(height: 1),
+            const HyperDivider(height: 1),
             if (isLoading)
               const Padding(
                 padding: EdgeInsets.all(18),

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
@@ -64,7 +65,7 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
                 color: FeatureIcon.blue,
                 title: '根据订单清理',
               ),
-              const Divider(indent: 64, endIndent: 16, height: 1),
+              const HyperDivider(indent: 64, endIndent: 16, height: 1),
               _modeOption(
                 mode: CleanupMode.invoices,
                 icon: Icons.article_rounded,

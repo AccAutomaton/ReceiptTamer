@@ -8,6 +8,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -292,7 +293,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
                 const SizedBox(height: 8),
                 Text('备份应用版本: ${metadata.appVersion}'),
                 Text('当前应用版本: $_currentAppVersion'),
-                const Divider(),
+                const HyperDivider(),
                 Text('备份数据库版本: ${metadata.databaseVersion}'),
                 Text('当前数据库版本: ${BackupService().databaseVersion}'),
                 const SizedBox(height: 16),

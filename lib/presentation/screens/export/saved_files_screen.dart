@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -255,7 +256,7 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
 
         // Divider between directories and files
         if (_directories.isNotEmpty && _files.isNotEmpty)
-          const Divider(height: 1),
+          const HyperDivider(height: 1),
 
         // File list
         ..._files.map((file) => _buildFileItem(file, theme)),

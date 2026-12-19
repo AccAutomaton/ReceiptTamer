@@ -5,6 +5,7 @@ import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -87,7 +88,7 @@ class _SettingsState extends State<_Settings> {
             if (_error != null)
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
             const SizedBox(height: 12),
-            const Divider(),
+            const HyperDivider(),
             HyperPreference(
               contentPadding: EdgeInsets.zero,
               leading: const HyperIcon(Icons.auto_awesome_outlined),

@@ -2,6 +2,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 
 import '../../hyper/hyper_icon.dart';
 import '../../hyper/hyper_press.dart';
@@ -237,7 +238,7 @@ class LedgerMonthSheet extends StatelessWidget {
           ),
           for (var index = 0; index < entries.length; index++) ...[
             if (index > 0)
-              Divider(
+              HyperDivider(
                 height: 1,
                 thickness: 0.5,
                 indent: 68,
@@ -439,7 +440,7 @@ class _LedgerMonthEntries extends StatelessWidget {
         children: [
           for (var index = 0; index < entries.length; index++) ...[
             if (index > 0)
-              Divider(
+              HyperDivider(
                 height: 1,
                 thickness: 0.5,
                 indent: 68,

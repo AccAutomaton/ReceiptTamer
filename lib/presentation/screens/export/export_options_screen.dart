@@ -15,6 +15,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -203,7 +204,8 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       child: Column(
         children: [
           for (var index = 0; index < rows.length; index++) ...[
-            if (index > 0) const Divider(indent: 16, endIndent: 16, height: 1),
+            if (index > 0)
+              const HyperDivider(indent: 16, endIndent: 16, height: 1),
             rows[index],
           ],
         ],

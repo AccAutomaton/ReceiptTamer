@@ -4,6 +4,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 class InvoiceRelationTransferItem {
@@ -53,7 +54,7 @@ Future<bool> showInvoiceRelationTransferDialog({
           const SizedBox(height: 16),
           for (final item in items) ...[
             _TransferLine(item: item, targetLabel: targetLabel),
-            if (item != items.last) const Divider(height: 20),
+            if (item != items.last) const HyperDivider(height: 20),
           ],
           const SizedBox(height: 12),
           Text(

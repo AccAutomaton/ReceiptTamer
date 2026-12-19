@@ -7,6 +7,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -423,7 +424,7 @@ class _LearningScreenState extends State<LearningScreen> {
                   ),
                   Text(seller.reason),
                   if (!state.autoSave) const Text('自动保存已关闭。授权后只在预览中预选，仍需你确认。'),
-                  const Divider(height: 26),
+                  const HyperDivider(height: 26),
                   Text(
                     '近 180 天已核实 ${seller.trusted} 张发票',
                     style: text.titleSmall,
@@ -479,7 +480,7 @@ class _LearningScreenState extends State<LearningScreen> {
           Text(
             '开票 ${DateFormatter.formatStorage(bill.date)} · ${history.trusted ? '已核实' : '待核实'}',
           ),
-          const Divider(height: 24),
+          const HyperDivider(height: 24),
           for (final order in history.orders) ...[
             Text(
               '订单 #${order.key} · ${order.name.isEmpty ? '店铺不明' : order.name}',

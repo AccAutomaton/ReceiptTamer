@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -180,7 +181,7 @@ class AssistantAttachments extends StatelessWidget {
             children: [
               for (final file in items) ...[
                 if (file != items.first)
-                  Divider(
+                  HyperDivider(
                     height: 1,
                     indent: 52,
                     color: AppEntityTokens.borderFor(context),

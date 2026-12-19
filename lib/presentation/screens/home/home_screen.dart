@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
@@ -656,7 +657,7 @@ class _RecentOrders extends StatelessWidget {
               else
                 for (var index = 0; index < items.length; index++) ...[
                   if (index > 0)
-                    Divider(
+                    HyperDivider(
                       height: 1,
                       thickness: 0.5,
                       indent: 64,

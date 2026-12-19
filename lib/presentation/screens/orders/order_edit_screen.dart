@@ -21,6 +21,7 @@ import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -348,7 +349,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-            const Divider(height: 1),
+            const HyperDivider(height: 1),
             if (_shopNameOptions.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(32),

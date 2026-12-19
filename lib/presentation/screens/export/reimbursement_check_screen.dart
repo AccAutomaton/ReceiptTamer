@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
@@ -236,7 +237,7 @@ class _CheckContent extends StatelessWidget {
                             ),
                     ),
                     if (index != state.unlinkedOrders.take(5).length - 1)
-                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      const HyperDivider(height: 1, indent: 16, endIndent: 16),
                   ],
                   Padding(
                     padding: const EdgeInsets.all(10),
