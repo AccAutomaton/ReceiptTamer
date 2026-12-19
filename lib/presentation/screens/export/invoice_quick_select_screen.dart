@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -64,8 +64,7 @@ class _InvoiceQuickSelectScreenState
 
   // Export options
   bool _showTimeLabel = false; // Show time label on invoices (默认不标注)
-  bool _addRemark = false; // 新增：是否添加备注
-  String? _remarkContent; // 新增：备注内容
+  String? _remarkContent;
 
   @override
   void initState() {
@@ -220,51 +219,6 @@ class _InvoiceQuickSelectScreenState
     _loadInvoices();
   }
 
-  /// Show dialog for inputting invoice remark
-  Future<void> _showRemarkDialog() async {
-    final controller = TextEditingController(text: _remarkContent ?? '');
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('发票备注'),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: '请输入备注内容',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          maxLength: 50,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // 取消不返回值
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-
-    if (mounted) {
-      setState(() {
-        if (result != null && result.trim().isNotEmpty) {
-          // 用户点击确定并输入了内容
-          _addRemark = true;
-          _remarkContent = result.trim();
-        } else {
-          // 用户点击取消或输入了空内容
-          _addRemark = false;
-          _remarkContent = null;
-        }
-      });
-    }
-  }
-
   Future<void> _confirmAndExport() async {
     if (_selection.isEmpty) {
       AppNotice.warning(
@@ -337,7 +291,7 @@ class _InvoiceQuickSelectScreenState
             ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId),
         getOrderById: (orderId) =>
             ref.read(orderProvider.notifier).getOrderById(orderId),
-        remark: _addRemark ? _remarkContent : null,
+        remark: _remarkContent,
       );
 
       final validation = await InvoiceExportService.validateAttachments(
@@ -374,7 +328,7 @@ class _InvoiceQuickSelectScreenState
         outputPath: workingPath,
         getFilePath: (path) => path,
         showTimeLabel: _showTimeLabel,
-        showRemark: _addRemark,
+        showRemark: _remarkContent != null,
       );
 
       // Copy to download directory
@@ -587,7 +541,11 @@ class _InvoiceQuickSelectScreenState
         const SizedBox(height: 12),
         _buildTimeLabelOptionRow(context),
         const SizedBox(height: 8),
-        _buildRemarkOptionRow(context),
+        ExportRemarkField(
+          title: '发票备注',
+          value: _remarkContent,
+          onChanged: (next) => setState(() => _remarkContent = next),
+        ),
       ],
     );
   }
@@ -636,79 +594,6 @@ class _InvoiceQuickSelectScreenState
                   color: colorScheme.onSurface,
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 构建备注选项行
-  Widget _buildRemarkOptionRow(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: _addRemark,
-      label: '添加发票备注',
-      onTap: _showRemarkDialog,
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: _showRemarkDialog,
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _addRemark
-                      ? AppPalette.actionPrimaryFor(context)
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: _addRemark
-                        ? AppPalette.actionPrimaryFor(context)
-                        : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: _addRemark
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '添加备注',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_addRemark && _remarkContent != null) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppPalette.selectedFillFor(context),
-                      borderRadius: BorderRadius.circular(AppRadii.control),
-                    ),
-                    child: Text(
-                      _remarkContent!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

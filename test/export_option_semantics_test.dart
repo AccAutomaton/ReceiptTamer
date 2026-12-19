@@ -38,6 +38,48 @@ void main() {
     expect(tester.getTopLeft(button), buttonTop);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('两种 PDF 的备注独立，取消和返回保留原文，清除只作用于当前项', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: ExportOptionsScreen(invoiceIds: [1], orderIds: [1]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    for (final type in ['发票', '用餐证明']) {
+      await tap('添加$type备注');
+      await tester.enterText(find.byType(TextField), '  $type 原文  ');
+      await tap('确定');
+      expect(find.text('$type 原文'), findsOneWidget);
+
+      await tap('$type 原文');
+      await tester.enterText(find.byType(TextField), '尚未确认');
+      await tap('取消');
+      expect(find.text('$type 原文'), findsOneWidget);
+
+      await tap('$type 原文');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('$type 原文'), findsOneWidget);
+    }
+    await tap('发票 原文');
+    await tap('清除');
+    expect(find.text('添加发票备注'), findsOneWidget);
+    expect(find.text('发票 原文'), findsNothing);
+    expect(find.text('用餐证明 原文'), findsOneWidget);
+  });
+
   testWidgets('custom export toggles expose checked semantics', (tester) async {
     final semantics = tester.ensureSemantics();
     tester.view.physicalSize = const Size(1200, 2400);

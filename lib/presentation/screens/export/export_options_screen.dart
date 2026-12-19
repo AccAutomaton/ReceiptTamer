@@ -21,7 +21,7 @@ import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -49,11 +49,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
 
   // Invoice export options
   bool _showInvoiceTimeLabel = false; // Show time labels on invoices
-  bool _addInvoiceRemark = false; // Whether to add remark
   String? _invoiceRemarkContent; // Remark content
 
   // Meal proof export options
-  bool _addMealProofRemark = false; // Whether to add remark
   String? _mealProofRemarkContent; // Remark content
 
   // Meal details export options
@@ -146,12 +144,11 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                   const SizedBox(height: 18),
                   _optionGroup([
                     if (_exportMealProof)
-                      _option(
-                        label: '添加用餐证明备注',
-                        value: _addMealProofRemark,
-                        onTap: _showMealProofRemarkDialog,
-                        isRemark: true,
-                        remark: _mealProofRemarkContent,
+                      ExportRemarkField(
+                        title: '用餐证明备注',
+                        value: _mealProofRemarkContent,
+                        onChanged: (next) =>
+                            setState(() => _mealProofRemarkContent = next),
                       ),
                     if (_exportInvoice) ...[
                       _option(
@@ -161,12 +158,11 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                           () => _showInvoiceTimeLabel = !_showInvoiceTimeLabel,
                         ),
                       ),
-                      _option(
-                        label: '添加发票备注',
-                        value: _addInvoiceRemark,
-                        onTap: _showInvoiceRemarkDialog,
-                        isRemark: true,
-                        remark: _invoiceRemarkContent,
+                      ExportRemarkField(
+                        title: '发票备注',
+                        value: _invoiceRemarkContent,
+                        onChanged: (next) =>
+                            setState(() => _invoiceRemarkContent = next),
                       ),
                     ],
                     if (_exportMealDetails)
@@ -263,8 +259,6 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     required String label,
     required bool value,
     required VoidCallback onTap,
-    bool isRemark = false,
-    String? remark,
   }) {
     final theme = Theme.of(context);
     return Semantics(
@@ -272,7 +266,6 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       checked: value,
       label: label,
       onTap: onTap,
-      value: isRemark && value ? remark : null,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -282,132 +275,15 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
             child: Row(
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(label, style: theme.textTheme.bodyLarge),
-                      if (isRemark && value && remark != null)
-                        Text(
-                          remark,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
                 const SizedBox(width: 12),
-                if (isRemark)
-                  Icon(
-                    Icons.edit_note_rounded,
-                    color: value
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  )
-                else
-                  Switch(value: value, onChanged: (_) => onTap()),
+                Switch(value: value, onChanged: (_) => onTap()),
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  /// Show dialog for inputting invoice remark
-  Future<void> _showInvoiceRemarkDialog() async {
-    final controller = TextEditingController(text: _invoiceRemarkContent ?? '');
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('发票备注'),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: '请输入备注内容',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          maxLength: 50,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // 取消不返回值
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-
-    if (mounted) {
-      setState(() {
-        if (result != null && result.trim().isNotEmpty) {
-          // 用户点击确定并输入了内容
-          _addInvoiceRemark = true;
-          _invoiceRemarkContent = result.trim();
-        } else {
-          // 用户点击取消或输入了空内容
-          _addInvoiceRemark = false;
-          _invoiceRemarkContent = null;
-        }
-      });
-    }
-  }
-
-  /// Show dialog for inputting meal proof remark
-  Future<void> _showMealProofRemarkDialog() async {
-    final controller = TextEditingController(
-      text: _mealProofRemarkContent ?? '',
-    );
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('用餐证明备注'),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: '请输入备注内容',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          maxLength: 50,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // 取消不返回值
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-
-    if (mounted) {
-      setState(() {
-        if (result != null && result.trim().isNotEmpty) {
-          // 用户点击确定并输入了内容
-          _addMealProofRemark = true;
-          _mealProofRemarkContent = result.trim();
-        } else {
-          // 用户点击取消或输入了空内容
-          _addMealProofRemark = false;
-          _mealProofRemarkContent = null;
-        }
-      });
-    }
   }
 
   Future<void> _handleExport() async {
@@ -428,8 +304,8 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       exportInvoice: _exportInvoice,
       exportMealDetails: _exportMealDetails,
       showInvoiceTimeLabel: _showInvoiceTimeLabel,
-      invoiceRemark: _addInvoiceRemark ? _invoiceRemarkContent : null,
-      mealProofRemark: _addMealProofRemark ? _mealProofRemarkContent : null,
+      invoiceRemark: _invoiceRemarkContent,
+      mealProofRemark: _mealProofRemarkContent,
       skipEmptyDays: _skipEmptyDays,
     );
     setState(() {

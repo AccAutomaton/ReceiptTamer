@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -61,7 +61,6 @@ class _MealProofOrderSelectScreenState
   final _searchController = TextEditingController();
 
   // Remark state
-  bool _addRemark = false;
   String? _remarkContent;
 
   @override
@@ -197,51 +196,6 @@ class _MealProofOrderSelectScreenState
     _loadOrders();
   }
 
-  /// 显示备注输入对话框
-  Future<void> _showRemarkDialog() async {
-    final controller = TextEditingController(text: _remarkContent ?? '');
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('用餐证明备注'),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: '请输入备注内容',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          maxLength: 50,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // 取消不返回值
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-
-    if (mounted) {
-      setState(() {
-        if (result != null && result.trim().isNotEmpty) {
-          // 用户点击确定并输入了内容
-          _addRemark = true;
-          _remarkContent = result.trim();
-        } else {
-          // 用户点击取消或输入了空内容
-          _addRemark = false;
-          _remarkContent = null;
-        }
-      });
-    }
-  }
-
   Future<void> _confirmAndExport() async {
     if (_selection.isEmpty) {
       AppNotice.warning(
@@ -345,7 +299,7 @@ class _MealProofOrderSelectScreenState
         items: items,
         outputPath: workingPath,
         getImagePath: (path) => path,
-        remark: _addRemark ? _remarkContent : null, // 新增参数
+        remark: _remarkContent,
       );
 
       // Copy to download directory
@@ -602,81 +556,12 @@ class _MealProofOrderSelectScreenState
           ),
         ),
         const SizedBox(height: 12),
-        _buildRemarkOptionRow(context),
-      ],
-    );
-  }
-
-  /// 构建备注选项行
-  Widget _buildRemarkOptionRow(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: _addRemark,
-      label: '添加用餐证明备注',
-      onTap: _showRemarkDialog,
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: _showRemarkDialog,
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _addRemark
-                      ? AppPalette.actionPrimaryFor(context)
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: _addRemark
-                        ? AppPalette.actionPrimaryFor(context)
-                        : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: _addRemark
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '添加备注',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_addRemark && _remarkContent != null) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppPalette.selectedFillFor(context),
-                      borderRadius: BorderRadius.circular(AppRadii.control),
-                    ),
-                    child: Text(
-                      _remarkContent!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+        ExportRemarkField(
+          title: '用餐证明备注',
+          value: _remarkContent,
+          onChanged: (next) => setState(() => _remarkContent = next),
         ),
-      ),
+      ],
     );
   }
 
