@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,11 +35,21 @@ class OrderTransferDraft {
     required this.revision,
     required this.approvedIds,
     required this.targetLabel,
+    this.reviewOnReturn = false,
   });
+
+  const OrderTransferDraft.review(int revision)
+    : this(
+        revision: revision,
+        approvedIds: const {},
+        targetLabel: '',
+        reviewOnReturn: true,
+      );
 
   final int revision;
   final Set<int> approvedIds;
   final String targetLabel;
+  final bool reviewOnReturn;
 }
 
 /// Result returned from order selector
@@ -98,6 +109,9 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     super.initState();
     _selectedOrderIds = widget.selectedOrderIds.toSet().toList();
     final draft = widget.draft;
+    if (draft?.reviewOnReturn == true && _selectedOrderIds.isNotEmpty) {
+      _relationFilter = InvoiceRelationFilter.selected;
+    }
     if (draft != null && draft.revision == _revision) {
       _approvedTransferOrderIds.addAll(
         draft.approvedIds.intersection(_selectedOrderIds.toSet()),
@@ -274,7 +288,14 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
 
   bool get _hasQuery =>
       _searchKeyword.isNotEmpty || _startDate != null || _endDate != null;
-  bool get _canConfirm => !_isLoading && !_loadFailed;
+  bool get _canConfirm =>
+      !_isLoading &&
+      !_loadFailed &&
+      (widget.draft?.reviewOnReturn != true ||
+          !setEquals(
+            _selectedOrderIds.toSet(),
+            widget.selectedOrderIds.toSet(),
+          ));
 
   void _resetFilters() {
     _searchController.clear();
@@ -410,7 +431,11 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
       widget.selectedOrderIds.isNotEmpty &&
       widget.excludeInvoiceId != null;
 
-  String get _confirmLabel => _unlinking ? '解除关联' : '确认';
+  String get _confirmLabel => widget.draft?.reviewOnReturn == true
+      ? '核对变更'
+      : _unlinking
+      ? '解除关联'
+      : '确认';
 
   Widget _buildBottomBar(BuildContext context, bool pin) {
     final theme = Theme.of(context);

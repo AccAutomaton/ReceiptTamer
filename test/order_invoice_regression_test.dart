@@ -337,6 +337,39 @@ void main() {
     },
   );
 
+  testWidgets('首次选票先核对，取消和确认期间的账本变化都不得写入', (tester) async {
+    _useLargeTestSurface(tester);
+    final target = _invoice(id: 8, sellerName: '合开销售方');
+    final invoices = _FakeInvoiceRepository(
+      invoice: target,
+      searchResults: [target],
+      orderIds: [2, 3],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          invoiceRepositoryProvider.overrideWithValue(invoices),
+          orderRepositoryProvider.overrideWithValue(
+            _FakeOrderRepository(records: {1: _order(id: 1, amount: 36)}),
+          ),
+        ],
+        child: const MaterialApp(home: InvoiceSelectorScreen(orderId: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final step in ['取消', '变更', '提交']) {
+      await tester.tap(find.text('合开销售方'));
+      await tester.pumpAndSettle();
+      expect(find.text('保留已关联的 2 笔订单'), findsOneWidget);
+      expect(find.text('¥36.00'), findsOneWidget);
+      expect(invoices.updatedOrderIds, isNull);
+      if (step == '变更') LedgerCoordinator.didChange();
+      await tester.tap(find.text(step == '取消' ? '取消' : '确认关联'));
+      await tester.pumpAndSettle();
+    }
+    expect(invoices.updatedOrderIds, [2, 3, 1]);
+  });
+
   testWidgets('order-side invoice selection also confirms relation transfer', (
     tester,
   ) async {
@@ -515,6 +548,64 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('图片不存在'), findsOneWidget);
+  });
+
+  testWidgets('发票详情预选原订单，解除时只写关系，取消保留订单和发票', (tester) async {
+    _useLargeTestSurface(tester);
+    final orders = _FakeOrderRepository(records: {1: _order(id: 1)});
+    final bills = _FakeInvoiceRepository(
+      invoice: _invoice(id: 7),
+      orderIds: [1],
+    );
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const InvoiceDetailScreen(invoiceId: 7),
+        ),
+        GoRoute(
+          path: '/orders/select',
+          builder: (context, state) {
+            expect(state.uri.queryParameters, {
+              'selectedIds': '1',
+              'excludeInvoiceId': '7',
+            });
+            return Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    context.pop(OrderSelectorResult(selectedOrderIds: [])),
+                child: const Text('清空选择'),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          invoiceRepositoryProvider.overrideWithValue(bills),
+          orderRepositoryProvider.overrideWithValue(orders),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final action in ['取消', '解除关联']) {
+      await tester.tap(find.text('管理关联'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清空选择'));
+      await tester.pumpAndSettle();
+      expect(find.text('解除 1 笔关联，订单仍会保留'), findsOneWidget);
+      expect(bills.updatedOrderIds, isNull);
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(bills.updatedInvoiceId, 7);
+    expect(bills.updatedOrderIds, isEmpty);
+    expect(bills.deletions, 0);
+    expect(orders.records, contains(1));
   });
 
   testWidgets('invoice detail reloads related orders after returning', (
@@ -717,7 +808,9 @@ class _FakeInvoiceRepository extends InvoiceRepository {
   List<int>? updatedOrderIds;
 
   @override
-  Future<Invoice?> getById(int id) async => invoice?.id == id ? invoice : null;
+  Future<Invoice?> getById(int id) async => invoice?.id == id
+      ? invoice
+      : searchResults.where((item) => item.id == id).firstOrNull;
 
   @override
   Future<List<int>> getOrderIdsForInvoice(int invoiceId) async =>

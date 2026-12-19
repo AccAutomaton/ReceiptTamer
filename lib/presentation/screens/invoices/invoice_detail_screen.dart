@@ -12,7 +12,9 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/invoice/review_invoice_orders.dart';
+import 'package:receipt_tamer/presentation/screens/invoices/order_selector_screen.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
@@ -41,6 +43,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   List<Order> _relatedOrders = [];
   bool _isLoading = true;
   bool _deleting = false;
+  bool _managing = false;
   String? _loadError;
 
   @override
@@ -100,6 +103,58 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     }
   }
 
+  Future<void> _manageOrders() async {
+    final selected = _invoice;
+    if (selected == null || _deleting || _managing) return;
+    final revision = LedgerCoordinator.revision;
+    final before = {for (final order in _relatedOrders) ?order.id};
+    setState(() => _managing = true);
+    try {
+      final uri = Uri(
+        path: '/orders/select',
+        queryParameters: {
+          if (before.isNotEmpty) 'selectedIds': before.join(','),
+          'excludeInvoiceId': widget.invoiceId.toString(),
+        },
+      );
+      final result = await context.push<OrderSelectorResult>(
+        uri.toString(),
+        extra: OrderTransferDraft.review(revision),
+      );
+      if (!mounted) return;
+      if (revision != LedgerCoordinator.revision) {
+        if (result != null) AppNotice.warning(context, '账本已变化，请重新选择关联订单');
+        await _loadInvoice();
+        return;
+      }
+      if (result == null) return;
+      final changed = await reviewInvoiceOrders(
+        context: context,
+        ref: ref,
+        invoice: selected,
+        generation: _generation,
+        revision: revision,
+        before: before,
+        after: result.selectedOrderIds.toSet(),
+      );
+      if (!changed || !mounted) return;
+      AppNotice.success(
+        context,
+        result.selectedOrderIds.isEmpty ? '已解除关联' : '关联订单已更新',
+      );
+      await _loadInvoice();
+    } on LedgerChanged catch (error) {
+      if (!mounted) return;
+      AppNotice.warning(context, error.toString());
+      await _loadInvoice();
+    } catch (error, trace) {
+      logService.e(LogConfig.moduleUi, '更新发票关联失败', error, trace);
+      if (mounted) AppNotice.error(context, '更新关联失败，请重试');
+    } finally {
+      if (mounted) setState(() => _managing = false);
+    }
+  }
+
   Future<void> _handleEdit() async {
     final result = await context.push('/invoices/${widget.invoiceId}/edit');
     if (mounted && result == true) {
@@ -109,7 +164,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
   Future<void> _handleDelete() async {
     final selected = _invoice;
-    if (_deleting || selected == null) return;
+    if (_deleting || _managing || selected == null) return;
     setState(() => _deleting = true);
     try {
       final id = widget.invoiceId;
@@ -179,12 +234,12 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         actions: [
           HyperIconAction(
             icon: const HyperIcon(Icons.edit),
-            onPressed: _deleting ? null : _handleEdit,
+            onPressed: _deleting || _managing ? null : _handleEdit,
             tooltip: '编辑',
           ),
           HyperIconAction(
             icon: const HyperIcon(Icons.delete),
-            onPressed: _deleting ? null : _handleDelete,
+            onPressed: _deleting || _managing ? null : _handleDelete,
             tooltip: '删除',
           ),
         ],
@@ -215,21 +270,23 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           ],
         ),
         ReceiptGroup(
-          title: '关联订单',
+          title: _relatedOrders.isEmpty
+              ? '未关联订单'
+              : '关联订单 · ${_relatedOrders.length} 笔',
           dividerInset: 68,
           action: _relatedOrders.isEmpty
               ? null
-              : Text(
-                  '${_relatedOrders.length} 笔',
-                  style: Theme.of(context).textTheme.bodyMedium,
+              : HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: _managing || _deleting ? null : _manageOrders,
+                  child: const Text('管理关联'),
                 ),
           children: [
             if (_relatedOrders.isEmpty)
-              HyperPreference(
-                leading: const LedgerGlyph(LedgerMark.order),
-                title: const Text('未关联订单'),
-                trailing: const HyperIcon(Icons.chevron_right),
-                onTap: _handleEdit,
+              GlassActionTile(
+                icon: Icons.receipt_long,
+                title: '选择关联订单',
+                onTap: _manageOrders,
               ),
             for (final order in _relatedOrders)
               RelatedReceipt(
@@ -242,6 +299,16 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                   await context.push('/orders/${order.id}');
                   if (mounted) await _loadInvoice();
                 },
+              ),
+            if (_relatedOrders.length > 1)
+              ReceiptFact(
+                '实付合计',
+                DateFormatter.formatAmount(
+                  _relatedOrders.fold<double>(
+                    0,
+                    (sum, order) => sum + order.amount,
+                  ),
+                ),
               ),
           ],
         ),

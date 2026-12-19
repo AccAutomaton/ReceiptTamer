@@ -12,7 +12,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/relation_picker.dart';
-import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
+import 'package:receipt_tamer/presentation/widgets/invoice/review_invoice_orders.dart';
 import 'package:receipt_tamer/presentation/widgets/order/invoice_selector_card.dart';
 
 enum OrderRelationFilter {
@@ -140,69 +140,35 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
     if (_isUpdating || targetInvoiceId == null) return;
     setState(() => _isUpdating = true);
     try {
-      final orderRepository = ref.read(orderRepositoryProvider);
-      final currentInvoiceIds = await orderRepository.getInvoiceIdsForOrder(
-        widget.orderId,
-      );
+      final before =
+          (await ref
+                  .read(invoiceRepositoryProvider)
+                  .getOrderIdsForInvoice(targetInvoiceId))
+              .toSet();
       if (!mounted) return;
-      if (currentInvoiceIds.length == 1 &&
-          currentInvoiceIds.single == targetInvoiceId) {
+      if (before.contains(widget.orderId)) {
         Navigator.of(context).maybePop();
         return;
       }
-      final sourceInvoiceIds = currentInvoiceIds
-          .where((invoiceId) => invoiceId != targetInvoiceId)
-          .toList(growable: false);
-      if (sourceInvoiceIds.isNotEmpty) {
-        final order = await orderRepository.getById(widget.orderId);
-        if (order == null) {
-          if (mounted) {
-            AppNotice.error(context, '订单已不存在，请返回后刷新');
-          }
-          return;
-        }
-        final invoiceRepository = ref.read(invoiceRepositoryProvider);
-        final sourceInvoices = (await Future.wait(
-          sourceInvoiceIds.map(invoiceRepository.getById),
-        )).whereType<Invoice>().toList(growable: false);
-        if (!mounted) return;
-
-        final confirmed = await showInvoiceRelationTransferDialog(
-          context: context,
-          items: [
-            InvoiceRelationTransferItem(
-              order: order,
-              sourceInvoices: sourceInvoices,
-            ),
-          ],
-          targetLabel: invoiceRelationLabel(invoice),
-        );
-        if (!confirmed || !mounted) return;
-      }
-
-      await LedgerCoordinator.run(
-        () async {
-          if (!mounted) return;
-          final notifier = ref.read(invoiceProvider.notifier);
-          final ids = await notifier.getOrderIdsForInvoice(targetInvoiceId);
-          if (!ids.contains(widget.orderId)) {
-            await notifier.updateOrderRelations(targetInvoiceId, [
-              ...ids,
-              widget.orderId,
-            ]);
-          }
-        },
+      final saved = await reviewInvoiceOrders(
+        context: context,
+        ref: ref,
+        invoice: invoice,
         generation: _generation,
         revision: revision,
+        before: before,
+        after: {...before, widget.orderId},
       );
-
+      if (!saved) return;
       if (mounted) {
         Navigator.of(
           context,
         ).pop(InvoiceSelectorResult(selectedInvoiceId: targetInvoiceId));
       }
     } on LedgerChanged catch (error) {
-      if (mounted) AppNotice.warning(context, error.toString());
+      if (!mounted) return;
+      AppNotice.warning(context, error.toString());
+      await _loadInvoices();
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUi, '更新订单发票关联失败', e, stackTrace);
       if (mounted) {
