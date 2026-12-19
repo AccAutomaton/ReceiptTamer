@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
@@ -49,6 +50,7 @@ Future<bool> openAssistantAttachment(
             ),
             GlassActionTile(
               icon: Icons.visibility_outlined,
+              color: FeatureIcon.jade,
               title: '预览原件',
               subtitle: '仅在本机打开',
               onTap: () => Navigator.pop(sheet, _FileAction.preview),
@@ -65,6 +67,7 @@ Future<bool> openAssistantAttachment(
             const SizedBox(height: 8),
             GlassActionTile(
               icon: Icons.description_outlined,
+              color: FeatureIcon.orange,
               title: '添加发票',
               subtitle: '带上这个文件，选择要关联的订单',
               onTap: () => Navigator.pop(sheet, _FileAction.invoice),

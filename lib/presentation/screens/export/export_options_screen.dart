@@ -110,12 +110,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                '报销材料',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                              Text('报销材料', style: theme.textTheme.titleMedium),
                               const SizedBox(height: 4),
                               Text(
                                 '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',

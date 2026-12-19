@@ -141,9 +141,7 @@ class _CheckContent extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   DefaultTextStyle(
-                    style: theme.textTheme.titleMedium!.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: theme.textTheme.titleMedium!,
                     child: Wrap(
                       spacing: 4,
                       children: [
@@ -169,12 +167,7 @@ class _CheckContent extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        Text(
-          '检查结果',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        Text('检查结果', style: theme.textTheme.titleLarge),
         const SizedBox(height: 9),
         if (state.errorMessage != null)
           _IssuePaper(
@@ -268,9 +261,7 @@ class _CheckContent extends StatelessWidget {
                 children: [
                   Text(
                     '范围外关联订单 ${state.outOfRangeOrderIds.length} 笔',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 5),
                   Text(
@@ -349,12 +340,7 @@ class _IssuePaper extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                Text(title, style: theme.textTheme.titleSmall),
                 if (detail != null && detail!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(

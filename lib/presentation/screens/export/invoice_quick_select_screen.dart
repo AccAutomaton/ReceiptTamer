@@ -785,9 +785,7 @@ class _InvoiceQuickSelectScreenState
             children: [
               Text(
                 hasSelection ? '已选择 ${_selection.length} 张发票' : '未选择发票',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: theme.textTheme.titleMedium,
               ),
               Text(
                 hasSelection
@@ -994,10 +992,7 @@ class _InvoiceSelectCard extends StatelessWidget {
                 children: [
                   Text(
                     DateFormatter.formatAmount(invoice.totalAmount),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: AppPalette.amountFor(context),
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: AppTypography.amount(context, fontSize: 17),
                   ),
                   IconButton(
                     onPressed: onOpenDetails,

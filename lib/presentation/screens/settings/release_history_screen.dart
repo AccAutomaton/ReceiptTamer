@@ -333,9 +333,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
                   p: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurface,
                   ),
-                  h2: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  h2: theme.textTheme.titleSmall,
                   listBullet: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurface,
                   ),

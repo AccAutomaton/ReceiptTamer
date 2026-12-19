@@ -665,11 +665,10 @@ class _InvoiceSelectorCard extends StatelessWidget {
                           ),
                           Text(
                             DateFormatter.formatAmount(invoice.totalAmount),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: isSelectable
-                                  ? AppPalette.amountFor(context)
-                                  : disabledColor,
-                              fontWeight: FontWeight.bold,
+                            style: AppTypography.amount(
+                              context,
+                              fontSize: 17,
+                              color: isSelectable ? null : disabledColor,
                             ),
                           ),
                         ],

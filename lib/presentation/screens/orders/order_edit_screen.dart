@@ -339,9 +339,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
               padding: const EdgeInsets.all(16),
               child: Text(
                 '选择店铺',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
             const Divider(height: 1),
@@ -664,8 +662,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                     children: [
                       Text(
                         '订单图片',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 12),
                       if (_imagePath != null && _imagePath!.isNotEmpty)

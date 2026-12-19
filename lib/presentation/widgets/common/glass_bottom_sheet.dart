@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 Future<T?> showGlassBottomSheet<T>({
@@ -93,12 +94,14 @@ class GlassActionTile extends StatelessWidget {
   const GlassActionTile({
     super.key,
     required this.icon,
+    this.color = FeatureIcon.blue,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
   final IconData icon;
+  final Color color;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -106,88 +109,43 @@ class GlassActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final actionColor = AppPalette.actionPrimaryFor(context);
-    final actionContainer = AppPalette.actionContainerFor(context);
-    final selectedFill = AppPalette.selectedFillFor(context);
-
-    Widget buildTile({required bool glass}) {
-      return Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: glass
-                  ? AppGlassTokens.contentFillFor(context)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadii.card),
-              border: glass
-                  ? Border.all(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.72),
-                    )
-                  : null,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: glass ? actionContainer : selectedFill,
-                      borderRadius: BorderRadius.circular(16),
-                      border: glass
-                          ? Border.all(
-                              color: AppPalette.actionOutlineFor(
-                                context,
-                                alpha: 0.46,
-                              ),
-                            )
-                          : Border.all(
-                              color: colorScheme.outlineVariant.withValues(
-                                alpha: 0.72,
-                              ),
-                            ),
+    return Material(
+      color: AppEntityTokens.fillFor(context),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              FeatureIcon(icon, color: color, size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: theme.textTheme.bodyLarge),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppPalette.textSecondaryFor(context),
+                      ),
                     ),
-                    child: Icon(icon, color: actionColor),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppPalette.textPrimaryFor(context),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppPalette.textSecondaryFor(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right, color: actionColor),
-                ],
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: theme.colorScheme.outline,
+              ),
+            ],
           ),
         ),
-      );
-    }
-
-    return buildTile(glass: true);
+      ),
+    );
   }
 }

@@ -45,9 +45,7 @@ class HomeScreen extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
                   child: Text(
                     '新增',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
               ),
@@ -64,6 +62,7 @@ class HomeScreen extends ConsumerWidget {
                     child: GlassActionTile(
                       key: const ValueKey('resume_shared_media'),
                       icon: Icons.move_to_inbox_outlined,
+                      color: FeatureIcon.jade,
                       title: '待处理文件',
                       subtitle: '图片 $images · PDF $pdfs',
                       onTap: () => Navigator.pop(context, '/share'),
@@ -80,6 +79,7 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 6),
               GlassActionTile(
                 icon: Icons.description,
+                color: FeatureIcon.orange,
                 title: '添加发票',
                 subtitle: '导入图片或 PDF',
                 onTap: () => Navigator.pop(context, '/invoices/new'),

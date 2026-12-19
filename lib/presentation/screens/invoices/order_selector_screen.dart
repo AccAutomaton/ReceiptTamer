@@ -478,9 +478,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
             children: [
               Text(
                 hasSelection ? '已选择 ${_selectedOrderIds.length} 个订单' : '未选择订单',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: theme.textTheme.titleMedium,
               ),
               Text(
                 hasSelection

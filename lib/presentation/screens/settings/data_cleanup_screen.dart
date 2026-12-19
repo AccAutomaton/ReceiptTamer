@@ -107,12 +107,7 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '清理方式',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
+            Text('清理方式', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 16),
 
             // Order cleanup option

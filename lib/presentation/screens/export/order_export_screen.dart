@@ -544,11 +544,12 @@ class _OrderExportCard extends StatelessWidget {
               // Amount
               Text(
                 DateFormatter.formatAmount(order.amount),
-                style: theme.textTheme.titleMedium?.copyWith(
+                style: AppTypography.amount(
+                  context,
+                  fontSize: 17,
                   color: isSelectable
-                      ? AppPalette.amountFor(context)
+                      ? null
                       : colorScheme.onSurface.withValues(alpha: 0.5),
-                  fontWeight: FontWeight.bold,
                 ),
               ),
             ],

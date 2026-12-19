@@ -269,9 +269,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
                       children: [
                         Text(
                           hasFailures ? '部分材料需要处理' : '材料已经归档',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: theme.textTheme.titleMedium,
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -397,12 +395,7 @@ class _MaterialResultCard extends StatelessWidget {
               Icon(icon, color: color, size: 22),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  result.title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                child: Text(result.title, style: theme.textTheme.titleMedium),
               ),
               Text(
                 result.format,

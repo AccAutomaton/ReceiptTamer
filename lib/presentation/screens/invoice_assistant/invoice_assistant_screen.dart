@@ -10,6 +10,7 @@ import 'package:receipt_tamer/presentation/providers/invoice_assistant_provider.
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
@@ -107,18 +108,7 @@ class _InvoiceAssistantScreenState
 
     return Row(
       children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: AppPalette.actionSoftFillFor(context),
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          child: Icon(
-            Icons.storefront,
-            color: AppPalette.actionPrimaryFor(context),
-          ),
-        ),
+        const FeatureIcon(Icons.storefront, color: FeatureIcon.blue, size: 40),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -127,17 +117,12 @@ class _InvoiceAssistantScreenState
             children: [
               Text(
                 '${state.summaries.length} 家店铺 · $totalOrders 笔订单',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 2),
               Text(
                 DateFormatter.formatAmount(totalAmount),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppPalette.amountFor(context),
-                  fontWeight: FontWeight.w700,
-                ),
+                style: AppTypography.amount(context, fontSize: 14),
               ),
             ],
           ),
@@ -278,9 +263,7 @@ class _InvoiceAssistantScreenState
                 state.hasSelection
                     ? '已选 ${state.selectedOrderIds.length} 笔'
                     : '未选择',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 2),
               Text(
@@ -360,9 +343,7 @@ class _ShopSummaryCard extends StatelessWidget {
                           summary.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: theme.textTheme.titleMedium,
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -381,10 +362,7 @@ class _ShopSummaryCard extends StatelessWidget {
                     children: [
                       Text(
                         DateFormatter.formatAmount(summary.totalAmount),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: AppPalette.amountFor(context),
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: AppTypography.amount(context, fontSize: 17),
                       ),
                       Icon(
                         isExpanded ? Icons.expand_less : Icons.expand_more,
@@ -517,10 +495,7 @@ class _AssistantOrderCard extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               DateFormatter.formatAmount(order.amount),
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: AppPalette.amountFor(context),
-                fontWeight: FontWeight.w800,
-              ),
+              style: AppTypography.amount(context, fontSize: 17),
             ),
             IconButton(
               onPressed: onOpen,

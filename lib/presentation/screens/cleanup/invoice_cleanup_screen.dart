@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/cleanup_service.dart';
@@ -745,10 +746,7 @@ class _InvoiceCleanupCard extends StatelessWidget {
             // Amount
             Text(
               DateFormatter.formatAmount(invoice.totalAmount),
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
+              style: AppTypography.amount(context, fontSize: 17),
             ),
           ],
         ),

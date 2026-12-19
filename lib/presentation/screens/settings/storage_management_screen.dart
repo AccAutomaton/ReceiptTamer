@@ -96,12 +96,7 @@ class _StorageManagementScreenState extends State<StorageManagementScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '存储占用',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      Text('存储占用', style: theme.textTheme.titleMedium),
                       const SizedBox(height: 16),
                       if (_isLoading)
                         const Padding(

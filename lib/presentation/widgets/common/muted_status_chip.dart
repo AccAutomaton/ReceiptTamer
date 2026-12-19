@@ -39,7 +39,6 @@ class MutedStatusChip extends StatelessWidget {
         // Pre-composited to keep ordinary content surfaces fully opaque.
         color: effectiveBackground,
         borderRadius: BorderRadius.circular(AppRadii.chip),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -53,7 +52,7 @@ class MutedStatusChip extends StatelessWidget {
             style: labelStyle?.copyWith(
               fontSize: compact ? (labelStyle.fontSize ?? 11) - 1 : null,
               color: foregroundColor,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],

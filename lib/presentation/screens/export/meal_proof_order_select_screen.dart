@@ -698,9 +698,7 @@ class _MealProofOrderSelectScreenState
             children: [
               Text(
                 hasSelection ? '已选择 ${_selection.length} 个订单' : '未选择订单',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: theme.textTheme.titleMedium,
               ),
               Text(
                 hasSelection
@@ -866,10 +864,7 @@ class _MealProofOrderCard extends StatelessWidget {
                 children: [
                   Text(
                     DateFormatter.formatAmount(order.amount),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: AppPalette.amountFor(context),
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: AppTypography.amount(context, fontSize: 17),
                   ),
                   IconButton(
                     onPressed: onOpenDetails,

@@ -117,10 +117,7 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
                         widget.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: theme.textTheme.titleLarge,
                       ),
                     ),
                   ],

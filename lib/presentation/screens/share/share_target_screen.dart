@@ -69,9 +69,7 @@ class ShareTargetScreen extends ConsumerWidget {
                 children: [
                   Text(
                     '选择导入类型',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 16),
 

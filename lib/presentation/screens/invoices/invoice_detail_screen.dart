@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
@@ -14,6 +15,7 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_amount_header.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
@@ -227,8 +229,10 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Amount card
-                    _buildAmountCard(context, invoice, colorScheme),
+                    ReceiptAmountHeader(
+                      label: AppConstants.labelTotalAmount,
+                      amount: DateFormatter.formatAmount(invoice.totalAmount),
+                    ),
 
                     const SizedBox(height: 16),
 
@@ -260,45 +264,6 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     );
   }
 
-  Widget _buildAmountCard(
-    BuildContext context,
-    Invoice invoice,
-    ColorScheme colorScheme,
-  ) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colorScheme.secondaryContainer.withValues(alpha: 0.5),
-            colorScheme.secondaryContainer.withValues(alpha: 0.2),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.secondary.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        children: [
-          Text(
-            AppConstants.labelTotalAmount,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            DateFormatter.formatAmount(invoice.totalAmount),
-            style: Theme.of(context).textTheme.displaySmall?.copyWith(
-              color: colorScheme.onSecondaryContainer,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDetailsCard(
     BuildContext context,
     Invoice invoice,
@@ -311,12 +276,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '发票信息',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
+            Text('发票信息', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 16),
             _buildDetailRow(
               AppConstants.labelSellerName,
@@ -404,10 +364,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
               ),
               Text(
                 DateFormatter.formatAmount(order.amount),
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: AppTypography.amount(context, fontSize: 20),
               ),
               const SizedBox(width: 8),
               Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),

@@ -693,9 +693,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
               padding: const EdgeInsets.all(16),
               child: Text(
                 '选择销售方',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
             const Divider(height: 1),
@@ -843,8 +841,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
                     children: [
                       Text(
                         '发票文件',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 12),
                       if (_filePath != null && _filePath!.isNotEmpty)

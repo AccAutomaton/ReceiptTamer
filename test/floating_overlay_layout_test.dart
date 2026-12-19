@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
@@ -53,7 +54,8 @@ void main() {
     for (final surface in tester.widgetList<GlassSurface>(
       find.byType(GlassSurface),
     )) {
-      expect(surface.fillColor?.a, closeTo(0.92, 0.002));
+      expect(surface.fillColor, AppGlassTokens.lightFill);
+      expect(surface.fillColor!.a, lessThan(AppGlassTokens.lightModalFill.a));
       expect(surface.blurSigma, 10);
       expect(surface.preset, GlassSurfacePreset.floating);
     }

@@ -66,10 +66,7 @@ class GlassAlertDialog extends StatelessWidget {
         Padding(
           padding: titlePadding ?? const EdgeInsets.fromLTRB(24, 22, 24, 0),
           child: DefaultTextStyle.merge(
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w800,
-            ),
+            style: theme.textTheme.titleLarge,
             child: title!,
           ),
         ),
