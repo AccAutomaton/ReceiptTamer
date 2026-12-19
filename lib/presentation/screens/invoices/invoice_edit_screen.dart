@@ -198,7 +198,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _pickFile() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     _FilePickResult? result;
     try {
       result = await showGlassContentBottomSheet<_FilePickResult>(
@@ -299,7 +299,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
   }
 
   Future<void> _handleOCR() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final filePath = _filePath;
     if (filePath == null || filePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片或PDF');

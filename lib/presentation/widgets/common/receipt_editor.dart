@@ -51,7 +51,7 @@ class ReceiptEditor extends StatelessWidget {
   static bool validate(GlobalKey<FormState> key) {
     final form = key.currentState;
     if (form == null) return false;
-    FocusScope.of(form.context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final invalid = form.validateGranularly();
     if (invalid.isEmpty) return true;
 

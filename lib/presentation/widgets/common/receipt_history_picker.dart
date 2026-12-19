@@ -16,7 +16,7 @@ Future<String?> showReceiptHistoryPicker(
   required bool invoice,
   required List<ReceiptNameCount> options,
 }) {
-  FocusScope.of(context).unfocus();
+  FocusManager.instance.primaryFocus?.unfocus();
   return showGlassContentBottomSheet<String>(
     context: context,
     isScrollControlled: true,

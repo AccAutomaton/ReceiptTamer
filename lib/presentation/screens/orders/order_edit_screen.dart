@@ -160,7 +160,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _pickImage() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     ImageSource? source;
     try {
       source = await showGlassContentBottomSheet<ImageSource>(
@@ -233,7 +233,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   Future<void> _handleOCR() async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final imagePath = _imagePath;
     if (imagePath == null || imagePath.isEmpty) {
       AppNotice.warning(context, '请先选择图片');

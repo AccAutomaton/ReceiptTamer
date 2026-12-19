@@ -65,7 +65,7 @@ class RelationPicker<T extends Object> extends StatelessWidget {
   }
 
   Future<void> _pickDates(BuildContext context) async {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final result = await LedgerRangePicker.dates(
       context,
       initialStartDate: start,

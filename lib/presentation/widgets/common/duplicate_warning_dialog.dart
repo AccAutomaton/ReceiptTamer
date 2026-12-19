@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/duplicate_detection_service.dart';
@@ -13,6 +15,18 @@ Future<bool> showDuplicateWarningDialog(
   required DuplicateCheckReport report,
   required ValueChanged<DuplicateRecordSnapshot> onOpenRecord,
 }) async {
+  // Keep the strongest match first. Order and invoice IDs are independent.
+  final grouped = <(DuplicateRecordType, Object), _MatchGroup>{};
+  for (final match in [
+    ...report.identicalAttachments,
+    ...report.sameReferences,
+    ...report.suspectedFields,
+  ]) {
+    final record = match.record;
+    final key = (record.type, record.id ?? record);
+    (grouped[key] ??= _MatchGroup(record)).rules.add(match.rule);
+  }
+
   final shouldSave = await showDialog<bool>(
     context: context,
     builder: (dialogContext) {
@@ -23,47 +37,22 @@ Future<bool> showDuplicateWarningDialog(
 
       return GlassAlertDialog(
         title: Text(report.hasStrongWarning ? '发现相同附件' : '发现可能重复的记录'),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.58,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _CandidateSummary(record: report.candidate),
-                if (report.identicalAttachments.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _DuplicateRuleSection(
-                    title: '附件内容完全相同',
-                    description: '文件哈希一致，强烈建议先查看已有记录，避免重复导入。',
-                    matches: report.identicalAttachments,
-                    isStrong: true,
-                    onOpenRecord: openRecord,
-                  ),
-                ],
-                if (report.sameReferences.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _DuplicateRuleSection(
-                    title: '${report.candidate.typeLabel}编号相同',
-                    description: '请对比本次内容与已有记录后再决定是否保存。',
-                    matches: report.sameReferences,
-                    onOpenRecord: openRecord,
-                  ),
-                ],
-                if (report.suspectedFields.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _DuplicateRuleSection(
-                    title: '疑似重复',
-                    description: '商家、日期和金额相同；这可能是不同记录，仅作提醒。',
-                    matches: report.suspectedFields,
-                    onOpenRecord: openRecord,
-                  ),
-                ],
-              ],
-            ),
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _RecordComparison(record: report.candidate),
+            for (final group in grouped.values) ...[
+              const HyperDivider(height: 22),
+              _RecordComparison(
+                record: group.record,
+                rules: group.rules,
+                onOpen: group.record.id == null
+                    ? null
+                    : () => openRecord(group.record),
+              ),
+            ],
+          ],
         ),
         actions: [
           HyperAction(
@@ -83,140 +72,118 @@ Future<bool> showDuplicateWarningDialog(
   return shouldSave == true;
 }
 
-class _CandidateSummary extends StatelessWidget {
-  const _CandidateSummary({required this.record});
-
+class _MatchGroup {
+  _MatchGroup(this.record);
   final DuplicateRecordSnapshot record;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '本次${record.typeLabel}',
-            style: Theme.of(
-              context,
-            ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          Text(_recordDescription(record)),
-        ],
-      ),
-    );
-  }
+  final rules = <DuplicateRule>{};
 }
 
-class _DuplicateRuleSection extends StatelessWidget {
-  const _DuplicateRuleSection({
-    required this.title,
-    required this.description,
-    required this.matches,
-    required this.onOpenRecord,
-    this.isStrong = false,
+class _RecordComparison extends StatelessWidget {
+  const _RecordComparison({
+    required this.record,
+    this.rules = const {},
+    this.onOpen,
   });
 
-  final String title;
-  final String description;
-  final List<DuplicateMatch> matches;
-  final ValueChanged<DuplicateRecordSnapshot> onOpenRecord;
-  final bool isStrong;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final accent = isStrong ? colorScheme.error : colorScheme.primary;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            HyperIcon(
-              isStrong ? Icons.warning_amber_rounded : Icons.compare_arrows,
-              size: 18,
-              color: accent,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        Text(
-          description,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 6),
-        for (final match in matches)
-          _ExistingRecordTile(
-            record: match.record,
-            onOpen: match.record.id == null
-                ? null
-                : () => onOpenRecord(match.record),
-          ),
-      ],
-    );
-  }
-}
-
-class _ExistingRecordTile extends StatelessWidget {
-  const _ExistingRecordTile({required this.record, required this.onOpen});
-
   final DuplicateRecordSnapshot record;
+  final Set<DuplicateRule> rules;
   final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final description = _recordDescription(record);
-
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final type = record.typeLabel;
+    final label = rules.isEmpty
+        ? '本次$type'
+        : '已有$type${record.id == null ? '' : ' #${record.id}'}';
+    final meta = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final date = record.date?.trim();
     return Semantics(
+      container: true,
       button: onOpen != null,
-      label: '已有${record.typeLabel}，$description',
-      child: HyperPreference(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: Text('已有${record.typeLabel} #${record.id ?? '-'}'),
-        detail: Text(description),
-        trailing: onOpen == null
-            ? null
-            : HyperIconAction(
-                onPressed: onOpen,
-                tooltip: '查看已有${record.typeLabel}',
-                icon: const HyperIcon(Icons.open_in_new),
+      hint: onOpen == null ? null : '查看已有$type',
+      child: HyperPress(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              spacing: 10,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(label, style: theme.textTheme.titleMedium),
+                    ),
+                    if (onOpen != null)
+                      HyperIcon(
+                        Icons.chevron_right,
+                        color: colors.onSurfaceVariant,
+                        size: 18,
+                      ),
+                  ],
+                ),
+                Text(
+                  DateFormatter.formatAmount(record.amount),
+                  style: AppTypography.amount(context, fontSize: 18),
+                ),
+              ],
+            ),
+            if (record.merchant.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(record.merchant),
+            ],
+            if (record.referenceNumber.isNotEmpty ||
+                (date != null && date.isNotEmpty)) ...[
+              const SizedBox(height: 3),
+              Wrap(
+                spacing: 12,
+                runSpacing: 2,
+                children: [
+                  if (date != null && date.isNotEmpty)
+                    Text(_displayDate(date), style: meta),
+                  if (record.referenceNumber.isNotEmpty)
+                    Text('$type号 ${record.referenceNumber}', style: meta),
+                ],
               ),
+            ],
+            if (rules.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  for (final rule in rules)
+                    Text(
+                      switch (rule) {
+                        DuplicateRule.identicalAttachment => '附件完全相同',
+                        DuplicateRule.sameReference => '$type号相同',
+                        DuplicateRule.suspectedFields =>
+                          '${record.type == DuplicateRecordType.order ? '店铺' : '销售方'}、日期、金额相同',
+                      },
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: rule == DuplicateRule.identicalAttachment
+                            ? colors.error
+                            : colors.primary,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
-}
-
-String _recordDescription(DuplicateRecordSnapshot record) {
-  final fields = <String>[
-    if (record.merchant.isNotEmpty) record.merchant,
-    if (record.referenceNumber.isNotEmpty) '编号 ${record.referenceNumber}',
-    if (record.date != null && record.date!.trim().isNotEmpty)
-      _displayDate(record.date!),
-    DateFormatter.formatAmount(record.amount),
-  ];
-  return fields.join(' · ');
 }
 
 String _displayDate(String value) {
