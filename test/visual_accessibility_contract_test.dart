@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,8 +87,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final textField = tester.widget<TextField>(find.byType(TextField));
-      final textHintColor = textField.decoration!.hintStyle!.color!;
+      final textField = tester.widget<MiuixTextField>(
+        find.byType(MiuixTextField),
+      );
+      final textHintColor = textField.colors!.labelColor;
       final textFieldBackground = theme.brightness == Brightness.dark
           ? theme.colorScheme.surfaceContainerHigh
           : AppEntityTokens.lightSubtleFill;

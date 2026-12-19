@@ -10,6 +10,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
@@ -380,27 +381,24 @@ class QuickExportFilters<T extends Enum> extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: TextField(
+              child: AppTextField(
                 controller: searchController,
-                decoration: InputDecoration(
-                  hintText: hint,
-                  hintMaxLines: 1,
-                  prefixIcon: const HyperIcon(Icons.search_rounded),
-                  suffixIcon: searchController.text.isEmpty
-                      ? null
-                      : HyperIconAction(
-                          tooltip: '清除搜索',
-                          icon: const HyperIcon(Icons.cancel_rounded, size: 20),
-                          onPressed: () {
-                            searchController.clear();
-                            onSearch('');
-                          },
-                        ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  isDense: true,
+                hint: hint,
+
+                prefixIcon: const HyperIcon(Icons.search_rounded),
+                suffixIcon: searchController.text.isEmpty
+                    ? null
+                    : HyperIconAction(
+                        tooltip: '清除搜索',
+                        icon: const HyperIcon(Icons.cancel_rounded, size: 20),
+                        onPressed: () {
+                          searchController.clear();
+                          onSearch('');
+                        },
+                      ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
                 onChanged: onSearch,
                 textInputAction: TextInputAction.search,

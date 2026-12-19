@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,16 +46,16 @@ void main() {
       ),
     );
 
-    final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.decoration!.fillColor, AppEntityTokens.lightSubtleFill);
-    expect(field.decoration!.fillColor!.a, 1);
-    final border = field.decoration!.enabledBorder;
-    expect(border, isA<AppReliefInputBorder>());
-    final flatBorder = border! as AppReliefInputBorder;
-    expect(flatBorder.borderSide, BorderSide.none);
-    expect(flatBorder.highlightColor, Colors.transparent);
-    expect(flatBorder.ridgeColor, Colors.transparent);
-    expect(flatBorder.ridgeWidth, 0);
+    final field = tester.widget<MiuixTextField>(find.byType(MiuixTextField));
+    expect(field.colors!.backgroundColor, AppEntityTokens.lightSubtleFill);
+    expect(field.colors!.backgroundColor.a, 1);
+    expect(field.cornerRadius, AppRadii.control);
+    expect(field.useLabelAsPlaceholder, isTrue);
+    expect(field.colors!.borderColor, AppTheme.lightTheme.colorScheme.primary);
+    await tester.enterText(find.byType(MiuixTextField), '确认单据');
+    await tester.pumpAndSettle();
+    expect(find.text('字段提示'), findsNothing);
+    expect(find.text('确认单据'), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
   });
 }

@@ -146,6 +146,7 @@ class _IntakePreviewState extends State<IntakePreview>
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
+      avoidKeyboard: true,
       builder: (_) => IntakeEditor(draft: draft),
     );
     if (!mounted || result == null || !identical(_drafts[draft.path], draft)) {

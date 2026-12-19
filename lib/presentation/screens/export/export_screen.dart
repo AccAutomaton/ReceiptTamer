@@ -19,6 +19,7 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
@@ -487,15 +488,12 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            TextField(
+            AppTextField(
               controller: controller,
               keyboardType: TextInputType.number,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '数量 N',
-                hintText: '请输入数字',
-                border: OutlineInputBorder(),
-              ),
+              label: '数量 N',
+              hint: '请输入数字',
             ),
           ],
         ),

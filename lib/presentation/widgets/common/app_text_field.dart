@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
 /// App Text Field - Unified text field widget with consistent styling
 class AppTextField extends StatefulWidget {
@@ -34,6 +39,8 @@ class AppTextField extends StatefulWidget {
   final bool autocorrect;
   final bool enableSuggestions;
   final bool manualPasteContextMenu;
+  final bool autofocus;
+  final bool enableIMEPersonalizedLearning;
   final FocusNode? focusNode;
   final TextCapitalization textCapitalization;
   final EdgeInsetsGeometry? contentPadding;
@@ -67,6 +74,8 @@ class AppTextField extends StatefulWidget {
     this.autocorrect = true,
     this.enableSuggestions = true,
     this.manualPasteContextMenu = false,
+    this.autofocus = false,
+    this.enableIMEPersonalizedLearning = true,
     this.focusNode,
     this.textCapitalization = TextCapitalization.sentences,
     this.contentPadding,
@@ -99,6 +108,7 @@ class _AppTextFieldState extends State<AppTextField> {
   void didUpdateWidget(AppTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller == null &&
+        oldWidget.controller == null &&
         widget.initialValue != oldWidget.initialValue) {
       _internalController!.text = widget.initialValue ?? '';
     }
@@ -144,87 +154,140 @@ class _AppTextFieldState extends State<AppTextField> {
     final contextMenuBuilder = widget.manualPasteContextMenu
         ? _buildManualPasteContextMenu
         : _buildDefaultContextMenu;
-    final fieldRadius = BorderRadius.circular(effectiveBorderRadius);
-    final enabledFieldBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: fieldRadius,
-      borderSide: BorderSide.none,
+    final search = widget.textInputAction == TextInputAction.search;
+    final radius = search ? 27.0 : effectiveBorderRadius;
+    final standard =
+        widget.inputFormatters == null &&
+        !widget.readOnly &&
+        !widget.obscureText &&
+        widget.enableSuggestions &&
+        widget.autocorrect &&
+        widget.enableIMEPersonalizedLearning &&
+        widget.maxLength == null &&
+        widget.onTap == null &&
+        !widget.manualPasteContextMenu &&
+        widget.counterText == null &&
+        widget.onEditingComplete == null;
+    final style = theme.textTheme.bodyLarge!.copyWith(
+      color: colorScheme.onSurface,
     );
-    final focusedFieldBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: fieldRadius,
-      borderSide: BorderSide(color: colorScheme.primary),
-    );
-    final errorFieldBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: fieldRadius,
-      borderSide: BorderSide(color: colorScheme.error),
-    );
-
+    final field = standard
+        ? MiuixInputHost(
+            editable: true,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _effectiveController,
+              builder: (context, value, _) {
+                final pad = effectivePadding.resolve(
+                  Directionality.of(context),
+                );
+                final inset = !search && widget.suffixIcon == null
+                    ? pad
+                    : pad.copyWith(top: 3, bottom: 3);
+                return MiuixTextField(
+                  controller: _effectiveController,
+                  focusNode: widget.focusNode,
+                  label: value.text.isEmpty ? widget.hint ?? '' : '',
+                  useLabelAsPlaceholder: true,
+                  singleLine: widget.maxLines == 1,
+                  maxLines: widget.maxLines,
+                  minLines: widget.minLines,
+                  enabled: widget.enabled,
+                  autofocus: widget.autofocus,
+                  textStyle: style,
+                  insideMargin: inset,
+                  cornerRadius: radius,
+                  leadingIcon: widget.prefixIcon == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 15, right: 10),
+                          child: IconTheme.merge(
+                            data: IconThemeData(size: 21, color: hintColor),
+                            child: widget.prefixIcon!,
+                          ),
+                        ),
+                  trailingIcon:
+                      suffixIcon ??
+                      (search ? const SizedBox(height: 48, width: 14) : null),
+                  colors: MiuixTextFieldColors(
+                    backgroundColor: effectiveFieldBackground,
+                    labelColor: hintColor,
+                    borderColor: widget.errorText != null
+                        ? colorScheme.error
+                        : colorScheme.primary,
+                  ),
+                  keyboardType: widget.keyboardType,
+                  textInputAction: widget.textInputAction,
+                  textCapitalization: widget.textCapitalization,
+                  onChanged: widget.onChanged,
+                  onSubmitted: widget.onSubmitted,
+                );
+              },
+            ),
+          )
+        : HyperInputFrame(
+            radius: radius,
+            enabled: widget.enabled,
+            error: widget.errorText != null,
+            child: TextField(
+              controller: _effectiveController,
+              autofocus: widget.autofocus,
+              enableIMEPersonalizedLearning:
+                  widget.enableIMEPersonalizedLearning,
+              onChanged: widget.onChanged,
+              onTap: widget.onTap,
+              readOnly: widget.readOnly,
+              obscureText: widget.obscureText,
+              maxLines: widget.maxLines,
+              minLines: widget.minLines,
+              maxLength: widget.maxLength,
+              keyboardType: widget.keyboardType,
+              inputFormatters: widget.inputFormatters,
+              textInputAction: widget.textInputAction,
+              enabled: widget.enabled,
+              autocorrect: widget.autocorrect,
+              enableSuggestions: widget.enableSuggestions,
+              contextMenuBuilder: contextMenuBuilder,
+              focusNode: widget.focusNode,
+              textCapitalization: widget.textCapitalization,
+              onEditingComplete: widget.onEditingComplete,
+              onSubmitted: widget.onSubmitted,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: colorScheme.onSurface,
+              ),
+              decoration: bareInput(
+                hint: widget.hint,
+                hintStyle: style.copyWith(color: hintColor),
+                counterText: widget.counterText,
+                leading: widget.prefixIcon,
+                trailing: suffixIcon,
+                padding: effectivePadding,
+              ),
+            ),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.label != null) ...[
           _buildLabel(theme, colorScheme),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
         ],
-        TextField(
-          controller: _effectiveController,
-          onChanged: widget.onChanged,
-          onTap: widget.onTap,
-          readOnly: widget.readOnly,
-          obscureText: widget.obscureText,
-          maxLines: widget.maxLines,
-          minLines: widget.minLines,
-          maxLength: widget.maxLength,
-          keyboardType: widget.keyboardType,
-          inputFormatters: widget.inputFormatters,
-          textInputAction: widget.textInputAction,
-          enabled: widget.enabled,
-          autocorrect: widget.autocorrect,
-          enableSuggestions: widget.enableSuggestions,
-          contextMenuBuilder: contextMenuBuilder,
-          focusNode: widget.focusNode,
-          textCapitalization: widget.textCapitalization,
-          onEditingComplete: widget.onEditingComplete,
-          onSubmitted: widget.onSubmitted,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: colorScheme.onSurface,
-          ),
-          decoration: InputDecoration(
-            hintText: widget.hint,
-            hintStyle: theme.textTheme.bodyLarge?.copyWith(color: hintColor),
-            errorText: widget.errorText,
-            helperText: widget.helperText,
-            counterText: widget.counterText,
-            filled: true,
-            fillColor: fieldFill,
-            prefixIcon: widget.prefixIcon,
-            suffixIcon: suffixIcon,
-            contentPadding: effectivePadding,
-            border: enabledFieldBorder,
-            enabledBorder: enabledFieldBorder,
-            focusedBorder: focusedFieldBorder,
-            errorBorder: errorFieldBorder,
-            focusedErrorBorder: errorFieldBorder.copyWith(
-              borderSide: BorderSide(color: colorScheme.error),
-            ),
-            disabledBorder: AppReliefInputBorder(
-              highlightColor: Colors.transparent,
-              ridgeColor: Colors.transparent,
-              ridgeWidth: 0,
-              borderRadius: fieldRadius,
-              borderSide: BorderSide(color: AppEntityTokens.borderFor(context)),
+        field,
+        if (widget.errorText != null || widget.helperText != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 10, top: 6),
+            child: Semantics(
+              liveRegion: widget.errorText != null,
+              child: Text(
+                widget.errorText ?? widget.helperText!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: widget.errorText != null
+                      ? colorScheme.error
+                      : colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -561,124 +624,156 @@ class AppSelectField<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final controlBorderRadius = BorderRadius.circular(AppRadii.control);
-    final fieldBackground = AppEntityTokens.subtleFillFor(context);
-    final hintColor = _readableHintColor(
-      colorScheme.onSurfaceVariant,
-      fieldBackground,
-      colorScheme.onSurface,
-    );
-    final reliefBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: controlBorderRadius,
-      borderSide: BorderSide.none,
-    );
-    final focusedReliefBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: controlBorderRadius,
-      borderSide: BorderSide(color: colorScheme.primary),
-    );
-    final errorReliefBorder = AppReliefInputBorder(
-      highlightColor: Colors.transparent,
-      ridgeColor: Colors.transparent,
-      ridgeWidth: 0,
-      borderRadius: controlBorderRadius,
-      borderSide: BorderSide(color: colorScheme.error),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (label != null) ...[
-          required
-              ? RichText(
-                  textScaler: MediaQuery.textScalerOf(context),
-                  text: TextSpan(
-                    children: [
-                      TextSpan(
-                        text: label!,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' *',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.error,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+    final scheme = theme.colorScheme;
+    final index = options.indexWhere((item) => item == value);
+    final labels = options.map(displayValue).toList(growable: false);
+    final canChoose = enabled && onChanged != null && options.isNotEmpty;
+    final selection = index < 0 ? hint ?? '请选择' : labels[index];
+    final caption = label == null
+        ? ''
+        : required
+        ? '$label *'
+        : label!;
+    final start = index >= 0 ? leadingBuilder?.call(options[index]) : null;
+    final radius = AppRadii.control;
+    final scaler = MediaQuery.textScalerOf(context);
+    final field = MiuixSurface(
+      cornerRadius: radius,
+      color: AppEntityTokens.subtleFillFor(context),
+      border: errorText == null ? null : Border.all(color: scheme.error),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(
+          shape: MiuixSquircleBorder(cornerRadius: radius),
+        ),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            // Miuix reserves 60% of a preference row for trailing widgets.
+            // Put the active value in the main text slot. A popup is single-line,
+            // so use the scrolling sheet whenever a complete label cannot fit.
+            final room =
+                math.min(288.0, MediaQuery.sizeOf(context).width - 24) - 66;
+            final measure = TextPainter(
+              textDirection: Directionality.of(context),
+              textScaler: scaler,
+              maxLines: 1,
+            );
+            final wide =
+                labels.length > 8 ||
+                labels.any((label) {
+                  measure.text = TextSpan(
+                    text: label,
+                    style: theme.textTheme.bodyLarge,
+                  );
+                  measure.layout();
+                  return measure.width > room;
+                });
+            measure.dispose();
+            if (!wide) {
+              return MiuixInputHost(
+                child: MiuixGlassDropdownPreference(
+                  title: selection,
+                  titleColor: MiuixBasicComponentColors(
+                    color: index < 0
+                        ? scheme.onSurfaceVariant
+                        : scheme.onSurface,
+                    disabledColor: scheme.onSurfaceVariant,
                   ),
-                )
-              : Text(
-                  label!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
+                  showValue: false,
+                  items: labels,
+                  selectedIndex: index,
+                  enabled: canChoose,
+                  startAction: start,
+                  insideMargin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
                   ),
-                ),
-          const SizedBox(height: 6),
-        ],
-        DropdownButtonHideUnderline(
-          child: DropdownButtonFormField<T>(
-            initialValue: value,
-            isExpanded: isExpanded,
-            elevation: 0,
-            items: options.map((option) {
-              return DropdownMenuItem<T>(
-                value: option,
-                child: Text(
-                  displayValue(option),
-                  style: theme.textTheme.bodyLarge,
-                  overflow: TextOverflow.ellipsis,
+                  onExpandedChange: (open) {
+                    if (open) FocusManager.instance.primaryFocus?.unfocus();
+                  },
+                  onSelectedIndexChange: (i) => onChanged?.call(options[i]),
                 ),
               );
-            }).toList(),
-            onChanged: enabled ? onChanged : null,
-            borderRadius: controlBorderRadius,
-            hint: Text(
-              hint ?? '请选择',
-              style: theme.textTheme.bodyLarge?.copyWith(color: hintColor),
-            ),
-            decoration: InputDecoration(
-              errorText: errorText,
-              helperText: helperText,
-              filled: true,
-              fillColor: fieldBackground,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-              border: reliefBorder,
-              enabledBorder: reliefBorder,
-              focusedBorder: focusedReliefBorder,
-              errorBorder: errorReliefBorder,
-              focusedErrorBorder: errorReliefBorder.copyWith(
-                borderSide: BorderSide(color: colorScheme.error),
-              ),
-              disabledBorder: AppReliefInputBorder(
-                highlightColor: Colors.transparent,
-                ridgeColor: Colors.transparent,
-                ridgeWidth: 0,
-                borderRadius: controlBorderRadius,
-                borderSide: BorderSide(
-                  color: AppEntityTokens.borderFor(context),
-                ),
-              ),
-            ),
-            focusNode: focusNode,
-          ),
+            }
+            return HyperPreference(
+              leading: start,
+              title: Text(selection),
+              trailing: const HyperIcon(Icons.expand_more_rounded),
+              onTap: canChoose ? () => _pick(context, index, labels) : null,
+            );
+          },
         ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (caption.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 7, left: 2),
+            child: Text(
+              caption,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        if (focusNode == null)
+          field
+        else
+          Focus(focusNode: focusNode, child: field),
+        if (errorText != null || helperText != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+            child: Text(
+              errorText ?? helperText!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: errorText != null
+                    ? scheme.error
+                    : scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
       ],
     );
+  }
+
+  Future<void> _pick(
+    BuildContext context,
+    int selected,
+    List<String> labels,
+  ) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showGlassContentBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (label != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  label!,
+                  style: Theme.of(sheet).textTheme.titleLarge,
+                ),
+              ),
+            for (var i = 0; i < options.length; i++)
+              HyperPreference(
+                title: Text(labels[i]),
+                leading: leadingBuilder?.call(options[i]),
+                trailing: i == selected
+                    ? const HyperIcon(Icons.check_rounded)
+                    : null,
+                selected: selected == i,
+                onTap: () => Navigator.pop(sheet, i),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (context.mounted && result != null) onChanged?.call(options[result]);
   }
 }
 

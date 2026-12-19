@@ -13,6 +13,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
 Future<void> openLearning(BuildContext context) async {
@@ -328,15 +329,14 @@ class _LearningScreenState extends State<LearningScreen> {
             if (search)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: TextField(
+                child: AppTextField(
+                  textInputAction: TextInputAction.search,
                   controller: _filter,
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
                   enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    prefixIcon: HyperIcon(Icons.search),
-                    hintText: '搜索销售方或店铺',
-                  ),
+                  prefixIcon: HyperIcon(Icons.search),
+                  hint: '搜索销售方或店铺',
                   onChanged: (_) => setState(() {}),
                 ),
               ),

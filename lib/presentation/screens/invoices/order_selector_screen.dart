@@ -15,6 +15,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
@@ -304,27 +305,25 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     return Column(
       children: [
         // Search field
-        TextField(
+        AppTextField(
           controller: _searchController,
-          decoration: InputDecoration(
-            hintText: '搜索店铺名称或订单号',
-            prefixIcon: const HyperIcon(Icons.search),
-            suffixIcon: _searchKeyword.isNotEmpty
-                ? HyperIconAction(
-                    icon: const HyperIcon(Icons.clear),
-                    onPressed: () {
-                      _searchController.clear();
-                      _searchKeyword = '';
-                      _loadOrders();
-                    },
-                  )
-                : null,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            isDense: true,
+          hint: '搜索店铺名称或订单号',
+          prefixIcon: const HyperIcon(Icons.search),
+          suffixIcon: _searchKeyword.isNotEmpty
+              ? HyperIconAction(
+                  tooltip: '清除搜索',
+                  icon: const HyperIcon(Icons.clear),
+                  onPressed: () {
+                    _searchController.clear();
+                    _searchKeyword = '';
+                    _loadOrders();
+                  },
+                )
+              : null,
+
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 8,
           ),
           onChanged: _onSearchChanged,
           textInputAction: TextInputAction.search,

@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -145,7 +146,7 @@ void main() {
     await tester.tap(find.text('标注订单时间'));
     await tester.pumpAndSettle();
 
-    final search = find.byType(TextField);
+    final search = find.byType(MiuixTextField);
     await tester.tap(search);
     tester.view.viewInsets = const FakeViewPadding(bottom: 340);
     addTearDown(tester.view.resetViewInsets);

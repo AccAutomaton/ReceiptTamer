@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -328,7 +329,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('输入销售方名称或发票号码'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).last, 'FP-7788');
+    await tester.enterText(find.byType(MiuixTextField).last, 'FP-7788');
     await tester.tap(find.text('搜索'));
     await tester.pumpAndSettle();
 

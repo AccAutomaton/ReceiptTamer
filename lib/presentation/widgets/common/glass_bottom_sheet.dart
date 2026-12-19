@@ -31,6 +31,7 @@ Future<T?> showGlassContentBottomSheet<T>({
   required WidgetBuilder builder,
   ShapeBorder? shape,
   bool isScrollControlled = false,
+  bool avoidKeyboard = false,
   bool useRootNavigator = false,
 }) {
   return showModalBottomSheet<T>(
@@ -40,8 +41,23 @@ Future<T?> showGlassContentBottomSheet<T>({
     backgroundColor: Colors.transparent,
     barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.34),
     shape: shape,
-    builder: (sheetContext) =>
-        GlassBottomSheet(shape: shape, child: builder(sheetContext)),
+    builder: (sheetContext) {
+      final content = GlassBottomSheet(
+        shape: shape,
+        child: builder(sheetContext),
+      );
+      if (!avoidKeyboard) return content;
+      return Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: MediaQuery.removeViewInsets(
+          context: sheetContext,
+          removeBottom: true,
+          child: content,
+        ),
+      );
+    },
   );
 }
 

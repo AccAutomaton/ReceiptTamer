@@ -151,7 +151,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '不存在的发票');
+    await tester.enterText(find.byType(MiuixTextField), '不存在的发票');
     await tester.tap(find.text('搜索'));
     await tester.pumpAndSettle();
 

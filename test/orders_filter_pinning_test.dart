@@ -112,7 +112,7 @@ void main() {
 
     await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '不存在的订单');
+    await tester.enterText(find.byType(MiuixTextField), '不存在的订单');
     await tester.tap(find.widgetWithText(AppButton, '搜索'));
     await tester.pumpAndSettle();
 

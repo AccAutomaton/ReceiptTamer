@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
@@ -28,12 +29,14 @@ class ExportRemarkField extends StatelessWidget {
       builder: (dialog) => GlassAlertDialog(
         scrollable: true,
         title: Text(title),
-        content: TextFormField(
-          initialValue: draft,
-          onChanged: (text) => draft = text,
-          decoration: const InputDecoration(hintText: '请输入备注内容'),
-          maxLength: 50,
-          autofocus: true,
+        content: HyperInputFrame(
+          child: TextFormField(
+            initialValue: draft,
+            onChanged: (text) => draft = text,
+            decoration: bareInput(hint: '请输入备注内容'),
+            maxLength: 50,
+            autofocus: true,
+          ),
         ),
         actions: [
           if (value != null)

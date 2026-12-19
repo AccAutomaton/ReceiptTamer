@@ -97,9 +97,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(1), '26.30');
     final update = find.text('更新草稿并查重');
-    await tester.ensureVisible(update);
+    final keyboard = FakeViewPadding(bottom: 240);
+    tester.view.viewInsets = keyboard;
+    addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
+    expect(update.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(update).dy,
+      lessThan(
+        (tester.view.physicalSize.height - 240) / tester.view.devicePixelRatio,
+      ),
+    );
     await tester.tap(update);
+    tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(reader.checks, 2);
     expect(changes.single.amountCents, 2630);

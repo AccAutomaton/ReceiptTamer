@@ -9,6 +9,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/services/ai_use_disclosure_service.dart';
@@ -581,7 +582,7 @@ class _KeyDialogState extends State<_KeyDialog> {
           '${widget.provider.isDeepSeek ? "同时查询账户余额。" : ""}验证成功后加密保存在本机。',
         ),
         const SizedBox(height: 16),
-        TextField(
+        AppTextField(
           controller: _controller,
           autofocus: true,
           obscureText: true,
@@ -589,7 +590,7 @@ class _KeyDialogState extends State<_KeyDialog> {
           autocorrect: false,
           enableIMEPersonalizedLearning: false,
           keyboardType: TextInputType.visiblePassword,
-          decoration: const InputDecoration(labelText: 'API Key'),
+          hint: 'API Key',
           onChanged: (_) => setState(() {}),
         ),
       ],
