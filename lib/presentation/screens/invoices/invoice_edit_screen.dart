@@ -685,6 +685,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     final name = await showReceiptHistoryPicker(
       context,
       invoice: true,
+      initialText: _sellerNameController.text,
       options: [
         for (final item in _sellerNameOptions)
           (name: item['seller_name'] as String, count: item['count'] as int),

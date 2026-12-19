@@ -15,18 +15,25 @@ Future<String?> showReceiptHistoryPicker(
   BuildContext context, {
   required bool invoice,
   required List<ReceiptNameCount> options,
+  String initialText = '',
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   return showGlassContentBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     avoidKeyboard: true,
-    builder: (_) => _History(invoice: invoice, options: options),
+    builder: (_) =>
+        _History(invoice: invoice, options: options, initialText: initialText),
   );
 }
 
 class _History extends StatefulWidget {
-  const _History({required this.invoice, required this.options});
+  const _History({
+    required this.invoice,
+    required this.options,
+    required this.initialText,
+  });
+  final String initialText;
   final bool invoice;
   final List<ReceiptNameCount> options;
 
@@ -35,7 +42,15 @@ class _History extends StatefulWidget {
 }
 
 class _HistoryState extends State<_History> {
-  final _query = TextEditingController();
+  late final TextEditingController _query;
+  @override
+  void initState() {
+    super.initState();
+    final text = widget.initialText.trim();
+    final exact = widget.options.any((e) => e.name == text);
+    _query = TextEditingController(text: exact ? '' : text);
+  }
+
   @override
   void dispose() {
     _query.dispose();
@@ -47,13 +62,14 @@ class _HistoryState extends State<_History> {
     final invoice = widget.invoice;
     final type = invoice ? '销售方' : '店铺';
     final theme = Theme.of(context);
-    final keyword = _query.text.trim().toLowerCase();
+    final typed = _query.text.trim();
+    final keyword = typed.toLowerCase();
     final choices = keyword.isEmpty
         ? widget.options
         : widget.options
               .where((e) => e.name.toLowerCase().contains(keyword))
               .toList(growable: false);
-    final empty = invoice ? '还没有开过发票的销售方' : '还没有吃过的店铺';
+    final canUse = typed.isNotEmpty && !choices.any((e) => e.name == typed);
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -74,27 +90,34 @@ class _HistoryState extends State<_History> {
                 ),
               ),
             ),
-            if (widget.options.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: AppTextField(
-                    controller: _query,
-                    prefixIcon: const HyperIcon(Icons.search),
-                    hint: '搜索$type',
-                    textInputAction: TextInputAction.search,
-                    onChanged: (_) => setState(() {}),
-                    suffixIcon: _query.text.isEmpty
-                        ? null
-                        : HyperIconAction(
-                            tooltip: '清空搜索',
-                            icon: const HyperIcon(Icons.cancel),
-                            onPressed: () => setState(_query.clear),
-                          ),
-                  ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: AppTextField(
+                  controller: _query,
+                  prefixIcon: const HyperIcon(Icons.search),
+                  hint: '搜索或输入$type',
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (value) {
+                    final name = value.trim();
+                    if (name.isNotEmpty &&
+                        (choices.isEmpty ||
+                            choices.any((e) => e.name == name))) {
+                      Navigator.pop(context, name);
+                    }
+                  },
+                  suffixIcon: _query.text.isEmpty
+                      ? null
+                      : HyperIconAction(
+                          tooltip: '清空搜索',
+                          icon: const HyperIcon(Icons.cancel),
+                          onPressed: () => setState(_query.clear),
+                        ),
                 ),
               ),
-            if (choices.isEmpty)
+            ),
+            if (choices.isEmpty && !canUse)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -102,7 +125,7 @@ class _HistoryState extends State<_History> {
                     horizontal: 8,
                   ),
                   child: Text(
-                    keyword.isEmpty ? empty : '没有匹配的$type',
+                    '暂无历史$type',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),
@@ -126,7 +149,7 @@ class _HistoryState extends State<_History> {
                       children: [
                         Text(item.name),
                         Text(
-                          '${invoice ? '开过' : '吃过'} ${item.count} 次',
+                          '${item.count} ${invoice ? '张发票' : '笔订单'}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -138,6 +161,14 @@ class _HistoryState extends State<_History> {
                 );
               },
             ),
+            if (canUse)
+              SliverToBoxAdapter(
+                child: GlassActionTile(
+                  icon: Icons.add,
+                  title: '使用“$typed”',
+                  onTap: () => Navigator.pop(context, typed),
+                ),
+              ),
           ],
         ),
       ),
