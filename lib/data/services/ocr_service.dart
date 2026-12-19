@@ -110,11 +110,11 @@ class OcrService {
   /// Returns true if model is available after waiting
   Future<bool> waitForInitialization() async {
     if (_isInitialized && _isModelAvailable) return true;
-    if (_isLoading && _initCompleter != null) {
-      return _initCompleter!.future;
-    }
-    // Not initialized and not loading, try to initialize
-    return initialize();
+    if (!_isLoading) await initialize();
+    // initialize() only schedules work. A failed native load must never be
+    // mistaken for a successful start by the first reader.
+    final started = _initCompleter;
+    return started == null ? isModelAvailable : await started.future;
   }
 
   /// Check if the OCR model is available

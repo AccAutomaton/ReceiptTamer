@@ -502,7 +502,7 @@ AI 识别按用户设置路由：
 
 ### Android原生集成
 
-- **OCR 引擎**使用 RapidOcrAndroidOnnx 1.3.0，64 位版本链接 ONNX Runtime 1.23.2。原生库加载失败时返回识别不可用，保留手工录入。
+- **OCR 引擎**使用 RapidOcrAndroidOnnx 1.3.0，64 位版本链接 ONNX Runtime 1.23.2。等待原生库实际完成初始化，失败时结束忙碌状态并提示重试或手填；新识别请求清空旧错误和旧结果。
 - **LLM 推理**　本地 MNN 3.4.1 或用户选择的云端模型。
 - **代码位置**:
   - `android/app/src/main/cpp/` - Native C++代码

@@ -156,7 +156,15 @@ class OcrNotifier extends Notifier<OcrState> {
 
   int _beginRecognition() {
     _stopProgressAnimation();
-    return ++_recognitionOperationId;
+    final id = ++_recognitionOperationId;
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearResult: true,
+      stage: OcrStage.idle,
+      progress: 0.0,
+    );
+    return id;
   }
 
   bool _isCurrentRecognition(int operationId) =>
@@ -296,7 +304,7 @@ class OcrNotifier extends Notifier<OcrState> {
           isInitialized: false,
           isModelAvailable: false,
           isModelLoading: false,
-          errorMessage: '初始化 OCR 失败: ${e.toString()}',
+          errorMessage: '本机文字识别初始化失败，请重试',
         );
       }
     });
@@ -352,7 +360,7 @@ class OcrNotifier extends Notifier<OcrState> {
         );
         state = state.copyWith(
           isModelLoading: false,
-          errorMessage: '模型加载失败: ${e.toString()}',
+          errorMessage: '模型加载失败，请检查模型设置',
         );
       }
     });
@@ -364,8 +372,9 @@ class OcrNotifier extends Notifier<OcrState> {
     return _service.waitForInitialization();
   }
 
-  /// 轮询等待模型加载完成（不阻塞主线程）
-  Future<bool> _pollWaitForModel(int operationId) async {
+  /// False means the operation was cancelled or superseded. The caller
+  /// still has to report an unavailable engine and leave the busy state.
+  Future<bool> _waitWhileCurrent(int operationId) async {
     // 等待 OCR 服务初始化
     while (_service.isModelLoading) {
       await Future.delayed(const Duration(milliseconds: 200));
@@ -391,7 +400,7 @@ class OcrNotifier extends Notifier<OcrState> {
       llmService: llmService,
     );
 
-    return _service.isModelAvailable;
+    return true;
   }
 
   /// Recognize text from an order image path with progress
@@ -404,14 +413,6 @@ class OcrNotifier extends Notifier<OcrState> {
     logService.i(
       LogConfig.moduleOcr,
       '========== OCR Pipeline 开始 (Order) ==========',
-    );
-
-    state = state.copyWith(
-      isLoading: true,
-      errorMessage: null,
-      clearResult: true,
-      stage: OcrStage.idle,
-      progress: 0.0,
     );
 
     try {
@@ -464,7 +465,7 @@ class OcrNotifier extends Notifier<OcrState> {
       }
 
       // Wait for model if loading (使用轮询，不阻塞主线程)
-      if (!await _pollWaitForModel(operationId)) return null;
+      if (!await _waitWhileCurrent(operationId)) return null;
 
       final llmService = _service.llmService;
 
@@ -475,10 +476,10 @@ class OcrNotifier extends Notifier<OcrState> {
           isLoading: false,
           isModelLoading: false,
           stage: OcrStage.idle,
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
         );
         return OcrResult.failure(
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
           type: OcrType.order,
         );
       }
@@ -488,9 +489,12 @@ class OcrNotifier extends Notifier<OcrState> {
           isLoading: false,
           isModelLoading: false,
           stage: OcrStage.idle,
-          errorMessage: 'OCR模型未加载',
+          errorMessage: '本机文字识别不可用，请重试或手动填写',
         );
-        return OcrResult.failure(errorMessage: 'OCR模型未加载', type: OcrType.order);
+        return OcrResult.failure(
+          errorMessage: '本机文字识别不可用，请重试或手动填写',
+          type: OcrType.order,
+        );
       }
 
       // Read image bytes
@@ -624,10 +628,10 @@ class OcrNotifier extends Notifier<OcrState> {
         isLoading: false,
         isModelLoading: false,
         stage: OcrStage.idle,
-        errorMessage: 'OCR识别失败: ${e.toString()}',
+        errorMessage: '图片识别失败，请重试或手动填写',
       );
       return OcrResult.failure(
-        errorMessage: 'OCR识别失败: ${e.toString()}',
+        errorMessage: '图片识别失败，请重试或手动填写',
         type: OcrType.order,
       );
     }
@@ -648,14 +652,6 @@ class OcrNotifier extends Notifier<OcrState> {
     logService.i(
       LogConfig.moduleOcr,
       '========== OCR Pipeline 开始 (Invoice) ==========',
-    );
-
-    state = state.copyWith(
-      isLoading: true,
-      errorMessage: null,
-      clearResult: true,
-      stage: OcrStage.idle,
-      progress: 0.0,
     );
 
     try {
@@ -708,7 +704,7 @@ class OcrNotifier extends Notifier<OcrState> {
       }
 
       // Wait for model if loading (使用轮询，不阻塞主线程)
-      if (!await _pollWaitForModel(operationId)) return null;
+      if (!await _waitWhileCurrent(operationId)) return null;
 
       final llmService = _service.llmService;
 
@@ -719,10 +715,10 @@ class OcrNotifier extends Notifier<OcrState> {
           isLoading: false,
           isModelLoading: false,
           stage: OcrStage.idle,
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
         );
         return OcrResult.failure(
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
           type: OcrType.invoice,
         );
       }
@@ -732,10 +728,10 @@ class OcrNotifier extends Notifier<OcrState> {
           isLoading: false,
           isModelLoading: false,
           stage: OcrStage.idle,
-          errorMessage: 'OCR模型未加载',
+          errorMessage: '本机文字识别不可用，请重试或手动填写',
         );
         return OcrResult.failure(
-          errorMessage: 'OCR模型未加载',
+          errorMessage: '本机文字识别不可用，请重试或手动填写',
           type: OcrType.invoice,
         );
       }
@@ -874,10 +870,10 @@ class OcrNotifier extends Notifier<OcrState> {
         isLoading: false,
         isModelLoading: false,
         stage: OcrStage.idle,
-        errorMessage: 'OCR识别失败: ${e.toString()}',
+        errorMessage: '图片识别失败，请重试或手动填写',
       );
       return OcrResult.failure(
-        errorMessage: 'OCR识别失败: ${e.toString()}',
+        errorMessage: '图片识别失败，请重试或手动填写',
         type: OcrType.invoice,
       );
     }
@@ -896,13 +892,6 @@ class OcrNotifier extends Notifier<OcrState> {
     LlmBackendConfig? approvedConfig,
   }) async {
     final operationId = _beginRecognition();
-    state = state.copyWith(
-      isLoading: true,
-      errorMessage: null,
-      clearResult: true,
-      stage: OcrStage.idle,
-      progress: 0.0,
-    );
 
     try {
       final backendConfig = approvedConfig ?? await _loadBackendConfig();
@@ -934,7 +923,7 @@ class OcrNotifier extends Notifier<OcrState> {
       }
 
       // Wait for model if loading (使用轮询，不阻塞主线程)
-      if (!await _pollWaitForModel(operationId)) return null;
+      if (!await _waitWhileCurrent(operationId)) return null;
 
       final llmService = _service.llmService;
 
@@ -945,10 +934,10 @@ class OcrNotifier extends Notifier<OcrState> {
           isLoading: false,
           isModelLoading: false,
           stage: OcrStage.idle,
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
         );
         return OcrResult.failure(
-          errorMessage: 'OCR功能仅支持 arm64-v8a 架构设备',
+          errorMessage: '此设备不支持本地模型，可改用云端或手动填写',
           type: OcrType.invoice,
         );
       }
@@ -1105,7 +1094,6 @@ class OcrNotifier extends Notifier<OcrState> {
   /// Recognize text from image bytes
   Future<void> recognizeFromBytes(Uint8List imageBytes, OcrType type) async {
     final operationId = _beginRecognition();
-    state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
       final result = await _service.recognizeFromBytes(imageBytes, type);
@@ -1120,7 +1108,7 @@ class OcrNotifier extends Notifier<OcrState> {
       state = state.copyWith(
         isLoading: false,
         isModelLoading: false,
-        errorMessage: 'OCR 识别失败: ${e.toString()}',
+        errorMessage: '图片识别失败，请重试或手动填写',
       );
     }
   }
@@ -1128,21 +1116,19 @@ class OcrNotifier extends Notifier<OcrState> {
   /// Recognize text from an image file
   Future<void> recognizeFromFile(File imageFile, OcrType type) async {
     final operationId = _beginRecognition();
-    final approvedConfig = await _loadBackendConfig();
-    if (!_isCurrentRecognition(operationId)) return;
-    if (!await imageFile.exists()) {
-      if (!_isCurrentRecognition(operationId)) return;
-      state = state.copyWith(
-        isLoading: false,
-        isModelLoading: false,
-        errorMessage: '图片文件不存在',
-      );
-      return;
-    }
-
-    state = state.copyWith(isLoading: true, errorMessage: null);
-
     try {
+      final approvedConfig = await _loadBackendConfig();
+      if (!_isCurrentRecognition(operationId)) return;
+      if (!await imageFile.exists()) {
+        if (!_isCurrentRecognition(operationId)) return;
+        state = state.copyWith(
+          isLoading: false,
+          isModelLoading: false,
+          errorMessage: '图片文件不存在',
+        );
+        return;
+      }
+
       final bytes = await imageFile.readAsBytes();
       if (!_isCurrentRecognition(operationId)) return;
       final result = await _service.recognizeFromBytes(
@@ -1161,7 +1147,7 @@ class OcrNotifier extends Notifier<OcrState> {
       state = state.copyWith(
         isLoading: false,
         isModelLoading: false,
-        errorMessage: '读取图片失败: ${e.toString()}',
+        errorMessage: '图片无法读取，请重新选择',
       );
     }
   }
@@ -1169,8 +1155,8 @@ class OcrNotifier extends Notifier<OcrState> {
   /// Clear the OCR result
   void clearResult() {
     state = state.copyWith(
-      result: null,
-      errorMessage: null,
+      clearResult: true,
+      clearError: true,
       stage: OcrStage.idle,
       progress: 0.0,
     );
@@ -1178,7 +1164,7 @@ class OcrNotifier extends Notifier<OcrState> {
 
   /// Clear error message
   void clearError() {
-    state = state.copyWith(errorMessage: null);
+    state = state.copyWith(clearError: true);
   }
 }
 
