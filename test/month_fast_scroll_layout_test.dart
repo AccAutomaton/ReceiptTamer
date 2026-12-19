@@ -166,12 +166,11 @@ void main() {
 
     await tester.tap(find.widgetWithText(LedgerFilterChip, '月份'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('未选择').first);
-    await tester.pumpAndSettle();
+    expect(find.text('开始月份'), findsOneWidget);
+    expect(find.text('结束月份'), findsOneWidget);
     await tester.tap(find.text('1月'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('未选择').first);
-    await tester.pumpAndSettle();
+    expect(find.text('${DateTime.now().year}年01月'), findsOneWidget);
     await tester.tap(find.text('1月'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(HyperAction, '确定'));
