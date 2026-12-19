@@ -519,6 +519,8 @@ AI 识别按用户设置路由：
 - 如需在 x86_64 AVD 上通过 ARM64 translation 测试 MNN，需要先执行 `flutter build apk --debug --target-platform android-arm64`，再使用 `adb install -r build/app/outputs/flutter-apk/app-debug.apk` 安装，并用 `adb shell am start -n com.acautomaton.receipt.tamer/.MainActivity` 启动，必要时再 `flutter attach`。
 - 不要仅用 `Build.SUPPORTED_ABIS.contains("arm64-v8a")` 判断能否加载 MNN；x86_64 AVD 的设备 ABI 列表可能包含 arm64，但 x86_64 进程不能混加载 arm64 so。
 
+模型未安装时，点开关进入“安装并启用本地模型”，点“安装”仅安装文件。ZIP、镜像站和 Hugging Face 分列，局部失败支持重新选包或重试。模型占用和下载缓存分开显示。在线下载支持按钮与系统返回取消，进入文件替换时等待安装结果。进度和重试只操作所属弹窗。
+
 本地模型逐文件显示字节数。文件大小未知时仍报告已接收数据。响应开始时先保存来源与续传校验信息，取消可中止等待响应或传输中的请求。仅在续传偏移、总长度和版本信息一致时追加。发现下载不完整时保留原模型。ZIP 在独立 isolate 解压，导入取消不计为安装失败，替换已安装模型前释放旧引擎。
 
 ### MNN框架优势

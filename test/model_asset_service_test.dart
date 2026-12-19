@@ -73,7 +73,7 @@ void main() {
       );
       await expectLater(
         service.importZip(zipPath: damaged.path),
-        throwsA(anything),
+        throwsA(isA<ModelPackageException>()),
       );
       expect(await damaged.readAsString(), 'broken');
       expect(await cacheDir.list().toList(), isEmpty);

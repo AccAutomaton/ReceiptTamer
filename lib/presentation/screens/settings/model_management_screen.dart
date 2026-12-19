@@ -9,7 +9,8 @@ import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
-import '../../../core/theme/app_design_tokens.dart';
+import '../../../core/services/log_config.dart';
+import '../../../core/services/log_service.dart';
 import '../../../data/models/llm_backend.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../../data/services/file_service.dart';
@@ -18,9 +19,20 @@ import '../../../data/services/model_asset_service.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/feature_icon.dart';
+import 'model_install_dialog.dart';
 import 'model_provider_card.dart';
 
-enum _ModelInstallChoice { importZip, downloadHfMirror, downloadHuggingFace }
+final modelAssetServiceProvider = Provider.autoDispose<ModelAssetService>((
+  ref,
+) {
+  final service = ModelAssetService(
+    disposeBeforeDelete: () async {
+      await ref.read(ocrServiceProvider).llmService?.dispose();
+    },
+  );
+  ref.onDispose(service.dispose);
+  return service;
+});
 
 class ModelManagementScreen extends ConsumerStatefulWidget {
   const ModelManagementScreen({super.key, this.providerOnly = false});
@@ -35,7 +47,12 @@ class ModelManagementScreen extends ConsumerStatefulWidget {
 class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   final FileService _fileService = FileService();
   final LlmConfigService _llmConfigService = LlmConfigService();
-  late final ModelAssetService _modelAssetService;
+  ModelAssetService get _modelAssetService =>
+      ref.read(modelAssetServiceProvider);
+  int _loadRevision = 0;
+  int _cachedBytes = 0;
+  bool get _busy =>
+      _isSaving || _isLoading || _isModelActionRunning || _accountBusy;
   LlmBackendConfig _llmConfig = const LlmBackendConfig();
   ModelAssetStatus? _modelStatus;
   bool _isLoading = true;
@@ -46,33 +63,43 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   @override
   void initState() {
     super.initState();
-    _modelAssetService = ModelAssetService(
-      disposeBeforeDelete: () async {
-        await ref.read(ocrServiceProvider).llmService?.dispose();
-      },
-    );
     _loadState();
   }
 
   Future<void> _loadState() async {
+    final request = ++_loadRevision;
     setState(() => _isLoading = true);
     try {
       final config = await _llmConfigService.load();
-      if (!mounted) return;
-      setState(() => _llmConfig = config);
-      final status = await _modelAssetService.getStatus();
+      if (!mounted || request != _loadRevision) return;
+      _llmConfig = config;
+      if (widget.providerOnly) return;
+      final service = _modelAssetService;
+      final status = await service.getStatus();
+      if (!mounted || request != _loadRevision) return;
       final normalizedConfig = _normalizeBackendConfig(config, status);
       if (normalizedConfig.backendType != config.backendType) {
         await _llmConfigService.save(normalizedConfig);
       }
-      if (!mounted) return;
-      setState(() {
-        _llmConfig = normalizedConfig;
-        _modelStatus = status;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (!mounted || request != _loadRevision) return;
+      _llmConfig = normalizedConfig;
+      _modelStatus = status;
+      try {
+        final cached = await service.getExistingDownloadSize();
+        if (mounted && request == _loadRevision) _cachedBytes = cached;
+      } catch (_) {
+        if (mounted && request == _loadRevision) _cachedBytes = 0;
+      }
+    } catch (error, trace) {
+      logService.e(LogConfig.moduleLlm, '读取模型状态失败', error, trace);
+      if (mounted && request == _loadRevision) {
+        _modelStatus = null;
+        _cachedBytes = 0;
+      }
+    } finally {
+      if (mounted && request == _loadRevision) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -109,7 +136,9 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
 
   Future<void> _toggleBackend(LlmBackendType backendType, bool enabled) async {
     if (enabled) {
-      if (backendType == LlmBackendType.localMnn && !_canEnableLocalModel()) {
+      if (backendType == LlmBackendType.localMnn &&
+          _modelStatus?.installed != true) {
+        await _showInstallOptions(enable: true);
         return;
       }
       if (backendType == LlmBackendType.openAiCompatible &&
@@ -143,19 +172,6 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     }
   }
 
-  bool _canEnableLocalModel() {
-    final status = _modelStatus;
-    if (status?.installed != true) {
-      AppNotice.warning(
-        context,
-        '请先安装本地模型',
-        duration: const Duration(seconds: 4),
-      );
-      return false;
-    }
-    return true;
-  }
-
   bool _canEnableExternalModel() {
     if (_llmConfig.connectionId == null) {
       AppNotice.warning(
@@ -168,244 +184,42 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     return true;
   }
 
-  Future<void> _showInstallOptions() async {
-    final choice = await showDialog<_ModelInstallChoice>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('安装本地模型'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildInstallOptionButton(
-              icon: Icons.folder_zip_outlined,
-              label: '从 ZIP 安装',
-              choice: _ModelInstallChoice.importZip,
-            ),
-            const SizedBox(height: 8),
-            _buildInstallOptionButton(
-              icon: Icons.download,
-              label: '在线下载',
-              choice: _ModelInstallChoice.downloadHfMirror,
-            ),
-            const SizedBox(height: 8),
-            _buildInstallOptionButton(
-              icon: Icons.cloud_download_outlined,
-              label: '在线下载（huggingface.co）',
-              choice: _ModelInstallChoice.downloadHuggingFace,
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || choice == null) return;
-
-    switch (choice) {
-      case _ModelInstallChoice.importZip:
-        await _importModelZip();
-        break;
-      case _ModelInstallChoice.downloadHfMirror:
-        await _showModelDownloadDialog(
-          repositoryUrl: ModelAssetService.hfMirrorRepositoryUrl,
-          sourceLabel: 'hf-mirror.com',
-        );
-        break;
-      case _ModelInstallChoice.downloadHuggingFace:
-        await _showModelDownloadDialog(
-          repositoryUrl: ModelAssetService.huggingFaceRepositoryUrl,
-          sourceLabel: 'huggingface.co',
-        );
-        break;
-    }
-  }
-
-  Widget _buildInstallOptionButton({
-    required IconData icon,
-    required String label,
-    required _ModelInstallChoice choice,
-  }) {
-    final effectiveLabel = switch (choice) {
-      _ModelInstallChoice.downloadHfMirror => '在线下载（hf-mirror.com）',
-      _ModelInstallChoice.downloadHuggingFace => '在线下载（huggingface.co）',
-      _ => label,
-    };
-    return HyperAction(
-      tone: HyperTone.secondary,
-      onPressed: () => Navigator.pop(context, choice),
-      icon: HyperIcon(icon),
-      child: Text(effectiveLabel),
-    );
-  }
-
-  Future<void> _showModelDownloadDialog({
-    required Uri repositoryUrl,
-    required String sourceLabel,
-  }) async {
+  Future<void> _showInstallOptions({bool enable = false}) async {
+    if (_busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _isModelActionRunning = true);
-    final existingSize = await _modelAssetService.getExistingDownloadSize();
-    ModelDownloadProgress? progressInfo;
-    void Function(void Function())? dialogSetState;
-    var dialogShown = false;
-    var cancelRequested = false;
-
-    if (mounted) {
-      dialogShown = true;
-      showDialog<void>(
+    try {
+      final choice = await chooseModelSource(context, enable: enable);
+      if (!mounted || choice == null) return;
+      final service = _modelAssetService;
+      final result = await showDialog<ModelInstallOutcome>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            dialogSetState = setDialogState;
-            final resumed = progressInfo?.wasResumed ?? existingSize > 0;
-            final progress = progressInfo?.progress;
-            final currentFileText = progressInfo == null
-                ? '下载源：$sourceLabel'
-                : '下载源：$sourceLabel\n正在下载第 ${progressInfo!.fileIndex} / ${progressInfo!.fileCount} 个模型文件：${progressInfo!.fileName}';
-            return GlassAlertDialog(
-              title: Row(
-                children: [
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: HyperProgress(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(resumed ? '继续下载模型' : '正在下载模型')),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HyperProgress.line(value: progress),
-                  const SizedBox(height: 16),
-                  Text(
-                    currentFileText,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    progress == null
-                        ? '准备下载...'
-                        : '${(progress * 100).clamp(0, 100).toStringAsFixed(1)}%',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (progressInfo != null) ...[
-                    Text(
-                      '${_fileService.formatFileSize(progressInfo!.downloadedBytes)} / '
-                      '${_fileService.formatFileSize(progressInfo!.totalBytes)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '下载速度: ${_fileService.formatFileSize(progressInfo!.speedBytesPerSecond)}/s',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ] else if (existingSize > 0)
-                    Text(
-                      '已保留部分下载: ${_fileService.formatFileSize(existingSize)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                ],
-              ),
-              actions: [
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: cancelRequested
-                      ? null
-                      : () {
-                          setDialogState(() => cancelRequested = true);
-                        },
-                  child: Text(cancelRequested ? '正在取消...' : '取消'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-    }
-
-    try {
-      await _modelAssetService.downloadDefaultModel(
-        resume: true,
-        repositoryUrl: repositoryUrl,
-        shouldCancel: () => cancelRequested,
-        onProgress: (progress) {
-          if (!mounted || dialogSetState == null) return;
-          dialogSetState!(() => progressInfo = progress);
-        },
+        builder: (_) => ModelInstallDialog(service: service, source: choice),
       );
       if (!mounted) return;
-      if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
       await _loadState();
       if (!mounted) return;
-      AppNotice.success(
-        context,
-        '本地模型已安装',
-        duration: const Duration(seconds: 4),
-      );
-    } on ModelDownloadCancelledException {
-      if (!mounted) return;
-      if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
-      AppNotice.warning(
-        context,
-        '下载已取消，已下载部分会保留',
-        duration: const Duration(seconds: 4),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      if (dialogShown) Navigator.of(context, rootNavigator: true).pop();
-      final retry = await showDialog<bool>(
-        context: context,
-        builder: (context) => GlassAlertDialog(
-          title: const Text('下载失败'),
-          content: Text('模型下载失败: $e\n\n已下载的部分会保留，重试时将从断点继续。'),
-          actions: [
-            HyperAction(
-              tone: HyperTone.text,
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            HyperAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      );
-      if (retry == true && mounted) {
-        await _showModelDownloadDialog(
-          repositoryUrl: repositoryUrl,
-          sourceLabel: sourceLabel,
+      if (result == ModelInstallOutcome.cancelled) {
+        AppNotice.info(
+          context,
+          _cachedBytes > 0
+              ? '下载已取消，已保留 ${_fileService.formatFileSize(_cachedBytes)}'
+              : '下载已取消',
         );
+      } else if (result == ModelInstallOutcome.installed) {
+        if (_modelStatus?.installed != true) {
+          AppNotice.warning(context, '请重新检查本地模型状态');
+          return;
+        }
+        if (enable || _llmConfig.backendType == LlmBackendType.localMnn) {
+          await _toggleBackend(LlmBackendType.localMnn, true);
+          if (!mounted || _llmConfig.backendType != LlmBackendType.localMnn) {
+            return;
+          }
+        }
+        AppNotice.success(context, enable ? '已安装并启用本地模型' : '本地模型已安装');
       }
-    } finally {
-      if (mounted) setState(() => _isModelActionRunning = false);
-    }
-  }
-
-  Future<void> _importModelZip() async {
-    setState(() => _isModelActionRunning = true);
-    try {
-      await _modelAssetService.importZip();
-      await _loadState();
-      if (!mounted) return;
-      AppNotice.success(
-        context,
-        '本地模型已安装',
-        duration: const Duration(seconds: 4),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      AppNotice.error(
-        context,
-        '模型安装失败: $e',
-        duration: const Duration(seconds: 4),
-      );
     } finally {
       if (mounted) setState(() => _isModelActionRunning = false);
     }
@@ -424,30 +238,37 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             child: const Text('取消'),
           ),
           HyperAction(
-            tone: HyperTone.text,
+            backgroundColor: Theme.of(context).colorScheme.error,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除'),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (!mounted || confirmed != true) return;
 
     setState(() => _isModelActionRunning = true);
     try {
-      await _modelAssetService.deleteDownloadedModel();
+      final deleted = await _modelAssetService.deleteDownloadedModel();
+      if (!mounted) return;
       if (_llmConfig.backendType == LlmBackendType.localMnn) {
         await _saveConfig(
           _llmConfig.copyWith(backendType: LlmBackendType.unset),
         );
       }
+      if (!mounted) return;
       await _loadState();
       if (!mounted) return;
       AppNotice.success(
         context,
-        '本地模型已删除',
+        deleted ? '本地模型已删除' : '本地模型已不存在',
         duration: const Duration(seconds: 4),
       );
+    } catch (error, trace) {
+      logService.e(LogConfig.moduleLlm, '删除本地模型失败', error, trace);
+      if (!mounted) return;
+      await _loadState();
+      if (mounted) AppNotice.error(context, '未能删除本地模型，请重试');
     } finally {
       if (mounted) setState(() => _isModelActionRunning = false);
     }
@@ -455,11 +276,12 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.providerOnly) ref.watch(modelAssetServiceProvider);
     return PreferencePage(
       title: widget.providerOnly ? '模型供应商' : '模型管理',
       tint: const Color(0xFFABAEFF),
       onRefresh: () async {
-        if (!_accountBusy && !_isSaving) await _loadState();
+        if (!_busy) await _loadState();
       },
       children: [
         if (!widget.providerOnly) ...[
@@ -474,12 +296,14 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   Widget _buildLocalModelCard() {
     final status = _modelStatus;
     final installed = status?.installed == true;
+    final invalid = status?.state == ModelAssetState.invalid;
+    final theme = Theme.of(context);
 
     return AppCard(
       margin: EdgeInsets.zero,
       padding: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -487,11 +311,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
               icon: Icons.memory,
               title: '本地模型',
               enabled: _llmConfig.backendType == LlmBackendType.localMnn,
-              onEnabledChanged:
-                  _isSaving ||
-                      _isLoading ||
-                      _accountBusy ||
-                      _isModelActionRunning
+              onEnabledChanged: _busy || status == null
                   ? null
                   : (value) => _toggleBackend(LlmBackendType.localMnn, value),
             ),
@@ -506,75 +326,71 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                   ModelAssetState.installed => '已安装 · 文件完整',
                   ModelAssetState.downloading => '下载中',
                   ModelAssetState.missing => '未安装',
-                  ModelAssetState.invalid => '需修复',
+                  ModelAssetState.invalid => status?.errorMessage ?? '模型文件不完整',
                   null => '无法读取',
                 },
                 color: switch (status?.state) {
-                  ModelAssetState.installed => AppPalette.successMuted,
+                  ModelAssetState.installed => theme.colorScheme.primary,
                   ModelAssetState.invalid ||
                   null => Theme.of(context).colorScheme.error,
                   _ => null,
                 },
               ),
-            if (!_isLoading && status?.state == ModelAssetState.invalid)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  status!.errorMessage ?? '模型文件不完整，请重新安装。',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+            if (status != null)
+              _buildInfoRow(
+                '模型占用',
+                _fileService.formatFileSize(status.sizeBytes),
               ),
-            _buildInfoRow(
-              '占用空间',
-              status == null
-                  ? '—'
-                  : _fileService.formatFileSize(status.sizeBytes),
-            ),
-            if (!installed) _buildInfoRow('安装方式', '在线下载或导入 ZIP'),
-            const SizedBox(height: 16),
-            if (!installed)
-              SizedBox(
-                width: double.infinity,
-                child: HyperAction(
-                  onPressed: _isModelActionRunning ? null : _showInstallOptions,
-                  icon: _isModelActionRunning
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: HyperProgress(strokeWidth: 2),
-                        )
-                      : const HyperIcon(Icons.install_mobile),
-                  child: const Text('安装'),
-                ),
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: HyperAction(
-                      onPressed: _isModelActionRunning
-                          ? null
-                          : _showInstallOptions,
-                      icon: const HyperIcon(Icons.download),
-                      child: const Text('重新安装'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: HyperAction(
-                      tone: HyperTone.secondary,
-                      onPressed: _isModelActionRunning
-                          ? null
-                          : _deleteDownloadedModel,
-                      icon: const HyperIcon(Icons.delete_outline),
-                      child: const Text('删除'),
-                    ),
-                  ),
-                ],
+            if (_cachedBytes > 0)
+              _buildInfoRow('下载缓存', _fileService.formatFileSize(_cachedBytes)),
+            if (!_isLoading && status == null)
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: _busy ? null : _loadState,
+                child: const Text('重新检查'),
               ),
+            const SizedBox(height: 12),
+            _installActions(installed: installed, invalid: invalid),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _installActions({required bool installed, required bool invalid}) {
+    final install = HyperAction(
+      tone: HyperTone.secondary,
+      onPressed: _busy ? null : _showInstallOptions,
+      icon: const HyperIcon(Icons.install_mobile),
+      child: Text(installed || invalid ? '重新安装' : '安装'),
+    );
+    if (!installed && !invalid) {
+      return SizedBox(width: double.infinity, child: install);
+    }
+    final remove = HyperAction(
+      tone: HyperTone.secondary,
+      foregroundColor: Theme.of(context).colorScheme.error,
+      onPressed: _busy ? null : _deleteDownloadedModel,
+      icon: const HyperIcon(Icons.delete_outline),
+      child: const Text('删除'),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth <
+            MediaQuery.textScalerOf(context).scale(16) * 10 + 130) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [install, const SizedBox(height: 8), remove],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: install),
+            const SizedBox(width: 12),
+            Expanded(child: remove),
+          ],
+        );
+      },
     );
   }
 
@@ -607,14 +423,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       children: [
         FeatureIcon(icon, color: FeatureIcon.indigo, size: 38),
         const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
+        Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
         HyperSwitch(value: enabled, onChanged: onEnabledChanged),
       ],
     );

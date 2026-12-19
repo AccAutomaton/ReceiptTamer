@@ -50,6 +50,11 @@ class ModelDownloadCancelledException implements Exception {
   String toString() => 'Model download cancelled';
 }
 
+/// Messages produced by our own package checks are safe to display as-is.
+class ModelPackageException extends FormatException {
+  const ModelPackageException(super.message);
+}
+
 class ModelImportCancelledException implements Exception {
   const ModelImportCancelledException();
 }
@@ -240,12 +245,12 @@ class ModelAssetService {
       selectedPath = result.files.single.path;
     }
     if (selectedPath == null || selectedPath.isEmpty) {
-      throw const FormatException('无法读取所选文件');
+      throw const ModelPackageException('无法读取所选文件');
     }
 
     final sourceZip = File(selectedPath);
     if (!await sourceZip.exists()) {
-      throw const FormatException('找不到所选文件，请重新选择');
+      throw const ModelPackageException('找不到所选文件，请重新选择');
     }
 
     onInstalling?.call();
@@ -547,17 +552,19 @@ class ModelAssetService {
         final input = InputFileStream(zip);
         try {
           final archive = ZipDecoder().decodeStream(input);
-          if (archive.isEmpty) throw const FormatException('ZIP 为空或已损坏');
+          if (archive.isEmpty) {
+            throw const ModelPackageException('ZIP 为空或已损坏，请更换文件。');
+          }
           for (final entry in archive) {
             if (entry.isSymbolicLink) {
-              throw const FormatException('模型包中包含链接');
+              throw const ModelPackageException('模型包中包含链接');
             }
             if (!entry.isFile) continue;
             final target = path.normalize(
               path.join(output, entry.name.replaceAll('\\', '/')),
             );
             if (!path.isWithin(output, target)) {
-              throw const FormatException('模型包目录无效');
+              throw const ModelPackageException('模型包目录无效');
             }
             final file = File(target);
             await file.parent.create(recursive: true);
@@ -568,7 +575,7 @@ class ModelAssetService {
               await stream.close();
             }
             if (await file.length() != entry.size) {
-              throw const FormatException('ZIP 文件不完整');
+              throw const ModelPackageException('ZIP 文件不完整');
             }
           }
         } finally {
@@ -593,7 +600,7 @@ class ModelAssetService {
 
       final extractedModelDir = await _findExtractedModelDir(extractDir);
       if (extractedModelDir == null) {
-        throw const FormatException('ZIP 中缺少完整的 MNN 模型文件');
+        throw const ModelPackageException('ZIP 中缺少完整的 MNN 模型文件');
       }
       _logI('模型 ZIP 解压校验通过: modelDir=${extractedModelDir.path}');
 

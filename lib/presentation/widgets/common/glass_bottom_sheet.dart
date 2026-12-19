@@ -139,6 +139,7 @@ class GlassActionTile extends StatelessWidget {
     this.color = FeatureIcon.blue,
     required this.title,
     this.value,
+    this.keepValueTogether = false,
     required this.onTap,
   });
 
@@ -146,6 +147,7 @@ class GlassActionTile extends StatelessWidget {
   final Color color;
   final String title;
   final String? value;
+  final bool keepValueTogether;
   final VoidCallback onTap;
 
   @override
@@ -166,6 +168,12 @@ class GlassActionTile extends StatelessWidget {
     }
     // Give both strings their intrinsic widths before falling back to two
     // rows. Independent flex columns can break both strings at the same time.
+    final detail = Text(
+      value!,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
     return MiuixBasicComponent(
       insideMargin: inset,
       startAction: leading,
@@ -187,12 +195,14 @@ class GlassActionTile extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              Text(
-                value!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+              if (keepValueTogether)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: detail,
+                )
+              else
+                detail,
             ],
           ),
         ),
