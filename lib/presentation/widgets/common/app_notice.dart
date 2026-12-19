@@ -35,6 +35,12 @@ class AppNotice {
 
   static Object? _activeToken;
   static VoidCallback? _activeRemoval;
+  static bool _hasAction = false;
+
+  /// 保留仍可操作的通知，避免新页面的工具栏被上一步的反馈占用。
+  static void dismissPassive() {
+    if (!_hasAction) dismiss();
+  }
 
   static AppNoticeHandle show(
     BuildContext context,
@@ -110,6 +116,7 @@ class AppNotice {
       if (_activeToken == token) {
         _activeToken = null;
         _activeRemoval = null;
+        _hasAction = false;
       }
       entry.remove();
       entry.dispose();
@@ -135,6 +142,7 @@ class AppNotice {
     );
     _activeToken = token;
     _activeRemoval = removeEntry;
+    _hasAction = actionLabel != null;
     overlay.insert(entry);
 
     return AppNoticeHandle._(() {
@@ -213,10 +221,24 @@ class AppNotice {
     final remove = _activeRemoval;
     _activeRemoval = null;
     _activeToken = null;
+    _hasAction = false;
     remove?.call();
   }
 
   static void _noop() {}
+}
+
+/// 只在打开新内容时清理，保存后返回仍需展示操作结果。
+class AppNoticeObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) AppNotice.dismissPassive();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) AppNotice.dismissPassive();
+  }
 }
 
 class _AppNoticeOverlay extends StatefulWidget {

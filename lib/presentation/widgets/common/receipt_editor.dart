@@ -76,18 +76,20 @@ class ReceiptEditor extends StatelessWidget {
         footer: tight
             ? null
             : SafeArea(
-                minimum: const EdgeInsets.fromLTRB(20, 8, 20, 14),
                 top: false,
-                child: Center(
-                  heightFactor: 1,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 612),
-                    child: AppButton(
-                      text: AppConstants.btnSave,
-                      onPressed: onSave,
-                      isLoading: saving,
-                      isFullWidth: true,
-                      borderRadius: 30,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 612),
+                      child: AppButton(
+                        text: AppConstants.btnSave,
+                        onPressed: onSave,
+                        isLoading: saving,
+                        isFullWidth: true,
+                        borderRadius: 30,
+                      ),
                     ),
                   ),
                 ),

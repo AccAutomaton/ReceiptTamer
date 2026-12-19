@@ -284,12 +284,57 @@ void main() {
     expect(find.text('新通知'), findsOneWidget);
   });
 
+  testWidgets('打开下一页会清除上页反馈并保留可执行的操作', (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: key,
+        navigatorObservers: [AppNoticeObserver()],
+        home: const Scaffold(body: Text('详情')),
+      ),
+    );
+    final host = tester.element(find.text('详情'));
+    void pushPage() {
+      key.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('编辑')),
+        ),
+      );
+    }
+
+    AppNotice.success(host, '已复制发票号码');
+    await tester.pumpAndSettle();
+    expect(find.text('已复制发票号码'), findsOneWidget);
+    pushPage();
+    await tester.pumpAndSettle();
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('已复制发票号码'), findsNothing);
+    key.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('已复制发票号码'), findsNothing);
+
+    var invoked = 0;
+    AppNotice.warning(
+      host,
+      '导出失败',
+      actionLabel: '重试',
+      onAction: () => invoked++,
+    );
+    await tester.pumpAndSettle();
+    pushPage();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(invoked, 1);
+  });
+
   testWidgets('通知在来源页面退出后仍完成反馈', (tester) async {
     final navigatorKey = GlobalKey<NavigatorState>();
     late BuildContext routeContext;
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigatorKey,
+        navigatorObservers: [AppNoticeObserver()],
         theme: AppTheme.lightTheme,
         home: const Scaffold(body: Text('首页')),
       ),

@@ -32,6 +32,7 @@ import '../presentation/screens/cleanup/order_cleanup_screen.dart';
 import '../presentation/screens/cleanup/invoice_cleanup_screen.dart';
 import '../presentation/screens/share/share_target_screen.dart';
 import '../presentation/hyper/hyper_bar.dart';
+import '../presentation/widgets/common/app_notice.dart';
 import '../presentation/widgets/common/empty_state.dart';
 import '../presentation/widgets/common/glass_page_scaffold.dart';
 import '../presentation/widgets/common/glass_navigation_bar.dart';
@@ -44,6 +45,7 @@ import '../core/services/log_config.dart';
 final routerProvider = Provider<GoRouter>((ref) {
   logService.d(LogConfig.moduleApp, 'Router 初始化');
   return GoRouter(
+    observers: [AppNoticeObserver()],
     debugLogDiagnostics: true,
     initialLocation: '/',
     routes: [

@@ -66,6 +66,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final reselected = index == widget.navigationShell.currentIndex;
     // Keep the draft and cursor in place on repeated assistant taps.
     if (reselected && index == MainDestination.assistant.index) return;
+    if (!reselected) AppNotice.dismissPassive();
     FocusManager.instance.primaryFocus?.unfocus();
     widget.navigationShell.goBranch(index, initialLocation: reselected);
   }
