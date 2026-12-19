@@ -59,6 +59,17 @@ void main() {
         await tester.ensureVisible(bottom);
         await tester.pumpAndSettle();
         expect(bottom.hitTestable(), findsOneWidget);
+        if (invoice) {
+          final sum = find.text('实付合计');
+          await tester.ensureVisible(sum);
+          await tester.pumpAndSettle();
+          expect(sum.hitTestable(), findsOneWidget);
+          expect(find.textContaining('69.50'), findsOneWidget);
+        }
+        final manage = find.text(invoice ? '管理关联' : '更换发票');
+        await tester.ensureVisible(manage);
+        await tester.pumpAndSettle();
+        expect(manage.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
