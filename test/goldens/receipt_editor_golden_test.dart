@@ -110,6 +110,18 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.text('aB 店'), findsOneWidget);
+        final idField = find.byType(ReceiptTextField).last;
+        await tester.ensureVisible(idField);
+        const id = 'QA-2026121900000000000000000000000000000';
+        await tester.enterText(idField, 'QA-\n${id.substring(3)}');
+        await tester.pumpAndSettle();
+        expect(tester.widget<ReceiptTextField>(idField).controller.text, id);
+        expect(
+          tester.getSize(idField).height,
+          greaterThan(
+            tester.getSize(find.byType(ReceiptTextField).first).height,
+          ),
+        );
         tester.view.viewInsets = const FakeViewPadding(bottom: 310);
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();

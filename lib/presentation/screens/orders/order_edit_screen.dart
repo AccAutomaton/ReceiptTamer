@@ -606,26 +606,18 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           value: _mealTime,
           onChanged: (value) => setState(() => _mealTime = value),
         ),
-        AppTextField(
+        ReceiptTextField(
           label: AppConstants.labelShopName,
           hint: AppConstants.hintShopName,
           controller: _shopNameController,
-          required: false,
-          keyboardType: TextInputType.text,
-          prefixIcon: const HyperIcon(Icons.store),
-          suffixIcon: HyperIconAction(
-            icon: const HyperIcon(Icons.arrow_drop_down),
-            onPressed: _showShopNamePicker,
-            tooltip: '从历史记录选择',
-          ),
+          icon: Icons.store,
+          onHistory: _showShopNamePicker,
         ),
-        AppTextField(
+        ReceiptTextField(
           label: AppConstants.labelOrderNumber,
           hint: AppConstants.hintOrderNumber,
           controller: _orderNumberController,
-          required: false,
-          keyboardType: TextInputType.text,
-          prefixIcon: const HyperIcon(Icons.receipt),
+          icon: Icons.receipt_long_outlined,
         ),
       ],
     );

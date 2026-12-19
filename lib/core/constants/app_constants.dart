@@ -110,11 +110,11 @@ class AppConstants {
   static const String labelOrdersSelected = '已选 {} 笔';
 
   // Hints
-  static const String hintShopName = '选填或从历史选择';
+  static const String hintShopName = '选填，可搜索';
   static const String hintAmount = '请输入金额';
   static const String hintOrderNumber = '选填';
   static const String hintInvoiceNumber = '选填';
-  static const String hintSellerName = '选填或从历史选择';
+  static const String hintSellerName = '选填，可搜索';
 
   // Screen titles
   static const String titleHome = '首页';

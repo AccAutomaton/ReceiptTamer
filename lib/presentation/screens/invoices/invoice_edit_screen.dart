@@ -818,26 +818,18 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           },
           required: true,
         ),
-        AppTextField(
+        ReceiptTextField(
           label: AppConstants.labelSellerName,
           hint: AppConstants.hintSellerName,
           controller: _sellerNameController,
-          required: false,
-          keyboardType: TextInputType.text,
-          prefixIcon: const HyperIcon(Icons.store),
-          suffixIcon: HyperIconAction(
-            icon: const HyperIcon(Icons.arrow_drop_down),
-            onPressed: _showSellerNamePicker,
-            tooltip: '从历史记录选择',
-          ),
+          icon: Icons.store,
+          onHistory: _showSellerNamePicker,
         ),
-        AppTextField(
+        ReceiptTextField(
           label: AppConstants.labelInvoiceNumber,
           hint: AppConstants.hintInvoiceNumber,
           controller: _invoiceNumberController,
-          required: false,
-          keyboardType: TextInputType.text,
-          prefixIcon: const HyperIcon(Icons.description),
+          icon: Icons.description,
         ),
       ],
     );

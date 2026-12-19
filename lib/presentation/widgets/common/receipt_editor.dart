@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
@@ -505,6 +507,56 @@ class ReceiptEditorPlaceholder extends StatelessWidget {
             actionLabel: '重新加载',
             actionIcon: Icons.refresh,
             onAction: onRetry,
+          ),
+  );
+}
+
+/// Long names and identifiers may wrap on screen. Pasting still produces a
+/// single value, with no line breaks in the ledger or its exports.
+class ReceiptTextField extends StatelessWidget {
+  const ReceiptTextField({
+    super.key,
+    required this.label,
+    required this.hint,
+    required this.controller,
+    required this.icon,
+    this.onHistory,
+  });
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+  final IconData icon;
+  final VoidCallback? onHistory;
+
+  @override
+  Widget build(BuildContext context) => AppTextField(
+    label: label,
+    hint: hint,
+    controller: controller,
+    keyboardType: TextInputType.text,
+    minLines: 1,
+    maxLines: 4,
+    autocorrect: onHistory != null,
+    enableSuggestions: onHistory != null,
+    textInputAction: onHistory == null
+        ? TextInputAction.done
+        : TextInputAction.next,
+    inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+    prefixIcon: Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: HyperIcon(
+        icon,
+        size: 21,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+    suffixIcon: onHistory == null
+        ? null
+        : HyperIconAction(
+            icon: const HyperIcon(Icons.arrow_drop_down),
+            onPressed: onHistory,
+            tooltip: '从历史记录选择',
           ),
   );
 }
