@@ -1,4 +1,5 @@
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -6,22 +7,15 @@ import 'package:receipt_tamer/data/models/app_version.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/utils/project_links.dart';
+import 'package:receipt_tamer/presentation/widgets/common/release_notes.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
-/// 更新弹窗组件
-/// 封装更新弹窗显示和下载安装逻辑，供 main_shell 和 settings_screen 复用
+enum _UpdateChoice { install, ignore, later }
+
 class UpdateDialog {
-  /// 显示更新弹窗
-  ///
-  /// [context] - 上下文
-  /// [latestVersion] - 最新版本信息
-  /// [updateService] - 更新服务（可选，默认创建新实例）
-  /// [onApkDownloaded] - APK下载完成后的回调，用于记录路径以便安装后清理
-  /// [onIgnore] - 点击"忽略此版本"后的回调（可选，默认自动记录忽略版本）
-  /// [onLater] - 点击"稍后提醒"后的回调（可选，默认关闭弹窗）
   static Future<void> show(
     BuildContext context,
     AppVersion latestVersion, {
@@ -30,420 +24,331 @@ class UpdateDialog {
     VoidCallback? onIgnore,
     VoidCallback? onLater,
   }) async {
-    await showDialog(
+    final fileSize = latestVersion.formattedFileSize;
+    final notes = latestVersion.changelog?.trim() ?? '';
+    final hasDownload = latestVersion.downloadUrl?.isNotEmpty == true;
+    final choice = await showDialog<_UpdateChoice>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => GlassAlertDialog(
-        title: Row(
-          children: [
-            const HyperIcon(Icons.system_update, color: Colors.blue),
-            const SizedBox(width: 8),
-            Expanded(child: Text('发现新版本 ${latestVersion.version}')),
-          ],
-        ),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 40),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (latestVersion.formattedFileSize != null)
-                Text(
-                  '安装包大小: ${latestVersion.formattedFileSize}',
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                ),
-              const SizedBox(height: 12),
-              if (latestVersion.changelog != null &&
-                  latestVersion.changelog!.isNotEmpty) ...[
-                const Text(
-                  '更新内容:',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: SingleChildScrollView(
-                    child: MarkdownBody(
-                      data: latestVersion.changelog!,
-                      selectable: true,
-                      styleSheet: MarkdownStyleSheet(
-                        p: const TextStyle(fontSize: 14),
-                        h2: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        h3: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        listBullet: const TextStyle(fontSize: 14),
-                        code: TextStyle(
-                          fontSize: 12,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHighest,
-                        ),
-                      ),
+        title: Text('发现新版本 ${latestVersion.version}'),
+        scrollable: true,
+        content: fileSize == null && notes.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (fileSize != null)
+                    Text(
+                      '安装包 $fileSize',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(dialogContext).textTheme.bodyMedium
+                          ?.copyWith(
+                            color: Theme.of(
+                              dialogContext,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
                     ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+                  if (fileSize != null && notes.isNotEmpty)
+                    const SizedBox(height: 14),
+                  if (notes.isNotEmpty) ReleaseNotes(notes),
+                ],
+              ),
         actions: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: () async {
-                  Navigator.pop(dialogContext);
-                  if (onIgnore != null) {
-                    onIgnore();
-                  } else {
-                    await UpdatePreferences.setIgnoredVersion(
-                      latestVersion.version,
-                    );
-                  }
-                },
-                child: const Text('忽略此版本'),
-              ),
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  onLater?.call();
-                },
-                child: const Text('稍后提醒'),
-              ),
-              HyperAction(
-                onPressed: () async {
-                  Navigator.pop(dialogContext);
-                  await UpdatePreferences.clearIgnoredVersion();
-                  if (!context.mounted) return;
-                  await startDownloadAndInstall(
-                    context,
-                    latestVersion,
-                    updateService: updateService,
-                    onApkDownloaded: onApkDownloaded,
-                  );
-                },
-                child: const Text('立即更新'),
-              ),
-            ],
+          HyperAction(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _UpdateChoice.install),
+            child: Text(hasDownload ? '立即更新' : '查看发布页'),
+          ),
+          HyperAction(
+            tone: HyperTone.secondary,
+            onPressed: () => Navigator.pop(dialogContext, _UpdateChoice.later),
+            child: const Text('稍后提醒'),
+          ),
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => Navigator.pop(dialogContext, _UpdateChoice.ignore),
+            child: const Text('忽略此版本'),
           ),
         ],
       ),
     );
+    if (!context.mounted || choice == null) return;
+    switch (choice) {
+      case _UpdateChoice.ignore:
+        if (onIgnore != null) {
+          onIgnore();
+        } else {
+          try {
+            await UpdatePreferences.setIgnoredVersion(latestVersion.version);
+          } catch (_) {
+            if (context.mounted) AppNotice.error(context, '未能保存忽略设置');
+          }
+        }
+      case _UpdateChoice.later:
+        onLater?.call();
+      case _UpdateChoice.install:
+        if (!hasDownload) {
+          await openProjectPage(context, releases: true);
+          return;
+        }
+        try {
+          await UpdatePreferences.clearIgnoredVersion();
+        } catch (_) {
+          // A preferences failure shouldn't block a manual install.
+        }
+        if (!context.mounted) return;
+        await startDownloadAndInstall(
+          context,
+          latestVersion,
+          updateService: updateService,
+          onApkDownloaded: onApkDownloaded,
+        );
+    }
   }
 
-  /// 开始下载安装流程
-  ///
-  /// [context] - 上下文
-  /// [version] - 版本信息
-  /// [updateService] - 更新服务（可选，默认创建新实例）
-  /// [onApkDownloaded] - APK下载完成后的回调，用于记录路径以便安装后清理
   static Future<void> startDownloadAndInstall(
     BuildContext context,
     AppVersion version, {
     UpdateService? updateService,
     void Function(String? apkPath)? onApkDownloaded,
   }) async {
+    if (version.downloadUrl?.isNotEmpty != true) {
+      AppNotice.warning(
+        context,
+        '没有可用的安装包',
+        actionLabel: '查看发布页',
+        onAction: () => openProjectPage(context, releases: true),
+      );
+      return;
+    }
     final service = updateService ?? UpdateService();
-    final shouldDisposeService = updateService == null; // 只 dispose 自己创建的实例
-
-    if (version.downloadUrl == null) {
-      AppNotice.error(context, '下载地址不可用', duration: const Duration(seconds: 4));
-      if (shouldDisposeService) service.dispose();
-      return;
-    }
-
-    // Check WiFi connection
-    final isWifi = await service.isWifiConnection();
-    if (!context.mounted) {
-      if (shouldDisposeService) service.dispose();
-      return;
-    }
-    if (!isWifi) {
-      final shouldContinue = await _showMobileDataWarning(context, version);
-      if (!context.mounted || !shouldContinue) {
-        if (shouldDisposeService) service.dispose();
-        return;
+    try {
+      final isWifi = await service.isWifiConnection();
+      if (!context.mounted) return;
+      if (!isWifi) {
+        final proceed = await _confirm(
+          context,
+          title: '未连接 Wi-Fi',
+          message:
+              '下载${version.formattedFileSize == null ? "安装包" : " ${version.formattedFileSize}"} 可能会使用移动数据。',
+          action: '继续下载',
+        );
+        if (!proceed || !context.mounted) return;
       }
-    }
-
-    // Start download with retry
-    await _downloadWithRetry(
-      context,
-      service,
-      version,
-      onApkDownloaded: onApkDownloaded,
-    );
-
-    if (shouldDisposeService) service.dispose();
-  }
-
-  /// 显示移动数据警告弹窗
-  static Future<bool> _showMobileDataWarning(
-    BuildContext context,
-    AppVersion version,
-  ) async {
-    return await showDialog<bool>(
+      while (context.mounted) {
+        final existing = await service.getExistingDownloadSize(
+          version.downloadUrl!,
+        );
+        if (!context.mounted) return;
+        final result = await showDialog<DownloadResult>(
           context: context,
-          builder: (context) => GlassAlertDialog(
-            title: Row(
-              children: [
-                HyperIcon(Icons.warning_amber, color: Colors.orange[700]),
-                const SizedBox(width: 8),
-                const Text('网络提示'),
-              ],
-            ),
-            content: Text(
-              '当前未连接WiFi，继续下载将使用移动数据流量。\n'
-              '安装包大小: ${version.formattedFileSize ?? "未知"}',
-            ),
-            actions: [
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              HyperAction(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('继续下载'),
-              ),
-            ],
+          barrierDismissible: false,
+          builder: (_) => _DownloadDialog(
+            service: service,
+            version: version,
+            existing: existing,
           ),
-        ) ??
-        false;
-  }
+        );
+        if (result == null || !context.mounted) return;
+        final path = result.filePath;
+        if (!result.success || path == null) {
+          final retry = await _confirm(
+            context,
+            title: '下载失败',
+            message: _downloadError(result.errorMessage),
+            action: '重试',
+          );
+          if (!retry) return;
+          continue;
+        }
 
-  /// 下载APK（支持重试）
-  static Future<void> _downloadWithRetry(
-    BuildContext context,
-    UpdateService updateService,
-    AppVersion version, {
-    void Function(String? apkPath)? onApkDownloaded,
-  }) async {
-    DownloadProgress? progressInfo;
-    bool downloadCancelled = false;
-    bool shouldRetry = true;
-
-    void Function(void Function())? dialogSetState;
-
-    while (shouldRetry && context.mounted) {
-      shouldRetry = false;
-      downloadCancelled = false;
-      progressInfo = null;
-
-      // Check for existing partial download
-      final existingSize = await updateService.getExistingDownloadSize(
-        version.downloadUrl!,
-      );
-      final hasPartialDownload = existingSize > 0;
-
-      if (!context.mounted) return;
-
-      // Show download progress dialog
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            dialogSetState = setDialogState;
-            return GlassAlertDialog(
-              title: Row(
-                children: [
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: HyperProgress(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(hasPartialDownload ? '继续下载' : '正在下载'),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '正在获取安装包（镜像优先）...',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  HyperProgress.line(value: progressInfo?.progress ?? 0),
-                  const SizedBox(height: 16),
-                  Text(
-                    '${((progressInfo?.progress ?? 0) * 100).toStringAsFixed(1)}%',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (progressInfo != null) ...[
-                    Text(
-                      '${progressInfo!.formattedDownloaded} / ${progressInfo!.formattedTotal}',
-                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '下载速度: ${progressInfo!.formattedSpeed}/s',
-                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: () {
-                    downloadCancelled = true;
-                    Navigator.pop(dialogContext);
-                  },
-                  child: const Text('取消'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-
-      // Download APK with resume support
-      final result = await updateService.downloadApkWithResume(
-        version.downloadUrl!,
-        expectedTotalBytes: version.fileSize,
-        onProgress: (p) {
-          if (context.mounted && !downloadCancelled && dialogSetState != null) {
-            dialogSetState!(() {
-              progressInfo = p;
-            });
+        final permission = await Permission.requestInstallPackages.request();
+        if (!context.mounted) return;
+        if (!permission.isGranted) {
+          final open = await _confirm(
+            context,
+            title: '需要安装权限',
+            message: '安装包已保留。请允许此应用安装更新后重试。',
+            action: '去设置',
+          );
+          if (open &&
+              context.mounted &&
+              !await openAppSettings() &&
+              context.mounted) {
+            AppNotice.error(context, '无法打开应用设置');
           }
-        },
-      );
-
-      if (!context.mounted) return;
-
-      // Close progress dialog
-      Navigator.of(context, rootNavigator: true).pop();
-
-      if (result.success && result.filePath != null && !downloadCancelled) {
-        // Request install permission
-        final permissionResult = await Permission.requestInstallPackages
-            .request();
-        if (!permissionResult.isGranted && context.mounted) {
-          await _showInstallPermissionDialog(context);
           return;
         }
-
-        // Install APK
-        // Register the path only after permission handling so a permission
-        // lifecycle event cannot delete the APK before the installer opens.
-        onApkDownloaded?.call(result.filePath);
-        final installed = await updateService.installApk(
-          result.filePath!,
+        onApkDownloaded?.call(path);
+        final installed = await service.installApk(
+          path,
           targetVersion: version.version,
         );
-        if (!installed && context.mounted) {
+        if (!installed) {
           onApkDownloaded?.call(null);
-          AppNotice.error(
-            context,
-            '安装失败，请重试',
-            duration: const Duration(seconds: 4),
-          );
+          if (context.mounted) AppNotice.error(context, '无法启动安装，请重试');
         }
-      } else if (!downloadCancelled && context.mounted) {
-        // Show error dialog with retry option
-        final retry = await _showDownloadErrorDialog(
-          context,
-          result.errorMessage,
-        );
-        if (retry == true) {
-          shouldRetry = true;
-        }
+        return;
       }
+    } catch (_) {
+      if (context.mounted) AppNotice.error(context, '更新失败，请重试');
+    } finally {
+      if (updateService == null) service.dispose();
     }
   }
 
-  /// 显示下载错误弹窗
-  static Future<bool?> _showDownloadErrorDialog(
-    BuildContext context,
-    String? errorMessage,
-  ) {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: Row(
-          children: [
-            HyperIcon(Icons.error_outline, color: Colors.red[400]),
-            const SizedBox(width: 8),
-            const Text('下载失败'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(errorMessage ?? '未知错误'),
-            const SizedBox(height: 12),
-            Text(
-              '已下载的部分将保留，重试时将从断点继续下载。',
-              style: TextStyle(color: Colors.grey[600], fontSize: 13),
-            ),
-          ],
-        ),
-        actions: [
-          HyperAction(
-            tone: HyperTone.text,
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          HyperAction(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
-    );
+  static String _downloadError(String? error) {
+    final message = switch (error) {
+      '安装包下载不完整' || '续传位置不一致' || '下载尚未结束' || '没有可用的下载源' => error!,
+      String s when RegExp(r'^服务器返回 HTTP \d{3}$').hasMatch(s) => s,
+      String s when s.contains('FileSystemException') => '无法写入安装包，请检查存储空间',
+      _ => '无法获取完整安装包',
+    };
+    return '$message。重试时将保留可续传的部分。';
   }
 
-  /// 显示安装权限引导弹窗
-  static Future<void> _showInstallPermissionDialog(BuildContext context) async {
-    await showDialog(
-      context: context,
-      builder: (dialogContext) => GlassAlertDialog(
-        title: Row(
-          children: [
-            HyperIcon(
-              Icons.settings,
-              color: Theme.of(dialogContext).colorScheme.primary,
+  static Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String action,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => GlassAlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            HyperAction(
+              tone: HyperTone.secondary,
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
             ),
-            const SizedBox(width: 8),
-            const Text('需要安装权限'),
+            HyperAction(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(action),
+            ),
           ],
         ),
-        content: const Text('为了安装应用更新，需要允许安装未知应用。请在设置中开启此权限后重试。'),
+      ) ??
+      false;
+}
+
+class _DownloadDialog extends StatefulWidget {
+  const _DownloadDialog({
+    required this.service,
+    required this.version,
+    required this.existing,
+  });
+  final UpdateService service;
+  final AppVersion version;
+  final int existing;
+
+  @override
+  State<_DownloadDialog> createState() => _DownloadDialogState();
+}
+
+class _DownloadDialogState extends State<_DownloadDialog> {
+  DownloadProgress? _progress;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_closed) unawaited(_download());
+    });
+  }
+
+  Future<void> _download() async {
+    DownloadResult result;
+    try {
+      result = await widget.service.downloadApkWithResume(
+        widget.version.downloadUrl!,
+        expectedTotalBytes: widget.version.fileSize,
+        onProgress: (progress) {
+          if (mounted && !_closed) setState(() => _progress = progress);
+        },
+      );
+    } catch (_) {
+      result = const DownloadResult(success: false);
+    }
+    if (_closed || !mounted) return;
+    _closed = true;
+    final route = ModalRoute.of(context)!;
+    if (route.isCurrent) {
+      Navigator.pop(context, result);
+    } else if (route.isActive) {
+      // A newer route may be on top, e.g. a file shared into the app.
+      Navigator.of(context).removeRoute(route);
+    }
+  }
+
+  void _cancel() {
+    if (_closed) return;
+    _closed = true;
+    widget.service.cancelDownload();
+  }
+
+  @override
+  void dispose() {
+    _cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium!.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final progress = _progress;
+    return PopScope<DownloadResult>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _cancel();
+      },
+      child: GlassAlertDialog(
+        title: Text(widget.existing > 0 ? '继续下载' : '正在下载'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HyperProgress.line(value: progress?.progress),
+            const SizedBox(height: 12),
+            if (progress == null)
+              Text('正在连接下载源（镜像优先）', style: muted)
+            else ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    '${(progress.progress * 100).toStringAsFixed(1)}%',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  Text('${progress.formattedSpeed}/s', style: muted),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${progress.formattedDownloaded} / ${progress.formattedTotal}',
+                style: muted,
+              ),
+            ],
+          ],
+        ),
         actions: [
           HyperAction(
-            tone: HyperTone.text,
+            tone: HyperTone.secondary,
             onPressed: () {
-              AppNotice.error(
-                context,
-                '安装失败，请手动打开下载的文件',
-                duration: const Duration(seconds: 4),
-              );
-              Navigator.pop(dialogContext);
+              _cancel();
+              Navigator.pop(context);
             },
             child: const Text('取消'),
-          ),
-          HyperAction(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await openAppSettings();
-            },
-            child: const Text('去设置'),
           ),
         ],
       ),

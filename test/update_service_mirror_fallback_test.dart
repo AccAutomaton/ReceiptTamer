@@ -59,6 +59,105 @@ class _TestUpdateService extends UpdateService {
 }
 
 void main() {
+  test('同大小的不同版本不能复用上次安装包', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'receipt_update_versions_',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final apk = File('${dir.path}/partial.apk');
+    var attempt = 0;
+    final service = _TestUpdateService(
+      apkFilePath: apk.path,
+      httpClient: MockClient((request) async {
+        expect(request.headers['Range'], isNull);
+        attempt++;
+        return http.Response.bytes([attempt, 2, 3], 200);
+      }),
+    );
+    addTearDown(service.dispose);
+    const first = _officialApkUrl;
+    final next = first.replaceFirst('0.6.0', '0.6.1');
+    expect(
+      (await service.downloadApkWithResume(
+        first,
+        expectedTotalBytes: 3,
+      )).success,
+      isTrue,
+    );
+    expect(await service.getExistingDownloadSize(next), 0);
+    expect(await service.getExistingDownloadSize(first), 3);
+    expect(
+      (await service.downloadApkWithResume(
+        next,
+        expectedTotalBytes: 3,
+      )).success,
+      isTrue,
+    );
+    expect(await apk.readAsBytes(), [2, 2, 3]);
+    await service.clearPartialDownload();
+    expect(await dir.list().toList(), isEmpty);
+  });
+
+  test('取消下载停止重试并保留已接收内容', () async {
+    final dir = await Directory.systemTemp.createTemp('receipt_update_abort_');
+    addTearDown(() => dir.delete(recursive: true));
+    final apk = File('${dir.path}/partial.apk');
+    var requests = 0;
+    final service = _TestUpdateService(
+      apkFilePath: apk.path,
+      httpClient: MockClient((request) async {
+        requests++;
+        return http.Response.bytes([1, 2, 3], 200);
+      }),
+    );
+    addTearDown(service.dispose);
+    final result = await service.downloadApkWithResume(
+      _officialApkUrl,
+      expectedTotalBytes: 8,
+      onProgress: (progress) => service.cancelDownload(),
+    );
+    expect(result.success, isFalse);
+    expect(requests, 1);
+    expect(await apk.readAsBytes(), [1, 2, 3]);
+  });
+
+  test('截断或错误 Range 都不会当作完整包，之后仍可从正确断点重试', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'receipt_update_incomplete_',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final apk = File('${dir.path}/partial.apk');
+    var repaired = false;
+    final service = _TestUpdateService(
+      apkFilePath: apk.path,
+      httpClient: MockClient((request) async {
+        if (request.headers['Range'] == null) {
+          return http.Response.bytes([1, 2, 3], 200);
+        }
+        expect(request.headers['Range'], 'bytes=3-');
+        return http.Response.bytes(
+          [4, 5, 6],
+          206,
+          headers: {'content-range': repaired ? 'bytes 3-5/6' : 'bytes 1-3/6'},
+        );
+      }),
+    );
+    addTearDown(service.dispose);
+    final truncated = await service.downloadApkWithResume(
+      _officialApkUrl,
+      expectedTotalBytes: 6,
+    );
+    expect(truncated.success, isFalse);
+    expect(await apk.readAsBytes(), [1, 2, 3]);
+    repaired = true;
+    final full = await service.downloadApkWithResume(
+      _officialApkUrl,
+      expectedTotalBytes: 6,
+    );
+    expect(full.success, isTrue);
+    expect(await apk.readAsBytes(), [1, 2, 3, 4, 5, 6]);
+  });
+
   for (final code in [403, 404, 429, 500, 200]) {
     test('缺失、错误或无版本号的发布信息（$code）不能当作已是最新版本', () async {
       final service = _TestUpdateService(

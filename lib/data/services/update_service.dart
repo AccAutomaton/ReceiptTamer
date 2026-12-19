@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_file/open_file.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -121,6 +122,12 @@ class UpdateService {
   /// HTTP client
   final http.Client _httpClient;
   bool _disposed = false;
+  Completer<void>? _downloadAbort;
+
+  void cancelDownload() {
+    final abort = _downloadAbort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+  }
 
   /// Connectivity instance for network detection
   final Connectivity _connectivity;
@@ -357,12 +364,28 @@ class UpdateService {
     return path.join(tempDir.path, _apkFileName);
   }
 
+  // A release can change while an older download is paused. Size alone cannot
+  // tell the two files apart. Keep the origin beside the disposable APK only.
+  String _origin(String url) => sha256.convert(utf8.encode(url)).toString();
+
+  Future<bool> _sameDownload(String filePath, String url) async {
+    final marker = File('$filePath.origin');
+    // Preserve the pre-marker download when upgrading from an older version.
+    return !await marker.exists() ||
+        await marker.readAsString() == _origin(url);
+  }
+
+  Future<void> _clearOrigin(String filePath) async {
+    final marker = File('$filePath.origin');
+    if (await marker.exists()) await marker.delete();
+  }
+
   /// Get existing partial download size
   Future<int> getExistingDownloadSize(String url) async {
     try {
       final filePath = await getApkFilePath();
       final file = File(filePath);
-      if (await file.exists()) {
+      if (await file.exists() && await _sameDownload(filePath, url)) {
         return await file.length();
       }
     } catch (e, stackTrace) {
@@ -380,6 +403,7 @@ class UpdateService {
         await file.delete();
         logService.i(LogConfig.moduleUpdate, '已清除部分下载: $filePath');
       }
+      await _clearOrigin(filePath);
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUpdate, '清除部分下载失败', e, stackTrace);
     }
@@ -394,6 +418,11 @@ class UpdateService {
     bool forceRestart = false,
     int? expectedTotalBytes,
   }) async {
+    if (_disposed || _downloadAbort != null) {
+      return const DownloadResult(success: false, errorMessage: '下载尚未结束');
+    }
+    const cancelled = DownloadResult(success: false, errorMessage: '已取消下载');
+    final abort = _downloadAbort = Completer<void>();
     try {
       logService.i(LogConfig.moduleUpdate, '========== 开始下载 APK ==========');
       logService.diag(LogConfig.moduleUpdate, 'Force restart', forceRestart);
@@ -401,9 +430,17 @@ class UpdateService {
       final filePath = await getApkFilePath();
       final file = File(filePath);
 
-      if (forceRestart && await file.exists()) {
+      if (abort.isCompleted) return cancelled;
+      if (await file.exists() &&
+          (forceRestart || !await _sameDownload(filePath, url))) {
         await file.delete();
-      } else if (expectedTotalBytes != null && await file.exists()) {
+      }
+      await File('$filePath.origin').writeAsString(_origin(url), flush: true);
+      if (abort.isCompleted) return cancelled;
+      if (expectedTotalBytes != null && expectedTotalBytes <= 0) {
+        return const DownloadResult(success: false, errorMessage: '安装包大小异常');
+      }
+      if (expectedTotalBytes != null && await file.exists()) {
         final existingSize = await file.length();
         if (existingSize == expectedTotalBytes) {
           logService.i(LogConfig.moduleUpdate, '已下载完整 APK，直接继续安装');
@@ -429,11 +466,15 @@ class UpdateService {
             : 1;
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+          if (abort.isCompleted) return cancelled;
           final result = await _downloadApkFromSource(
             source,
             file,
+            expectedTotalBytes: expectedTotalBytes,
+            abort: abort,
             onProgress: onProgress,
           );
+          if (abort.isCompleted) return cancelled;
           if (result.success) return result;
 
           lastResult = result;
@@ -457,14 +498,19 @@ class UpdateService {
       return lastResult ??
           const DownloadResult(success: false, errorMessage: '没有可用的下载源');
     } catch (e, stackTrace) {
+      if (abort.isCompleted) return cancelled;
       logService.e(LogConfig.moduleUpdate, '下载错误', e, stackTrace);
       return DownloadResult(success: false, errorMessage: e.toString());
+    } finally {
+      _downloadAbort = null;
     }
   }
 
   Future<DownloadResult> _downloadApkFromSource(
     _UpdateRequestSource source,
     File file, {
+    required Completer<void> abort,
+    int? expectedTotalBytes,
     void Function(DownloadProgress progress)? onProgress,
   }) async {
     try {
@@ -478,14 +524,21 @@ class UpdateService {
         logService.i(LogConfig.moduleUpdate, '通过 ${source.name} 开始下载');
       }
 
-      final request = http.Request('GET', Uri.parse(source.url));
+      if (abort.isCompleted) return const DownloadResult(success: false);
+      final request = http.AbortableRequest(
+        'GET',
+        Uri.parse(source.url),
+        abortTrigger: abort.future,
+      );
       if (existingSize > 0) {
         request.headers['Range'] = 'bytes=$existingSize-';
       }
 
-      final response = await _httpClient.send(request);
+      final response = await _httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200 && response.statusCode != 206) {
-        await response.stream.drain<void>();
+        await response.stream.listen(null).cancel();
         return DownloadResult(
           success: false,
           errorMessage: '服务器返回 HTTP ${response.statusCode}',
@@ -501,8 +554,28 @@ class UpdateService {
       }
 
       final initialBytes = wasResumed ? existingSize : 0;
-      final contentLength = response.contentLength ?? 0;
-      final totalBytes = initialBytes + contentLength;
+      int? rangeTotal;
+      if (response.statusCode == 206) {
+        final range = RegExp(
+          r'^bytes (\d+)-(\d+)/(\d+|\*)$',
+          caseSensitive: false,
+        ).firstMatch(response.headers['content-range'] ?? '');
+        rangeTotal = int.tryParse(range?[3] ?? '');
+        if (range == null ||
+            int.tryParse(range[1]!) != initialBytes ||
+            (rangeTotal != null &&
+                expectedTotalBytes != null &&
+                rangeTotal != expectedTotalBytes)) {
+          await response.stream.listen(null).cancel();
+          return const DownloadResult(success: false, errorMessage: '续传位置不一致');
+        }
+      }
+      final totalBytes =
+          expectedTotalBytes ??
+          rangeTotal ??
+          (response.contentLength == null
+              ? 0
+              : initialBytes + response.contentLength!);
       var downloadedBytes = initialBytes;
       var speed = 0;
       var lastBytes = downloadedBytes;
@@ -512,7 +585,13 @@ class UpdateService {
       );
 
       try {
-        await for (final chunk in response.stream) {
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 30),
+        )) {
+          if (abort.isCompleted) break;
+          if (totalBytes > 0 && downloadedBytes + chunk.length > totalBytes) {
+            throw const FormatException('安装包大小异常');
+          }
           sink.add(chunk);
           downloadedBytes += chunk.length;
 
@@ -536,10 +615,13 @@ class UpdateService {
         }
 
         await sink.flush();
+      } finally {
         await sink.close();
-      } catch (e) {
-        await sink.close();
-        return DownloadResult(success: false, errorMessage: e.toString());
+      }
+      if (abort.isCompleted ||
+          downloadedBytes == 0 ||
+          (totalBytes > 0 && downloadedBytes != totalBytes)) {
+        return const DownloadResult(success: false, errorMessage: '安装包下载不完整');
       }
 
       logService.diag(
@@ -702,6 +784,7 @@ class UpdateService {
         await file.delete();
         logService.i(LogConfig.moduleUpdate, '已删除 APK: $filePath');
       }
+      await _clearOrigin(filePath);
       await _clearPendingApkCleanupMarker(filePath);
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleUpdate, '删除 APK 失败', e, stackTrace);
@@ -824,6 +907,7 @@ class UpdateService {
   /// Dispose resources
   void dispose() {
     _disposed = true;
+    cancelDownload();
     _httpClient.close();
   }
 }
