@@ -7,6 +7,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 import '../../../data/models/app_version.dart';
 import '../../../data/services/release_history_cache.dart';
@@ -97,6 +98,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     List<AppVersion>? cachedReleases;
     if (!forceRefresh) {
       cachedReleases = await ReleaseHistoryCache.getCache();
+      if (!mounted) return;
       if (cachedReleases != null && cachedReleases.isNotEmpty) {
         setState(() {
           _releases = cachedReleases!;
@@ -206,7 +208,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Scaffold(
+    return GlassPageScaffold(
       appBar: HyperBar(title: const Text('更新历史')),
       body: ScrollEdgeFog(
         showBottom: false,
@@ -224,20 +226,20 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     // Error state (no cache)
     if (_errorMessage != null && _releases.isEmpty) {
       return Center(
-        child: EmptyState(
-          icon: Icons.error_outline,
-          title: _rateLimited ? 'GitHub API 请求受限' : '加载失败',
-          subtitle: _rateLimited
-              ? '请前往 GitHub 仓库查看最新版本'
-              : _errorMessage ?? '未知错误',
-          actionLabel: '重试',
-          actionIcon: null,
-          onAction: () => _loadReleases(forceRefresh: true),
+        child: SingleChildScrollView(
+          child: EmptyState(
+            icon: Icons.error_outline,
+            title: _rateLimited
+                ? 'GitHub API 请求受限，请前往 GitHub 仓库查看最新版本'
+                : '加载失败 · ${_errorMessage ?? "未知错误"}',
+            actionLabel: '重试',
+            actionIcon: null,
+            onAction: () => _loadReleases(forceRefresh: true),
+          ),
         ),
       );
     }
 
-    // Empty state (no releases)
     if (_releases.isEmpty && !_isLoading && !_isRefreshing) {
       return Center(
         child: EmptyState(icon: Icons.history_outlined, title: 'GitHub 暂无发布记录'),
@@ -281,42 +283,25 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header row
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 6,
               children: [
-                // Version tag
                 Text(
                   release.tagName,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.primary,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                // Release/Pre-release badge
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
+                Text(
+                  release.isPreRelease ? '预发布版' : '正式版',
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     color: release.isPreRelease
-                        ? Colors.orange.withValues(alpha: 0.2)
-                        : Colors.green.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    release.isPreRelease ? 'Pre-release' : 'Release',
-                    style: TextStyle(
-                      color: release.isPreRelease
-                          ? Colors.orange
-                          : Colors.green,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                        ? colorScheme.tertiary
+                        : colorScheme.primary,
                   ),
                 ),
-                const Spacer(),
-                // Date
                 Text(
                   _formatDate(release.publishedAt),
                   style: theme.textTheme.bodySmall?.copyWith(

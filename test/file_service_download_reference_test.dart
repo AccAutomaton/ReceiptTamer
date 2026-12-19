@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 
 void main() {
@@ -11,6 +14,60 @@ void main() {
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
   });
+
+  testWidgets(
+    'export browser keeps opening the original separate from sharing its URI',
+    (tester) async {
+      const name = '用餐证明（2026年7月）.pdf';
+      const uri = 'content://downloads/54';
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'listSubDirectories':
+            return [];
+          case 'listFilesInDirectory':
+            return [
+              {
+                'name': name,
+                'path': '/Download/$name',
+                'uri': uri,
+                'size': 2048,
+                'date': DateTime(2026, 7, 29).millisecondsSinceEpoch,
+              },
+            ];
+          case 'getDownloadDirectoryPath':
+            return '/Download';
+          case 'openDownloadedFile':
+          case 'shareFile':
+            calls.add(call);
+            return true;
+          default:
+            throw UnsupportedError(call.method);
+        }
+      });
+      await tester.pumpWidget(
+        const MaterialApp(home: SavedFilesScreen(initialSubDir: 'materials')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2.0 KB · 2026/07/29'), findsOneWidget);
+      expect(calls, isEmpty);
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'openDownloadedFile');
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is HyperIconAction && w.tooltip == '分享',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls.map((c) => c.method), ['openDownloadedFile', 'shareFile']);
+      for (final call in calls) {
+        expect(call.arguments['fileUri'], uri);
+        expect(call.arguments['fileName'], name);
+        expect(call.arguments['mimeType'], 'application/pdf');
+      }
+    },
+  );
 
   test('copy result requires and preserves a shareable URI', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {

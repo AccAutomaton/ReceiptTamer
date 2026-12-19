@@ -19,6 +19,7 @@ import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
@@ -173,14 +174,14 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return Scaffold(
+      return GlassPageScaffold(
         appBar: HyperBar(title: const Text(AppConstants.titleInvoiceDetail)),
         body: const Center(child: HyperProgress()),
       );
     }
 
     if (_invoice == null) {
-      return Scaffold(
+      return GlassPageScaffold(
         appBar: HyperBar(title: const Text(AppConstants.titleInvoiceDetail)),
         body: EmptyState(
           icon: Icons.description_outlined,

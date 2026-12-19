@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 /// Generic info screen for displaying Markdown policy or license content.
@@ -22,7 +23,7 @@ class InfoScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Scaffold(
+    return GlassPageScaffold(
       appBar: HyperBar(title: Text(title)),
       body: ScrollEdgeFog(
         showBottom: false,

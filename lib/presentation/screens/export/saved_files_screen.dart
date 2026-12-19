@@ -2,10 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 
 import '../../../core/services/log_config.dart';
 import '../../../core/services/log_service.dart';
@@ -89,29 +94,44 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
     _loadContent();
   }
 
-  Future<void> _loadContent() async {
-    setState(() {
-      _isLoading = true;
-    });
+  int _generation = 0;
+  bool _failed = false;
 
+  Future<void> _loadContent({bool refresh = false}) async {
+    final request = ++_generation;
+    final path = _currentPath;
+    setState(() {
+      _isLoading = !refresh;
+      _failed = false;
+    });
     try {
-      // Load sub-directories
-      _directories = await _loadDirectories(_currentPath);
-
-      // Always load files (for root directory with APKs, or leaf directories)
-      _files = await _loadFiles(_currentPath);
-
-      // Update display path
-      _currentDisplayPath =
-          await _fileService.getDownloadDirectoryPath(subDir: _currentPath) ??
-          '';
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleUi, '加载内容失败', e, stackTrace);
+      final (directories, files, display) = await (
+        _loadDirectories(path),
+        _loadFiles(path),
+        _fileService.getDownloadDirectoryPath(subDir: path),
+      ).wait;
+      if (!mounted || request != _generation) return;
+      setState(() {
+        _directories = directories;
+        _files = files;
+        _currentDisplayPath = display ?? '';
+        _isLoading = false;
+      });
+    } catch (error, trace) {
+      logService.e(LogConfig.moduleUi, '加载内容失败', error, trace);
+      if (!mounted || request != _generation) return;
+      setState(() {
+        _isLoading = false;
+        _failed = true;
+      });
     }
+  }
 
-    setState(() {
-      _isLoading = false;
-    });
+  Future<void> _open(SavedFile file) async {
+    final opened = await _fileService.openDownloadedFile(
+      DownloadedFileReference(name: file.name, uri: file.uri, path: file.path),
+    );
+    if (!opened && mounted) AppNotice.error(context, '暂时无法打开文件');
   }
 
   Future<List<SavedDirectory>> _loadDirectories(String parentDir) async {
@@ -160,10 +180,22 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
+    return GlassPageScaffold(
       appBar: HyperBar(
         title: Text(_getAppBarTitle()),
         actions: [
+          HyperIconAction(
+            tooltip: '在文件管理器中打开',
+            icon: const HyperIcon(Icons.folder_open_outlined),
+            onPressed: () async {
+              final opened = await _fileService.openFileManager(
+                subDir: _currentPath,
+              );
+              if (!opened && mounted) {
+                AppNotice.error(this.context, '无法打开文件管理器');
+              }
+            },
+          ),
           if (_currentPath.isNotEmpty)
             HyperIconAction(
               icon: const HyperIcon(Icons.arrow_upward),
@@ -210,61 +242,66 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
   }
 
   Widget _buildContent(ThemeData theme) {
-    if (_directories.isEmpty && _files.isEmpty) {
+    if (_failed) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            HyperIcon(
-              Icons.folder_off,
-              size: 64,
-              color: theme.colorScheme.outline,
-            ),
-            const SizedBox(height: 16),
-            Text('暂无文件', style: theme.textTheme.bodyLarge),
-            if (_currentDisplayPath.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _currentDisplayPath,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-          ],
+        child: SingleChildScrollView(
+          child: EmptyState(
+            icon: Icons.error_outline,
+            title: '无法读取目录',
+            actionLabel: '重试',
+            actionIcon: Icons.refresh,
+            onAction: _loadContent,
+          ),
         ),
       );
     }
-
-    return ListView(
-      children: [
-        // Show path info
-        if (_currentDisplayPath.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              '路径: $_currentDisplayPath',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-
-        // Directory list
-        ..._directories.map((dir) => _buildDirectoryItem(dir, theme)),
-
-        // Divider between directories and files
-        if (_directories.isNotEmpty && _files.isNotEmpty)
-          const HyperDivider(height: 1),
-
-        // File list
-        ..._files.map((file) => _buildFileItem(file, theme)),
-      ],
+    final count = _directories.length + _files.length;
+    return HyperRefresh(
+      onRefresh: () => _loadContent(refresh: true),
+      child: ListView.builder(
+        key: ValueKey(_currentPath),
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: count == 0 ? 2 : count + 1,
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          MediaQuery.paddingOf(context).bottom + 16,
+        ),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return _currentDisplayPath.isEmpty
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 14),
+                    child: SelectableText(
+                      _currentDisplayPath,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  );
+          }
+          if (count == 0) {
+            return const EmptyState(
+              icon: Icons.folder_off_outlined,
+              title: '暂无文件',
+            );
+          }
+          final position = index - 1;
+          return AppCard(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            margin: const EdgeInsets.only(bottom: 8),
+            child: position < _directories.length
+                ? _buildDirectoryItem(_directories[position])
+                : _buildFileItem(_files[position - _directories.length], theme),
+          );
+        },
+      ),
     );
   }
 
-  Widget _buildDirectoryItem(SavedDirectory dir, ThemeData theme) {
+  Widget _buildDirectoryItem(SavedDirectory dir) {
     // Format directory name for display
     String displayName = dir.name;
 
@@ -277,7 +314,7 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
     }
 
     return HyperPreference(
-      leading: HyperIcon(Icons.folder, color: theme.colorScheme.primary),
+      leading: const FeatureIcon(Icons.folder, color: FeatureIcon.orange),
       title: Text(displayName),
       trailing: const HyperIcon(Icons.chevron_right),
       onTap: () => _navigateToDirectory(dir),
@@ -286,10 +323,21 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
 
   Widget _buildFileItem(SavedFile file, ThemeData theme) {
     return HyperPreference(
-      leading: HyperIcon(
-        _getFileIcon(file.name),
-        color: theme.colorScheme.primary,
-      ),
+      leading: switch (file.name.split('.').last.toLowerCase()) {
+        'pdf' => const DocumentGlyph(color: Color(0xFFEE5140)),
+        'xlsx' ||
+        'xls' => const DocumentGlyph(color: FeatureIcon.jade, format: 'XLS'),
+        'zip' => const DocumentGlyph(color: FeatureIcon.orange, format: 'ZIP'),
+        'jpg' ||
+        'jpeg' ||
+        'png' => const FeatureIcon(Icons.image, color: FeatureIcon.indigo),
+        'apk' => const FeatureIcon(Icons.android, color: FeatureIcon.jade),
+        _ => const FeatureIcon(
+          Icons.insert_drive_file,
+          color: FeatureIcon.blue,
+        ),
+      },
+      onTap: () => _open(file),
       title: Text(file.name),
       detail: Text(
         '${file.formattedSize} · ${_formatDate(file.dateTime)}',
@@ -301,27 +349,6 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
         tooltip: '分享',
       ),
     );
-  }
-
-  IconData _getFileIcon(String fileName) {
-    final ext = fileName.split('.').last.toLowerCase();
-    switch (ext) {
-      case 'pdf':
-        return Icons.picture_as_pdf;
-      case 'xlsx':
-      case 'xls':
-        return Icons.table_chart;
-      case 'zip':
-        return Icons.folder_zip;
-      case 'jpg':
-      case 'jpeg':
-      case 'png':
-        return Icons.image;
-      case 'apk':
-        return Icons.android;
-      default:
-        return Icons.insert_drive_file;
-    }
   }
 
   String _formatDate(DateTime date) {
