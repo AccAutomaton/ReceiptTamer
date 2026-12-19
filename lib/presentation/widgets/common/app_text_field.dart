@@ -691,70 +691,86 @@ class AppSelectField<T> extends StatelessWidget {
     final start = index >= 0 ? leadingBuilder?.call(options[index]) : null;
     final radius = AppRadii.control;
     final scaler = MediaQuery.textScalerOf(context);
-    final field = MiuixSurface(
-      cornerRadius: radius,
-      color: AppEntityTokens.subtleFillFor(context),
-      border: errorText == null ? null : Border.all(color: scheme.error),
-      child: ClipPath(
-        clipper: ShapeBorderClipper(
-          shape: MiuixSquircleBorder(cornerRadius: radius),
-        ),
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            // Miuix reserves 60% of a preference row for trailing widgets.
-            // Put the active value in the main text slot. A popup is single-line,
-            // so use the scrolling sheet whenever a complete label cannot fit.
-            final room =
-                math.min(288.0, MediaQuery.sizeOf(context).width - 24) - 66;
-            final measure = TextPainter(
-              textDirection: Directionality.of(context),
-              textScaler: scaler,
-              maxLines: 1,
-            );
-            final wide =
-                labels.length > 8 ||
-                labels.any((label) {
-                  measure.text = TextSpan(
-                    text: label,
-                    style: theme.textTheme.bodyLarge,
-                  );
-                  measure.layout();
-                  return measure.width > room;
-                });
-            measure.dispose();
-            if (!wide) {
-              return MiuixInputHost(
-                child: MiuixGlassDropdownPreference(
-                  title: selection,
-                  titleColor: MiuixBasicComponentColors(
-                    color: index < 0
-                        ? scheme.onSurfaceVariant
-                        : scheme.onSurface,
-                    disabledColor: scheme.onSurfaceVariant,
-                  ),
-                  showValue: false,
-                  items: labels,
-                  selectedIndex: index,
-                  enabled: canChoose,
-                  startAction: start,
-                  insideMargin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 13,
-                  ),
-                  onExpandedChange: (open) {
-                    if (open) FocusManager.instance.primaryFocus?.unfocus();
-                  },
-                  onSelectedIndexChange: (i) => onChanged?.call(options[i]),
-                ),
+    // The floating menu paints outside its anchor on Android. A semantics
+    // activation goes to the modal list so every option can receive focus.
+    void openList() => _pick(context, index, labels);
+    final field = Semantics(
+      container: true,
+      excludeSemantics: true,
+      button: true,
+      enabled: canChoose,
+      label: label == null
+          ? selection
+          : required
+          ? '$label，必填'
+          : label,
+      value: label == null ? null : selection,
+      onTap: canChoose ? openList : null,
+      child: MiuixSurface(
+        cornerRadius: radius,
+        color: AppEntityTokens.subtleFillFor(context),
+        border: errorText == null ? null : Border.all(color: scheme.error),
+        child: ClipPath(
+          clipper: ShapeBorderClipper(
+            shape: MiuixSquircleBorder(cornerRadius: radius),
+          ),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              // Miuix reserves 60% of a preference row for trailing widgets.
+              // Put the active value in the main text slot. A popup is single-line,
+              // so use the scrolling sheet whenever a complete label cannot fit.
+              final room =
+                  math.min(288.0, MediaQuery.sizeOf(context).width - 24) - 66;
+              final measure = TextPainter(
+                textDirection: Directionality.of(context),
+                textScaler: scaler,
+                maxLines: 1,
               );
-            }
-            return HyperPreference(
-              leading: start,
-              title: Text(selection),
-              trailing: const HyperIcon(Icons.expand_more_rounded),
-              onTap: canChoose ? () => _pick(context, index, labels) : null,
-            );
-          },
+              final wide =
+                  labels.length > 8 ||
+                  labels.any((label) {
+                    measure.text = TextSpan(
+                      text: label,
+                      style: theme.textTheme.bodyLarge,
+                    );
+                    measure.layout();
+                    return measure.width > room;
+                  });
+              measure.dispose();
+              if (!wide && !MediaQuery.accessibleNavigationOf(context)) {
+                return MiuixInputHost(
+                  child: MiuixGlassDropdownPreference(
+                    title: selection,
+                    titleColor: MiuixBasicComponentColors(
+                      color: index < 0
+                          ? scheme.onSurfaceVariant
+                          : scheme.onSurface,
+                      disabledColor: scheme.onSurfaceVariant,
+                    ),
+                    showValue: false,
+                    items: labels,
+                    selectedIndex: index,
+                    enabled: canChoose,
+                    startAction: start,
+                    insideMargin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    onExpandedChange: (open) {
+                      if (open) FocusManager.instance.primaryFocus?.unfocus();
+                    },
+                    onSelectedIndexChange: (i) => onChanged?.call(options[i]),
+                  ),
+                );
+              }
+              return HyperPreference(
+                leading: start,
+                title: Text(selection),
+                trailing: const HyperIcon(Icons.expand_more_rounded),
+                onTap: canChoose ? openList : null,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -763,12 +779,14 @@ class AppSelectField<T> extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (caption.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 7, left: 2),
-            child: Text(
-              caption,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 7, left: 2),
+              child: Text(
+                caption,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
           ),
@@ -814,14 +832,22 @@ class AppSelectField<T> extends StatelessWidget {
                 ),
               ),
             for (var i = 0; i < options.length; i++)
-              HyperPreference(
-                title: Text(labels[i]),
-                leading: leadingBuilder?.call(options[i]),
-                trailing: i == selected
-                    ? const HyperIcon(Icons.check_rounded)
-                    : null,
+              Semantics(
+                container: true,
+                excludeSemantics: true,
+                button: true,
+                label: labels[i],
                 selected: selected == i,
                 onTap: () => Navigator.pop(sheet, i),
+                child: HyperPreference(
+                  title: Text(labels[i]),
+                  leading: leadingBuilder?.call(options[i]),
+                  trailing: i == selected
+                      ? const HyperIcon(Icons.check_rounded)
+                      : null,
+                  selected: selected == i,
+                  onTap: () => Navigator.pop(sheet, i),
+                ),
               ),
           ],
         ),

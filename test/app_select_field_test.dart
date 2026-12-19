@@ -6,6 +6,41 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
+  testWidgets('读屏激活短模型菜单时每一项都能单独聚焦，选择只提交一次', (tester) async {
+    final changes = <String?>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: AppSelectField<String>(
+            label: '模型',
+            value: '默认模型',
+            options: const ['默认模型', '手动输入模型 ID'],
+            displayValue: (v) => v,
+            onChanged: changes.add,
+          ),
+        ),
+      ),
+    );
+    final selected = tester
+        .getSemantics(find.bySemanticsLabel('模型'))
+        .getSemanticsData();
+    expect(selected.value, '默认模型');
+    expect(selected.flagsCollection.isButton, isTrue);
+    tester.semantics.tap(find.semantics.byLabel('模型'));
+    await tester.pumpAndSettle();
+    final option = find.semantics.byLabel('手动输入模型 ID');
+    expect(option, findsOneWidget);
+    expect(
+      option.evaluate().single.getSemanticsData().flagsCollection.isButton,
+      isTrue,
+    );
+    tester.semantics.tap(option);
+    await tester.pumpAndSettle();
+    expect(changes, ['手动输入模型 ID']);
+    expect(find.semantics.byLabel('手动输入模型 ID'), findsNothing);
+  });
+
   testWidgets('AppSelectField uses a filled surface without blur', (
     tester,
   ) async {
