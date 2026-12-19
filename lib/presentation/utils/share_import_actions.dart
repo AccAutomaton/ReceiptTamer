@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+
 import '../widgets/common/glass_alert_dialog.dart';
 
 /// Requires an explicit second decision before discarding a pending share
@@ -14,15 +16,14 @@ Future<bool> confirmAbandonSharedImport(
       title: const Text('放弃全部待处理文件？'),
       content: Text('将移除剩余 $pendingCount 个待处理文件。已保存的订单或发票不会受到影响。'),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(dialogContext, false),
           child: const Text('继续保留'),
         ),
-        FilledButton(
+        HyperAction(
           onPressed: () => Navigator.pop(dialogContext, true),
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
           child: const Text('放弃全部'),
         ),
       ],

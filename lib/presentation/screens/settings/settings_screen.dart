@@ -1,9 +1,21 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 import 'package:receipt_tamer/core/constants/app_constants.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
@@ -13,12 +25,6 @@ import 'package:receipt_tamer/presentation/widgets/common/receipt_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/update_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/settings/backup_dialog.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// 设置页面
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -350,7 +356,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     textAlign: TextAlign.center,
                   ),
                   // GitHub 链接按钮
-                  InkWell(
+                  HyperPress(
                     onTap: () => _launchGitHubUrl(context),
                     borderRadius: BorderRadius.circular(20),
                     child: Padding(
@@ -406,21 +412,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ),
       ],
     );
-    final update = TextButton.icon(
+    final update = HyperAction(
+      tone: HyperTone.text,
       onPressed: _isCheckingUpdate ? null : _checkUpdate,
       icon: _isCheckingUpdate
           ? const SizedBox.square(
               dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: HyperProgress(strokeWidth: 2),
             )
-          : const Icon(Icons.refresh_rounded, size: 17),
-      label: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
-      style: TextButton.styleFrom(
-        backgroundColor: theme.colorScheme.primaryContainer,
-        textStyle: theme.textTheme.labelMedium,
-        minimumSize: const Size(48, 36),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-      ),
+          : const HyperIcon(Icons.refresh_rounded, size: 17),
+      backgroundColor: theme.colorScheme.primaryContainer,
+      textStyle: theme.textTheme.labelMedium,
+      minimumSize: const Size(48, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Text(_isCheckingUpdate ? '检查中…' : '检查更新'),
     );
     return AppCard(
       margin: const EdgeInsets.only(bottom: 14),
@@ -498,16 +503,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final tile = ListTile(
+    final tile = HyperPreference(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      minLeadingWidth: 34,
-      horizontalTitleGap: 14,
       leading: FeatureIcon(icon, color: color),
       title: Text(title, style: theme.textTheme.bodyLarge),
       trailing:
           trailing ??
           (onTap != null
-              ? Icon(
+              ? HyperIcon(
                   Icons.chevron_right_rounded,
                   color: colorScheme.outline,
                   size: 21,

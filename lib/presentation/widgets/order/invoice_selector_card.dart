@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 
 /// Invoice selector card widget for displaying invoice info
 /// Used in the InvoiceSelectorScreen for selecting an invoice to link with an order
@@ -22,14 +24,15 @@ class InvoiceSelectorCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final invoiceDate = invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty
+    final invoiceDate =
+        invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty
         ? DateTime.tryParse(invoice.invoiceDate!)
         : null;
     final formattedDate = invoiceDate != null
         ? DateFormatter.formatDisplay(invoiceDate)
         : '-';
 
-    return InkWell(
+    return HyperPress(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -52,7 +55,7 @@ class InvoiceSelectorCard extends StatelessWidget {
                 color: colorScheme.secondaryContainer.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(
+              child: HyperIcon(
                 Icons.description,
                 color: colorScheme.secondary,
                 size: 24,
@@ -80,7 +83,7 @@ class InvoiceSelectorCard extends StatelessWidget {
                   // Invoice date
                   Row(
                     children: [
-                      Icon(
+                      HyperIcon(
                         Icons.calendar_today,
                         size: 14,
                         color: colorScheme.onSurfaceVariant,
@@ -99,7 +102,7 @@ class InvoiceSelectorCard extends StatelessWidget {
                   // Order count
                   Row(
                     children: [
-                      Icon(
+                      HyperIcon(
                         Icons.receipt_long,
                         size: 14,
                         color: colorScheme.onSurfaceVariant,
@@ -132,7 +135,7 @@ class InvoiceSelectorCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Icon(
+                HyperIcon(
                   Icons.chevron_right,
                   color: colorScheme.onSurfaceVariant,
                   size: 20,

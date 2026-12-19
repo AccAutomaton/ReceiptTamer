@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_reader.dart';
@@ -10,6 +11,7 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
@@ -206,7 +208,7 @@ class _IntakePreviewState extends State<IntakePreview>
                 const Text('整张原图可能包含姓名、地址和电话，只有选择原图时才会发送。'),
               const SizedBox(height: 16),
               if (draft.evidence.isNotEmpty)
-                FilledButton(
+                HyperAction(
                   onPressed: () => Navigator.pop(
                     sheet,
                     local ? IntakeModel.local : IntakeModel.cloudText,
@@ -214,11 +216,13 @@ class _IntakePreviewState extends State<IntakePreview>
                   child: Text(local ? '在本机提取' : '仅发送提取的文字'),
                 ),
               if (allowImage)
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () => Navigator.pop(sheet, IntakeModel.cloudImage),
                   child: const Text('仅发送这张原图'),
                 ),
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(sheet),
                 child: const Text('取消'),
               ),
@@ -262,7 +266,8 @@ class _IntakePreviewState extends State<IntakePreview>
               ),
             ),
             if (busy)
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () {
                   setState(() {
                     _cancel();
@@ -281,7 +286,11 @@ class _IntakePreviewState extends State<IntakePreview>
                 problem,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              TextButton(onPressed: () => _run(), child: const Text('继续本机核对')),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: () => _run(),
+                child: const Text('继续本机核对'),
+              ),
             ],
           ),
         for (final (index, file) in widget.files.indexed)
@@ -385,21 +394,28 @@ class _PreviewCard extends StatelessWidget {
             spacing: 4,
             children: [
               if (!draft.multiple && draft.hash.isNotEmpty)
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: busy ? null : onEdit,
                   child: const Text('核对字段'),
                 ),
               if (!draft.multiple && draft.hash.isNotEmpty)
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: busy ? null : onSuggest,
                   child: const Text('模型补全'),
                 ),
               if (draft.error != null)
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: busy ? null : onRetry,
                   child: const Text('重试识别'),
                 ),
-              TextButton(onPressed: onManual, child: const Text('原件与手工录入')),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: onManual,
+                child: const Text('原件与手工录入'),
+              ),
             ],
           ),
         ],
@@ -430,7 +446,8 @@ class _Match extends StatelessWidget {
     }
     return Align(
       alignment: Alignment.centerLeft,
-      child: TextButton(
+      child: HyperAction(
+        tone: HyperTone.text,
         onPressed: () =>
             context.push('/${match.isInvoice ? 'invoices' : 'orders'}/$id'),
         child: Text('$text #$id'),

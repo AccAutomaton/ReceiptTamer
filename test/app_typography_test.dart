@@ -172,7 +172,7 @@ void main() {
       ),
     );
 
-    expect(headerExtent, inInclusiveRange(101, 120));
+    expect(headerExtent - 2 * ledgerMonthFadeSafeTop, inInclusiveRange(48, 64));
   });
 }
 

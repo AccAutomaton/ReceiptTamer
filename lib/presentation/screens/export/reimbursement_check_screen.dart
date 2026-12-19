@@ -1,6 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/utils/date_formatter.dart';
@@ -24,10 +30,10 @@ class ReimbursementCheckScreen extends ConsumerWidget {
         title: const Text('检查关联'),
         actions: [
           if (state.hasRange)
-            IconButton(
+            HyperIconAction(
               onPressed: state.isLoading ? null : notifier.refresh,
               tooltip: '重新检查',
-              icon: const Icon(Icons.refresh),
+              icon: const HyperIcon(Icons.refresh),
             ),
         ],
       ),
@@ -53,7 +59,7 @@ class ReimbursementCheckScreen extends ConsumerWidget {
                 child: AppButton(
                   key: const ValueKey('continue_reimbursement_build'),
                   text: _buttonLabel(state),
-                  icon: const Icon(Icons.arrow_forward_rounded),
+                  icon: const HyperIcon(Icons.arrow_forward_rounded),
                   isFullWidth: true,
                   isLoading: state.isLoading,
                   onPressed: state.canContinue
@@ -97,7 +103,7 @@ class _CheckContent extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.date_range_outlined, size: 52),
+              const HyperIcon(Icons.date_range_outlined, size: 52),
               const SizedBox(height: 14),
               Text('未选择日期范围', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 14),
@@ -109,7 +115,7 @@ class _CheckContent extends StatelessWidget {
     }
 
     if (state.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: HyperProgress());
     }
 
     final theme = Theme.of(context);
@@ -208,13 +214,13 @@ class _CheckContent extends StatelessWidget {
                     index < state.unlinkedOrders.take(5).length;
                     index++
                   ) ...[
-                    ListTile(
+                    HyperPreference(
                       title: Text(
                         state.unlinkedOrders[index].shopName.isEmpty
                             ? '未知商家'
                             : state.unlinkedOrders[index].shopName,
                       ),
-                      subtitle: Text(
+                      detail: Text(
                         state.unlinkedOrders[index].orderDate ?? '未填写日期',
                       ),
                       trailing: Text(
@@ -270,13 +276,11 @@ class _CheckContent extends StatelessWidget {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  CheckboxListTile(
+                  HyperToggleRow.check(
                     contentPadding: EdgeInsets.zero,
                     value: state.closureAccepted,
-                    onChanged: (value) =>
-                        notifier.setClosureAccepted(value ?? false),
+                    onChanged: (value) => notifier.setClosureAccepted(value),
                     title: const Text('包含范围外关联订单'),
-                    controlAffinity: ListTileControlAffinity.leading,
                   ),
                 ],
               ),
@@ -334,7 +338,7 @@ class _IssuePaper extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: resolvedTone),
+          HyperIcon(icon, color: resolvedTone),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

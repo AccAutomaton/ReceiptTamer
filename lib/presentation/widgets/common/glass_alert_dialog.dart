@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 export 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart'
@@ -93,11 +94,13 @@ class GlassAlertDialog extends StatelessWidget {
       children.add(
         Padding(
           padding: actionsPadding ?? const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: 8,
-            overflowSpacing: 8,
-            children: actions!,
+          child: HyperDialogActions(
+            child: OverflowBar(
+              alignment: MainAxisAlignment.center,
+              spacing: 8,
+              overflowSpacing: 8,
+              children: actions!,
+            ),
           ),
         ),
       );

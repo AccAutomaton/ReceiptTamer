@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
@@ -10,6 +11,10 @@ import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
@@ -392,14 +397,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
         extra: Column(
           children: [
             if (count > 0)
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(sheet, _TextScope.recent),
                 child: Text('同时发送最近 $count 轮对话'),
               ),
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: () => Navigator.pop(sheet, _TextScope.ledger),
-              icon: const Icon(Icons.manage_search_rounded),
-              label: const Text('仅本轮允许只读查账'),
+              icon: const HyperIcon(Icons.manage_search_rounded),
+              child: const Text('仅本轮允许只读查账'),
             ),
           ],
         ),
@@ -482,12 +489,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 onRemove: (file) => setState(() => _files.remove(file)),
               ),
             for (final batch in _tasks.links)
-              Card(
-                child: ListTile(
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: HyperPreference(
                   selected: _selectedId == batch.id,
-                  leading: const Icon(Icons.link_rounded),
+                  leading: const HyperIcon(Icons.link_rounded),
                   title: Text('${batch.invoiceIds.length} 张发票已入账，选择关联订单'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: const HyperIcon(Icons.chevron_right_rounded),
                   onTap: () => _review('核对已保存发票的关联', const [], links: batch),
                 ),
               ),
@@ -523,10 +531,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       ),
                     ),
                     if (pending && !hasTasks && _files.isEmpty)
-                      IconButton(
+                      HyperIconAction(
                         tooltip: '进度通知设置',
                         onPressed: _notifications,
-                        icon: Icon(
+                        icon: HyperIcon(
                           _tasks.enabled
                               ? Icons.notifications_active_outlined
                               : Icons.notifications_outlined,
@@ -571,21 +579,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
           excludeFromSemantics: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: narrow ? 116 : 160),
-            child: TextButton.icon(
+            child: HyperAction(
+              tone: HyperTone.text,
               onPressed: _settings,
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.onSurface,
-                backgroundColor: AppEntityTokens.fillFor(context),
-                textStyle: theme.textTheme.labelMedium,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(48, 36),
-              ),
+              foregroundColor: theme.colorScheme.onSurface,
+              backgroundColor: AppEntityTokens.fillFor(context),
+              textStyle: theme.textTheme.labelMedium,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: const Size(48, 36),
               icon: compact
                   ? null
-                  : Icon(
+                  : HyperIcon(
                       connected
                           ? Icons.cloud_done_outlined
                           : Icons.cloud_outlined,
@@ -594,22 +598,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           : theme.colorScheme.onSurface,
                       size: 18,
                     ),
-              label: const FittedBox(
+              child: const FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(caption),
               ),
             ),
           ),
         ),
-        IconButton(
+        HyperIconAction(
           tooltip: '操作历史',
           onPressed: _session.pending == null ? () => _rewind() : null,
-          icon: const Icon(Icons.history_rounded),
+          icon: const HyperIcon(Icons.history_rounded),
         ),
-        IconButton(
+        HyperIconAction(
           tooltip: '新对话',
           onPressed: _session.pending == null ? _reset : null,
-          icon: const Icon(Icons.edit_square, size: 22),
+          icon: const HyperIcon(Icons.edit_square, size: 22),
         ),
       ],
     );
@@ -641,10 +645,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            IconButton(
+            HyperIconAction(
               tooltip: '添加图片或 PDF',
               onPressed: _pick,
-              icon: const Icon(Icons.attach_file_rounded),
+              icon: const HyperIcon(Icons.attach_file_rounded),
             ),
             Expanded(
               child: TextField(
@@ -682,18 +686,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ),
                   _ => ('发送文字', Icons.arrow_upward_rounded),
                 };
-                return IconButton.filled(
+                return HyperIconAction(
+                  tone: HyperToolTone.filled,
                   tooltip: label,
                   onPressed: busy ? _session.stop : (enabled ? _send : null),
-                  style: IconButton.styleFrom(
-                    shape: const CircleBorder(),
-                    backgroundColor: colors.primary,
-                    foregroundColor: colors.onPrimary,
-                    disabledBackgroundColor: AppEntityTokens.subtleFillFor(
-                      context,
-                    ),
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
+                  disabledBackgroundColor: AppEntityTokens.subtleFillFor(
+                    context,
                   ),
-                  icon: Icon(icon),
+                  icon: HyperIcon(icon),
                 );
               },
             ),
@@ -784,9 +786,10 @@ class _DecisionSheet extends StatelessWidget {
             const SizedBox(height: 12),
             Text(description, style: text.bodyLarge),
             const SizedBox(height: 24),
-            FilledButton(onPressed: onPrimary, child: Text(primary)),
+            HyperAction(onPressed: onPrimary, child: Text(primary)),
             ?extra,
-            TextButton(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: () => Navigator.pop(context),
               child: const Text('取消'),
             ),

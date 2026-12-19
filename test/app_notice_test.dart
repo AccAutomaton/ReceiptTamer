@@ -1,7 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 
 void main() {
@@ -34,7 +37,12 @@ void main() {
     final notice = find.byKey(const ValueKey('app-notice'));
     expect(notice, findsOneWidget);
     expect(find.text('另有 2 笔同票订单一并选中'), findsOneWidget);
-    expect(find.byIcon(Icons.link_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HyperIcon && w.icon == Icons.link_rounded,
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(SnackBar), findsNothing);
     expect(tester.getTopLeft(notice).dy, 6);
 
@@ -66,7 +74,12 @@ void main() {
     final successMaterial = tester.widget<Material>(
       find.byKey(const ValueKey('app-notice')),
     );
-    expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HyperIcon && w.icon == Icons.check_circle_outline_rounded,
+      ),
+      findsOneWidget,
+    );
 
     AppNotice.error(noticeContext, '保存失败');
     await tester.pump();
@@ -74,7 +87,12 @@ void main() {
 
     expect(find.text('保存成功'), findsNothing);
     expect(find.text('保存失败'), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HyperIcon && w.icon == Icons.error_outline_rounded,
+      ),
+      findsOneWidget,
+    );
     final errorMaterial = tester.widget<Material>(
       find.byKey(const ValueKey('app-notice')),
     );
@@ -109,7 +127,7 @@ void main() {
     final action = find.text('查看');
     expect(action, findsOneWidget);
     expect(
-      tester.getSize(find.byType(TextButton)).height,
+      tester.getSize(find.byType(HyperAction)).height,
       greaterThanOrEqualTo(48),
     );
 
@@ -159,7 +177,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('部分文件导出失败'), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HyperIcon && w.icon == Icons.error_outline_rounded,
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('普通通知会按统一时长自动收起', (tester) async {

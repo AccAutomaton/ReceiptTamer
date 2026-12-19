@@ -1,18 +1,21 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoice_detail_screen.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/order_selector_screen.dart';
-import 'package:receipt_tamer/presentation/screens/orders/order_detail_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
+import 'package:receipt_tamer/presentation/screens/orders/order_detail_screen.dart';
 
 void main() {
   testWidgets(
@@ -70,7 +73,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+      expect(
+        tester.widget<HyperCheck>(find.byType(HyperCheck)).onChanged,
+        isNull,
+      );
       expect(find.text('当前关联：发票 SOURCE-7'), findsOneWidget);
       expect(find.text('转移关联'), findsOneWidget);
       expect(find.text('未选择订单'), findsOneWidget);
@@ -119,7 +125,10 @@ void main() {
 
     expect(find.text('已选择 1 个订单'), findsOneWidget);
     expect(find.text('转移关联'), findsNothing);
-    expect(tester.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNotNull);
+    expect(
+      tester.widget<HyperCheck>(find.byType(HyperCheck)).onChanged,
+      isNotNull,
+    );
   });
 
   testWidgets('order-side invoice selection also confirms relation transfer', (
@@ -187,7 +196,7 @@ void main() {
 
     expect(find.text('订单不存在或已被删除'), findsOneWidget);
     expect(find.text('重新加载'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(HyperProgress), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
@@ -202,7 +211,7 @@ void main() {
 
     expect(find.text('发票不存在或已被删除'), findsOneWidget);
     expect(find.text('重新加载'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(HyperProgress), findsNothing);
   });
 
   testWidgets('detail screens explicitly show missing attachments', (

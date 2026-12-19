@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/core/theme/app_system_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'package:receipt_tamer/core/theme/app_system_ui.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 
 /// Order image preview widget with zoom and pan support
 class OrderImagePreview extends StatefulWidget {
@@ -56,7 +59,7 @@ class _OrderImagePreviewState extends State<OrderImagePreview> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              HyperIcon(
                 Icons.broken_image,
                 size: 48,
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
@@ -89,7 +92,11 @@ class _OrderImagePreviewState extends State<OrderImagePreview> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.error_outline, size: 48, color: colorScheme.error),
+                HyperIcon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: colorScheme.error,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   '加载失败',
@@ -176,7 +183,11 @@ class _OrderImagePreviewState extends State<OrderImagePreview> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.zoom_in, color: Colors.white, size: 16),
+                      const HyperIcon(
+                        Icons.zoom_in,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         '双指缩放',
@@ -230,8 +241,8 @@ class FullScreenImagePreview extends StatelessWidget {
           iconTheme: const IconThemeData(color: Colors.white),
           systemOverlayStyle: systemUiStyle,
           actions: [
-            IconButton(
-              icon: const Icon(Icons.share),
+            HyperIconAction(
+              icon: const HyperIcon(Icons.share),
               onPressed: () async {
                 try {
                   await SharePlus.instance.share(

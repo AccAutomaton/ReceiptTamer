@@ -2,10 +2,15 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
+import 'package:share_plus/share_plus.dart';
+
 import 'package:receipt_tamer/core/services/pdfrx_font_service.dart';
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:share_plus/share_plus.dart';
 
 /// Invoice image/PDF preview widget
 class InvoiceImagePreview extends StatelessWidget {
@@ -45,7 +50,7 @@ class InvoiceImagePreview extends StatelessWidget {
       return _buildPlaceholder(context, Icons.broken_image, '文件不存在');
     }
 
-    return InkWell(
+    return HyperPress(
       onTap:
           onTap ??
           () {
@@ -73,7 +78,7 @@ class InvoiceImagePreview extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.picture_as_pdf, size: 64, color: Colors.red),
+                  HyperIcon(Icons.picture_as_pdf, size: 64, color: Colors.red),
                   const SizedBox(height: 12),
                   Text(
                     'PDF 文档',
@@ -218,7 +223,7 @@ class InvoiceImagePreview extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            HyperIcon(
               icon,
               size: 48,
               color: isError
@@ -275,8 +280,8 @@ class FullScreenImagePreview extends StatelessWidget {
           iconTheme: const IconThemeData(color: Colors.white),
           systemOverlayStyle: systemUiStyle,
           actions: [
-            IconButton(
-              icon: const Icon(Icons.share),
+            HyperIconAction(
+              icon: const HyperIcon(Icons.share),
               onPressed: () async {
                 try {
                   await SharePlus.instance.share(
@@ -335,8 +340,8 @@ class FullScreenPdfPreview extends StatelessWidget {
       appBar: AppBar(
         title: const Text('PDF 预览'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.share),
+          HyperIconAction(
+            icon: const HyperIcon(Icons.share),
             onPressed: () async {
               try {
                 await SharePlus.instance.share(
@@ -399,7 +404,7 @@ class _PdfrxInvoicePdfViewerState extends State<_PdfrxInvoicePdfViewer> {
         }
 
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: HyperProgress());
         }
 
         return pdfrx.PdfViewer.file(

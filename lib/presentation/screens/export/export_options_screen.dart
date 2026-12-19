@@ -1,29 +1,32 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
-import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
-import 'package:receipt_tamer/core/services/log_config.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_completion_screen.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 /// Export options screen - choose what to export
 class ExportOptionsScreen extends ConsumerStatefulWidget {
@@ -226,7 +229,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       excludeSemantics: true,
       child: Tooltip(
         message: contents,
-        child: InkWell(
+        child: HyperPress(
           onTap: toggle,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
@@ -242,10 +245,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                Checkbox(
+                HyperCheck(
                   value: value,
                   onChanged: (next) => onToggle(next ?? false),
-                  shape: const CircleBorder(),
                 ),
               ],
             ),
@@ -267,7 +269,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: InkWell(
+      child: HyperPress(
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 58),
@@ -277,7 +279,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
               children: [
                 Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
                 const SizedBox(width: 12),
-                Switch(value: value, onChanged: (_) => onTap()),
+                HyperSwitch(value: value, onChanged: (_) => onTap()),
               ],
             ),
           ),

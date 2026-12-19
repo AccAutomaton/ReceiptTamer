@@ -1,10 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+
 import '../../providers/cleanup_provider.dart';
 
 /// Data cleanup mode selection screen
@@ -83,7 +87,7 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  HyperIcon(
                     Icons.warning_amber_rounded,
                     color: colors.error,
                     size: 20,
@@ -106,10 +110,10 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
               ),
             ),
             const SizedBox(height: 26),
-            FilledButton.icon(
+            HyperAction(
               onPressed: _navigateToCleanupScreen,
-              icon: const Icon(Icons.arrow_forward_rounded),
-              label: const Text('下一步'),
+              icon: const HyperIcon(Icons.arrow_forward_rounded),
+              child: const Text('下一步'),
             ),
           ],
         ),
@@ -136,11 +140,11 @@ class _DataCleanupScreenState extends ConsumerState<DataCleanupScreen> {
       checked: selected,
       onTap: choose,
       excludeSemantics: true,
-      child: ListTile(
+      child: HyperPreference(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         leading: FeatureIcon(icon, color: color),
         title: Text(title, style: theme.textTheme.bodyLarge),
-        trailing: Icon(
+        trailing: HyperIcon(
           selected ? Icons.check_circle_rounded : Icons.circle_outlined,
           color: selected
               ? theme.colorScheme.primary

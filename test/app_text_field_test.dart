@@ -1,7 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
@@ -14,8 +17,8 @@ void main() {
         home: Scaffold(
           body: AppTextField(
             controller: TextEditingController(),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.arrow_drop_down),
+            suffixIcon: HyperIconAction(
+              icon: const HyperIcon(Icons.arrow_drop_down),
               onPressed: () {},
             ),
           ),
@@ -23,16 +26,13 @@ void main() {
       ),
     );
 
-    final iconContext = tester.element(find.byIcon(Icons.arrow_drop_down));
-    final style = IconButtonTheme.of(iconContext).style!;
+    final iconContext = tester.element(find.byType(HyperIcon));
     final colorScheme = AppTheme.lightTheme.colorScheme;
-
-    expect(style.backgroundColor!.resolve(<WidgetState>{}), Colors.transparent);
+    expect(IconTheme.of(iconContext).color, colorScheme.onSurfaceVariant);
     expect(
-      style.foregroundColor!.resolve(<WidgetState>{}),
-      colorScheme.onSurfaceVariant,
+      tester.widget<HyperIconAction>(find.byType(HyperIconAction)).tone,
+      HyperToolTone.plain,
     );
-    expect(style.side!.resolve(<WidgetState>{}), BorderSide.none);
   });
 
   testWidgets('AppTextField uses an opaque flat field without blur', (

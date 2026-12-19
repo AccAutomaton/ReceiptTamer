@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 
 /// Order selector card widget for displaying order info with checkbox
 /// Used in the OrderSelectorScreen for selecting orders to link with invoices
@@ -50,7 +54,7 @@ class OrderSelectorCard extends StatelessWidget {
     return Semantics(
       container: true,
       label: semanticsLabel,
-      child: InkWell(
+      child: HyperPress(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -73,7 +77,7 @@ class OrderSelectorCard extends StatelessWidget {
                 label: transferRequired ? '不能直接选择，请使用转移关联' : '选择订单',
                 checked: isSelected,
                 enabled: onCheckChanged != null,
-                child: Checkbox(value: isSelected, onChanged: onCheckChanged),
+                child: HyperCheck(value: isSelected, onChanged: onCheckChanged),
               ),
               const SizedBox(width: 8),
 
@@ -97,7 +101,7 @@ class OrderSelectorCard extends StatelessWidget {
                     // Order date and meal time
                     Row(
                       children: [
-                        Icon(
+                        HyperIcon(
                           Icons.calendar_today,
                           size: 14,
                           color: colorScheme.onSurfaceVariant,
@@ -117,7 +121,7 @@ class OrderSelectorCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Icon(
+                          HyperIcon(
                             Icons.receipt,
                             size: 14,
                             color: colorScheme.onSurfaceVariant,
@@ -167,7 +171,8 @@ class OrderSelectorCard extends StatelessWidget {
                     Semantics(
                       button: true,
                       label: '将此订单从${linkedInvoiceLabel ?? '原发票'}转移到目标发票',
-                      child: TextButton(
+                      child: HyperAction(
+                        tone: HyperTone.text,
                         onPressed: onTransfer,
                         child: const Text('转移关联'),
                       ),

@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
+import '../../hyper/hyper_action.dart';
+import '../../hyper/hyper_icon.dart';
+import '../../hyper/hyper_progress.dart';
+
 /// App Button - Unified button styles for the application
 enum AppButtonType { primary, secondary, tertiary, outlined, text }
 
@@ -46,81 +50,29 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final effectiveDisabled = isLoading || onPressed == null;
-
-    Widget button;
-    final child = _buildChild(context);
-
-    switch (type) {
-      case AppButtonType.primary:
-        button = ElevatedButton(
-          onPressed: effectiveDisabled && onPressedWhileLoading == null
-              ? null
-              : isLoading
-              ? onPressedWhileLoading
-              : onPressed,
-          onLongPress: onLongPress,
-          style: _primaryStyle(context, colorScheme),
-          child: child,
-        );
-        break;
-
-      case AppButtonType.secondary:
-        button = ElevatedButton(
-          onPressed: effectiveDisabled && onPressedWhileLoading == null
-              ? null
-              : isLoading
-              ? onPressedWhileLoading
-              : onPressed,
-          onLongPress: onLongPress,
-          style: _secondaryStyle(context, colorScheme),
-          child: child,
-        );
-        break;
-
-      case AppButtonType.tertiary:
-        button = ElevatedButton(
-          onPressed: effectiveDisabled && onPressedWhileLoading == null
-              ? null
-              : isLoading
-              ? onPressedWhileLoading
-              : onPressed,
-          onLongPress: onLongPress,
-          style: _tertiaryStyle(context, colorScheme),
-          child: child,
-        );
-        break;
-
-      case AppButtonType.outlined:
-        button = OutlinedButton(
-          onPressed: effectiveDisabled && onPressedWhileLoading == null
-              ? null
-              : isLoading
-              ? onPressedWhileLoading
-              : onPressed,
-          onLongPress: onLongPress,
-          style: _outlinedStyle(context, colorScheme),
-          child: child,
-        );
-        break;
-
-      case AppButtonType.text:
-        button = TextButton(
-          onPressed: effectiveDisabled && onPressedWhileLoading == null
-              ? null
-              : isLoading
-              ? onPressedWhileLoading
-              : onPressed,
-          onLongPress: onLongPress,
-          style: _textStyle(context, colorScheme),
-          child: child,
-        );
-        break;
-    }
-
-    return _applyWidth(button);
+    final tone = switch (type) {
+      AppButtonType.primary => HyperTone.primary,
+      AppButtonType.secondary || AppButtonType.outlined => HyperTone.secondary,
+      AppButtonType.tertiary => HyperTone.tertiary,
+      AppButtonType.text => HyperTone.text,
+    };
+    return _applyWidth(
+      HyperAction(
+        tone: tone,
+        onPressed: isLoading ? onPressedWhileLoading : onPressed,
+        onLongPress: onLongPress,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        minimumSize: Size(48, height ?? (isDense ? 48 : 52)),
+        padding: EdgeInsets.symmetric(
+          horizontal: isDense ? 12 : 20,
+          vertical: isDense ? 8 : 12,
+        ),
+        radius: borderRadius,
+        borderSide: borderSide,
+        child: _buildChild(context),
+      ),
+    );
   }
 
   Widget _applyWidth(Widget child) {
@@ -140,10 +92,7 @@ class AppButton extends StatelessWidget {
           SizedBox(
             width: isDense ? 16 : 20,
             height: isDense ? 16 : 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(loadingColor),
-            ),
+            child: HyperProgress(strokeWidth: 2, color: loadingColor),
           ),
           const SizedBox(width: 8),
           Flexible(child: Text(text, textAlign: TextAlign.center)),
@@ -164,121 +113,6 @@ class AppButton extends StatelessWidget {
     }
 
     return Text(text);
-  }
-
-  ButtonStyle _primaryStyle(BuildContext context, ColorScheme colorScheme) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: backgroundColor ?? colorScheme.primary,
-      foregroundColor: foregroundColor ?? colorScheme.onPrimary,
-      disabledBackgroundColor: colorScheme.surfaceContainerHigh,
-      disabledForegroundColor: colorScheme.onSurfaceVariant,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side: borderSide ?? BorderSide.none,
-      padding: EdgeInsets.symmetric(
-        horizontal: isDense ? 16 : 24,
-        vertical: isDense ? 8 : 12,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(borderRadius),
-      ),
-      minimumSize: Size(width ?? 0, height ?? (isDense ? 40 : 46)),
-    ).copyWith(
-      elevation: const WidgetStatePropertyAll(0),
-      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
-    );
-  }
-
-  ButtonStyle _secondaryStyle(BuildContext context, ColorScheme colorScheme) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: backgroundColor ?? colorScheme.surfaceContainerHigh,
-      foregroundColor: foregroundColor ?? colorScheme.primary,
-      disabledBackgroundColor: colorScheme.surfaceContainerHigh,
-      disabledForegroundColor: colorScheme.onSurfaceVariant,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side: borderSide ?? BorderSide.none,
-      padding: EdgeInsets.symmetric(
-        horizontal: isDense ? 16 : 24,
-        vertical: isDense ? 8 : 12,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(borderRadius),
-      ),
-      minimumSize: Size(width ?? 0, height ?? (isDense ? 40 : 46)),
-    ).copyWith(
-      elevation: const WidgetStatePropertyAll(0),
-      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
-    );
-  }
-
-  ButtonStyle _tertiaryStyle(BuildContext context, ColorScheme colorScheme) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: backgroundColor ?? colorScheme.tertiaryContainer,
-      foregroundColor: foregroundColor ?? colorScheme.onTertiaryContainer,
-      disabledBackgroundColor: colorScheme.surfaceContainerHigh,
-      disabledForegroundColor: colorScheme.onSurfaceVariant,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side: borderSide ?? BorderSide.none,
-      padding: EdgeInsets.symmetric(
-        horizontal: isDense ? 16 : 24,
-        vertical: isDense ? 8 : 12,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(borderRadius),
-      ),
-      minimumSize: Size(width ?? 0, height ?? (isDense ? 40 : 46)),
-    ).copyWith(
-      elevation: const WidgetStatePropertyAll(0),
-      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
-    );
-  }
-
-  ButtonStyle _outlinedStyle(BuildContext context, ColorScheme colorScheme) {
-    return OutlinedButton.styleFrom(
-      foregroundColor: foregroundColor ?? colorScheme.primary,
-      side:
-          borderSide ??
-          BorderSide(
-            color: AppPalette.actionOutlineFor(context, alpha: 0.72),
-            width: 1,
-          ),
-      backgroundColor: backgroundColor ?? colorScheme.surfaceContainerHigh,
-      disabledBackgroundColor: colorScheme.surfaceContainerHigh,
-      disabledForegroundColor: colorScheme.onSurfaceVariant,
-      surfaceTintColor: Colors.transparent,
-      animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      padding: EdgeInsets.symmetric(
-        horizontal: isDense ? 16 : 24,
-        vertical: isDense ? 8 : 12,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(borderRadius),
-      ),
-      minimumSize: Size(width ?? 0, height ?? (isDense ? 40 : 46)),
-    );
-  }
-
-  ButtonStyle _textStyle(BuildContext context, ColorScheme colorScheme) {
-    return TextButton.styleFrom(
-      foregroundColor: foregroundColor ?? colorScheme.primary,
-      animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      padding: EdgeInsets.symmetric(
-        horizontal: isDense ? 12 : 16,
-        vertical: isDense ? 6 : 10,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(borderRadius),
-      ),
-      minimumSize: Size(width ?? 0, height ?? 36),
-    );
   }
 
   Color _foregroundForType(BuildContext context) {
@@ -315,43 +149,25 @@ class AppIconButton extends StatelessWidget {
     this.backgroundColor,
     this.foregroundColor,
     this.size = 44,
-    this.borderRadius = AppRadii.control,
+    this.borderRadius = AppRadii.button,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final effectiveDisabled = isLoading || onPressed == null;
-    final effectiveRadius = BorderRadius.circular(borderRadius);
-
-    return IconButton(
-      onPressed: effectiveDisabled ? null : onPressed,
+    return HyperIconAction(
+      onPressed: isLoading ? null : onPressed,
       onLongPress: onLongPress,
       tooltip: tooltip,
+      size: size,
+      backgroundColor: backgroundColor,
+      foregroundColor: foregroundColor,
+      radius: borderRadius,
       icon: isLoading
-          ? SizedBox(
-              width: size * 0.5,
-              height: size * 0.5,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  foregroundColor ?? colorScheme.onSurface,
-                ),
-              ),
+          ? SizedBox.square(
+              dimension: size * .5,
+              child: HyperProgress(strokeWidth: 2, color: foregroundColor),
             )
-          : Icon(icon),
-      style: IconButton.styleFrom(
-        backgroundColor: backgroundColor ?? Colors.transparent,
-        disabledBackgroundColor: backgroundColor ?? Colors.transparent,
-        foregroundColor: foregroundColor ?? colorScheme.onSurface,
-        disabledForegroundColor: colorScheme.onSurfaceVariant,
-        side: BorderSide.none,
-        minimumSize: Size(size, size),
-        maximumSize: Size(size, size),
-        tapTargetSize: MaterialTapTargetSize.padded,
-        shape: RoundedRectangleBorder(borderRadius: effectiveRadius),
-      ),
+          : HyperIcon(icon),
     );
   }
 }

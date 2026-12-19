@@ -1,9 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/learning.dart';
-import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/pairing.dart';
+import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
@@ -108,19 +114,15 @@ class _LearningScreenState extends State<LearningScreen> {
                   const SizedBox(height: 12),
                   Text(detail!),
                   const SizedBox(height: 20),
-                  FilledButton(
+                  HyperAction(
                     onPressed: () => Navigator.pop(sheet, true),
-                    style: destructive
-                        ? FilledButton.styleFrom(
-                            backgroundColor: Theme.of(sheet).colorScheme.error,
-                            foregroundColor: Theme.of(
-                              sheet,
-                            ).colorScheme.onError,
-                          )
+                    backgroundColor: destructive
+                        ? Theme.of(sheet).colorScheme.error
                         : null,
                     child: Text(confirm!),
                   ),
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: () => Navigator.pop(sheet),
                     child: const Text('取消'),
                   ),
@@ -229,7 +231,7 @@ class _LearningScreenState extends State<LearningScreen> {
               constraints: const BoxConstraints(maxWidth: 720),
               child: state == null
                   ? _unavailable()
-                  : RefreshIndicator(
+                  : HyperRefresh(
                       onRefresh: () async {
                         if (!_busy) await _reload();
                       },
@@ -245,14 +247,18 @@ class _LearningScreenState extends State<LearningScreen> {
   }
 
   Widget _unavailable() {
-    if (_error == null) return const Center(child: CircularProgressIndicator());
+    if (_error == null) return const Center(child: HyperProgress());
     return Center(
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(_error!),
-            TextButton(onPressed: _reload, child: const Text('重新载入')),
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: _reload,
+              child: const Text('重新载入'),
+            ),
           ],
         ),
       ),
@@ -288,7 +294,7 @@ class _LearningScreenState extends State<LearningScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SwitchListTile(
+                  HyperToggleRow(
                     contentPadding: EdgeInsets.zero,
                     title: Text('以后发附件就保存', style: text.titleMedium),
                     value: state.autoSave,
@@ -309,7 +315,8 @@ class _LearningScreenState extends State<LearningScreen> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text('按历史自动关联', style: text.titleMedium),
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: _busy ? null : _clear,
                   child: const Text('清空学习记录'),
                 ),
@@ -326,7 +333,7 @@ class _LearningScreenState extends State<LearningScreen> {
                   enableIMEPersonalizedLearning: false,
                   enableSuggestions: false,
                   decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: HyperIcon(Icons.search),
                     hintText: '搜索销售方或店铺',
                   ),
                   onChanged: (_) => setState(() {}),
@@ -379,7 +386,7 @@ class _LearningScreenState extends State<LearningScreen> {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right_rounded),
+          const HyperIcon(Icons.chevron_right_rounded),
         ],
       ),
     );
@@ -405,7 +412,7 @@ class _LearningScreenState extends State<LearningScreen> {
                   Text(seller.seller, style: text.titleMedium),
                   const SizedBox(height: 6),
                   Text(seller.shop ?? '暂未确定唯一店铺'),
-                  SwitchListTile(
+                  HyperToggleRow(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('按历史自动关联'),
                     value: seller.enabled,
@@ -499,7 +506,8 @@ class _LearningScreenState extends State<LearningScreen> {
           if (valid)
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
+              child: HyperAction(
+                tone: HyperTone.text,
                 onPressed: _busy ? null : () => _verify(history),
                 child: Text(history.trusted ? '撤销核实' : '核实这张发票'),
               ),

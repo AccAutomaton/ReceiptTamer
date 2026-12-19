@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+
 import '../../../core/theme/app_design_tokens.dart';
 
 /// Visual semantics for the shared top-of-screen notice paper slip.
@@ -344,7 +347,7 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          HyperIcon(
                             _iconFor(widget.tone),
                             size: 18,
                             color: accentColor,
@@ -364,14 +367,13 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
                           ),
                           if (actionLabel != null) ...[
                             const SizedBox(width: 8),
-                            TextButton(
+                            HyperAction(
+                              tone: HyperTone.text,
                               onPressed: _runAction,
-                              style: TextButton.styleFrom(
-                                foregroundColor: accentColor,
-                                minimumSize: const Size(48, 48),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
+                              foregroundColor: accentColor,
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
                               ),
                               child: Text(actionLabel),
                             ),

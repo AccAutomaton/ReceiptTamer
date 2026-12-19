@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_parser.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 
 /// Edits a copy. A dismissed sheet cannot mutate the attachment or the ledger.
 class IntakeEditor extends StatefulWidget {
@@ -101,7 +105,7 @@ class _IntakeEditorState extends State<IntakeEditor> {
           hintText: date ? '年-月-日' : null,
           suffixIcon: !date
               ? null
-              : IconButton(
+              : HyperIconAction(
                   tooltip: '选择日期',
                   onPressed: () async {
                     final day = await showDatePicker(
@@ -114,7 +118,7 @@ class _IntakeEditorState extends State<IntakeEditor> {
                       controller.text = DateFormatter.formatStorage(day);
                     }
                   },
-                  icon: const Icon(Icons.calendar_month_outlined),
+                  icon: const HyperIcon(Icons.calendar_month_outlined),
                 ),
         ),
         keyboardType: money
@@ -158,10 +162,9 @@ class _IntakeEditorState extends State<IntakeEditor> {
               const SizedBox(height: 6),
               const Text('空缺可以稍后补充。修改仅保留在草稿中。'),
               if (draft.evidence.isNotEmpty || draft.sources.isNotEmpty)
-                ExpansionTile(
+                HyperDisclosure(
                   tilePadding: EdgeInsets.zero,
                   title: const Text('识别依据与原文'),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final field in draft.sources.entries)
                       Text('${field.key} · ${field.value}'),
@@ -214,8 +217,9 @@ class _IntakeEditorState extends State<IntakeEditor> {
                 _field('可开票金额（可选）', _billable, money: true),
               ],
               _field(_invoice ? '发票号码' : '订单号', _number),
-              FilledButton(onPressed: _apply, child: const Text('更新草稿并查重')),
-              TextButton(
+              HyperAction(onPressed: _apply, child: const Text('更新草稿并查重')),
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(context),
                 child: const Text('取消'),
               ),

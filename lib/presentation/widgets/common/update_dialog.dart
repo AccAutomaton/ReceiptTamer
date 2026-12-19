@@ -1,11 +1,15 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
+
 import 'package:receipt_tamer/data/models/app_version.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 /// 更新弹窗组件
 /// 封装更新弹窗显示和下载安装逻辑，供 main_shell 和 settings_screen 复用
@@ -32,7 +36,7 @@ class UpdateDialog {
       builder: (dialogContext) => GlassAlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.system_update, color: Colors.blue),
+            const HyperIcon(Icons.system_update, color: Colors.blue),
             const SizedBox(width: 8),
             Expanded(child: Text('发现新版本 ${latestVersion.version}')),
           ],
@@ -91,7 +95,8 @@ class UpdateDialog {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () async {
                   Navigator.pop(dialogContext);
                   if (onIgnore != null) {
@@ -104,14 +109,15 @@ class UpdateDialog {
                 },
                 child: const Text('忽略此版本'),
               ),
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () {
                   Navigator.pop(dialogContext);
                   onLater?.call();
                 },
                 child: const Text('稍后提醒'),
               ),
-              FilledButton(
+              HyperAction(
                 onPressed: () async {
                   Navigator.pop(dialogContext);
                   await UpdatePreferences.clearIgnoredVersion();
@@ -188,7 +194,7 @@ class UpdateDialog {
           builder: (context) => GlassAlertDialog(
             title: Row(
               children: [
-                Icon(Icons.warning_amber, color: Colors.orange[700]),
+                HyperIcon(Icons.warning_amber, color: Colors.orange[700]),
                 const SizedBox(width: 8),
                 const Text('网络提示'),
               ],
@@ -198,11 +204,12 @@ class UpdateDialog {
               '安装包大小: ${version.formattedFileSize ?? "未知"}',
             ),
             actions: [
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('取消'),
               ),
-              FilledButton(
+              HyperAction(
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('继续下载'),
               ),
@@ -251,7 +258,7 @@ class UpdateDialog {
                   const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: HyperProgress(strokeWidth: 2),
                   ),
                   const SizedBox(width: 12),
                   Text(hasPartialDownload ? '继续下载' : '正在下载'),
@@ -266,7 +273,7 @@ class UpdateDialog {
                     style: TextStyle(color: Colors.grey[600], fontSize: 13),
                   ),
                   const SizedBox(height: 12),
-                  LinearProgressIndicator(value: progressInfo?.progress ?? 0),
+                  HyperProgress.line(value: progressInfo?.progress ?? 0),
                   const SizedBox(height: 16),
                   Text(
                     '${((progressInfo?.progress ?? 0) * 100).toStringAsFixed(1)}%',
@@ -290,7 +297,8 @@ class UpdateDialog {
                 ],
               ),
               actions: [
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () {
                     downloadCancelled = true;
                     Navigator.pop(dialogContext);
@@ -369,7 +377,7 @@ class UpdateDialog {
       builder: (context) => GlassAlertDialog(
         title: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red[400]),
+            HyperIcon(Icons.error_outline, color: Colors.red[400]),
             const SizedBox(width: 8),
             const Text('下载失败'),
           ],
@@ -387,11 +395,12 @@ class UpdateDialog {
           ],
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('重试'),
           ),
@@ -407,7 +416,7 @@ class UpdateDialog {
       builder: (dialogContext) => GlassAlertDialog(
         title: Row(
           children: [
-            Icon(
+            HyperIcon(
               Icons.settings,
               color: Theme.of(dialogContext).colorScheme.primary,
             ),
@@ -417,7 +426,8 @@ class UpdateDialog {
         ),
         content: const Text('为了安装应用更新，需要允许安装未知应用。请在设置中开启此权限后重试。'),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () {
               AppNotice.error(
                 context,
@@ -428,7 +438,7 @@ class UpdateDialog {
             },
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () async {
               Navigator.pop(dialogContext);
               await openAppSettings();

@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 /// Generic info screen for displaying Markdown policy or license content.
@@ -38,7 +40,7 @@ class InfoScreen extends StatelessWidget {
             }
 
             if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: HyperProgress());
             }
 
             return SingleChildScrollView(

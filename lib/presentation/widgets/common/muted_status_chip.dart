@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 
 class MutedStatusChip extends StatelessWidget {
   const MutedStatusChip({
@@ -44,7 +46,7 @@ class MutedStatusChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: compact ? 12 : 13, color: foregroundColor),
+            HyperIcon(icon, size: compact ? 12 : 13, color: foregroundColor),
             SizedBox(width: compact ? 3 : 4),
           ],
           Text(

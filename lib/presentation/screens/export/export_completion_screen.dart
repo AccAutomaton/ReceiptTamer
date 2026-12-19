@@ -4,10 +4,14 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
+
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
@@ -255,7 +259,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(
+                  HyperIcon(
                     hasFailures ? Icons.rule_folder_outlined : Icons.task_alt,
                     color: hasFailures
                         ? theme.colorScheme.error
@@ -311,7 +315,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
             const SizedBox(height: 8),
             AppButton(
               text: '分享全部成功项',
-              icon: const Icon(Icons.share_outlined, size: 19),
+              icon: const HyperIcon(Icons.share_outlined, size: 19),
               isFullWidth: true,
               isLoading: _isSharingAll,
               onPressed: successCount == 0 ? null : _shareAll,
@@ -319,7 +323,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
             const SizedBox(height: 10),
             AppButton(
               text: '打包 ZIP 后分享',
-              icon: const Icon(Icons.folder_zip_outlined, size: 19),
+              icon: const HyperIcon(Icons.folder_zip_outlined, size: 19),
               type: AppButtonType.outlined,
               isFullWidth: true,
               isLoading: _isCreatingZip,
@@ -392,7 +396,7 @@ class _MaterialResultCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, color: color, size: 22),
+              HyperIcon(icon, color: color, size: 22),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(result.title, style: theme.textTheme.titleMedium),
@@ -428,20 +432,23 @@ class _MaterialResultCard extends StatelessWidget {
               spacing: 6,
               runSpacing: 4,
               children: [
-                TextButton.icon(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: onOpen,
-                  icon: const Icon(Icons.open_in_new, size: 17),
-                  label: const Text('打开'),
+                  icon: const HyperIcon(Icons.open_in_new, size: 17),
+                  child: const Text('打开'),
                 ),
-                TextButton.icon(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: onPreview,
-                  icon: const Icon(Icons.visibility_outlined, size: 17),
-                  label: const Text('预览'),
+                  icon: const HyperIcon(Icons.visibility_outlined, size: 17),
+                  child: const Text('预览'),
                 ),
-                TextButton.icon(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: onShare,
-                  icon: const Icon(Icons.share_outlined, size: 17),
-                  label: const Text('分享'),
+                  icon: const HyperIcon(Icons.share_outlined, size: 17),
+                  child: const Text('分享'),
                 ),
               ],
             ),
@@ -450,15 +457,16 @@ class _MaterialResultCard extends StatelessWidget {
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
+              child: HyperAction(
+                tone: HyperTone.text,
                 onPressed: retrying ? null : onRetry,
                 icon: retrying
                     ? const SizedBox.square(
                         dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: HyperProgress(strokeWidth: 2),
                       )
-                    : const Icon(Icons.refresh, size: 18),
-                label: Text(retrying ? '正在重试' : '重试'),
+                    : const HyperIcon(Icons.refresh, size: 18),
+                child: Text(retrying ? '正在重试' : '重试'),
               ),
             ),
           ],

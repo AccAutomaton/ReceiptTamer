@@ -3,6 +3,12 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/services/ai_use_disclosure_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
@@ -199,11 +205,12 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               : '将清除本机连接密钥并停用云端识别。需要撤销密钥时，请到对应供应商的平台删除。',
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(dialogContext, true),
             child: Text(legacy ? '删除' : '断开'),
           ),
@@ -226,7 +233,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     final connected = account?.connected == true;
     final editing = _editing || !connected;
     final provider = account?.provider ?? const ModelProviderConfig();
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -264,7 +272,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                   ),
                 ),
                 if (!editing)
-                  IconButton(
+                  HyperIconAction(
                     tooltip: provider.isDeepSeek ? '刷新账户余额' : '重新验证连接',
                     onPressed: _enabled
                         ? () => _run(
@@ -272,13 +280,13 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                             changesConnection: true,
                           )
                         : null,
-                    icon: const Icon(Icons.refresh_rounded),
+                    icon: const HyperIcon(Icons.refresh_rounded),
                   ),
               ],
             ),
             const SizedBox(height: 14),
             if (_busy || (account == null && _error == null))
-              const LinearProgressIndicator(semanticsLabel: '正在检查连接'),
+              const HyperProgress.line(semanticsLabel: '正在检查连接'),
             if (_error != null) ...[
               Semantics(
                 liveRegion: true,
@@ -290,7 +298,11 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 ),
               ),
               if (account == null)
-                TextButton(onPressed: _readLocal, child: const Text('重试')),
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: _readLocal,
+                  child: const Text('重试'),
+                ),
               const SizedBox(height: 8),
             ],
             if (account != null && editing)
@@ -306,15 +318,16 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 }),
               ),
             if (account != null && !editing) ...[
-              OutlinedButton.icon(
+              HyperAction(
+                tone: HyperTone.secondary,
                 onPressed: _enabled
                     ? () => setState(() {
                         _editing = true;
                         _error = null;
                       })
                     : null,
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('切换模型或供应商'),
+                icon: const HyperIcon(Icons.tune_rounded, size: 18),
+                child: const Text('切换模型或供应商'),
               ),
               if (provider.isDeepSeek) ...[
                 const SizedBox(height: 12),
@@ -331,7 +344,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
+                    HyperIcon(
                       Icons.lock_outline_rounded,
                       size: 17,
                       color: colors.onSurfaceVariant,
@@ -351,14 +364,14 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                   ],
                 ),
               ),
-              SwitchListTile.adaptive(
+              HyperToggleRow(
                 contentPadding: EdgeInsets.zero,
                 value: widget.recognition,
                 onChanged: _enabled ? widget.onRecognitionChanged : null,
                 title: const Text('用于订单和发票识别'),
               ),
               if (widget.recognition && account.supportsImages)
-                SwitchListTile.adaptive(
+                HyperToggleRow(
                   contentPadding: EdgeInsets.zero,
                   value: widget.sendImages,
                   onChanged: _enabled ? widget.onImagesChanged : null,
@@ -366,7 +379,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
+                child: HyperAction(
+                  tone: HyperTone.text,
                   onPressed: _enabled
                       ? () => _revoke(account.connectionId!)
                       : null,
@@ -377,16 +391,19 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 children: [
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: _enabled ? () => _connect(provider) : null,
                     child: const Text('更换密钥'),
                   ),
                   if (provider.isDeepSeek)
-                    TextButton(
+                    HyperAction(
+                      tone: HyperTone.text,
                       onPressed: _enabled ? _openPlatform : null,
                       child: const Text('官网管理'),
                     ),
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: _enabled
                         ? () => _confirmRemoval(legacy: false)
                         : null,
@@ -409,7 +426,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               Wrap(
                 children: [
                   if (account.canReuseLegacy && !connected)
-                    TextButton(
+                    HyperAction(
+                      tone: HyperTone.text,
                       onPressed: _enabled
                           ? () => _run(
                               widget.adapter.connectLegacy,
@@ -418,7 +436,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                           : null,
                       child: const Text('验证旧密钥并连接'),
                     ),
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: _enabled
                         ? () => _confirmRemoval(legacy: true)
                         : null,
@@ -578,11 +597,12 @@ class _KeyDialogState extends State<_KeyDialog> {
       ],
     ),
     actions: [
-      TextButton(
+      HyperAction(
+        tone: HyperTone.text,
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),
-      FilledButton(
+      HyperAction(
         onPressed: _controller.text.trim().isEmpty
             ? null
             : () => Navigator.pop(context, _controller.text.trim()),

@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_options_screen.dart';
 
 void main() {
@@ -22,12 +24,18 @@ void main() {
     final choice = find.text('用餐证明');
     await tester.tap(choice);
     await tester.pumpAndSettle();
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isFalse);
+    expect(
+      tester.widget<HyperCheck>(find.byType(HyperCheck).first).value,
+      isFalse,
+    );
     expect(find.text('PDF'), findsNWidgets(2));
     expect(find.text('XLSX'), findsOneWidget);
     await tester.tap(choice);
     await tester.pumpAndSettle();
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    expect(
+      tester.widget<HyperCheck>(find.byType(HyperCheck).first).value,
+      isTrue,
+    );
     final button = find.text('开始导出');
     final buttonTop = tester.getTopLeft(button);
     await tester.fling(find.byType(ListView), const Offset(0, -560), 1600);

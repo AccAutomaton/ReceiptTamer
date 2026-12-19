@@ -1,5 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 
 void main() {
@@ -20,8 +23,11 @@ void main() {
       ),
     );
 
-    expect(find.widgetWithText(ElevatedButton, '重试'), findsOneWidget);
-    expect(find.byIcon(Icons.add), findsNothing);
-    expect(find.byType(ElevatedButton), findsOneWidget);
+    expect(find.widgetWithText(HyperAction, '重试'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is HyperIcon && w.icon == Icons.add),
+      findsNothing,
+    );
+    expect(find.byType(HyperAction), findsOneWidget);
   });
 }

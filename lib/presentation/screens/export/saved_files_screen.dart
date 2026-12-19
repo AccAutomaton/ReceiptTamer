@@ -1,7 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import '../../../data/services/file_service.dart';
-import '../../../core/services/log_service.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+
 import '../../../core/services/log_config.dart';
+import '../../../core/services/log_service.dart';
+import '../../../data/services/file_service.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
@@ -157,8 +163,8 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
         title: Text(_getAppBarTitle()),
         actions: [
           if (_currentPath.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.arrow_upward),
+            HyperIconAction(
+              icon: const HyperIcon(Icons.arrow_upward),
               onPressed: _navigateUp,
               tooltip: '返回上一级',
             ),
@@ -167,7 +173,7 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
       body: ScrollEdgeFog(
         showBottom: false,
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: HyperProgress())
             : _buildContent(theme),
       ),
     );
@@ -207,7 +213,11 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.folder_off, size: 64, color: theme.colorScheme.outline),
+            HyperIcon(
+              Icons.folder_off,
+              size: 64,
+              color: theme.colorScheme.outline,
+            ),
             const SizedBox(height: 16),
             Text('暂无文件', style: theme.textTheme.bodyLarge),
             if (_currentDisplayPath.isNotEmpty)
@@ -264,24 +274,27 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
       displayName = '$year年$month月$day日';
     }
 
-    return ListTile(
-      leading: Icon(Icons.folder, color: theme.colorScheme.primary),
+    return HyperPreference(
+      leading: HyperIcon(Icons.folder, color: theme.colorScheme.primary),
       title: Text(displayName),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: const HyperIcon(Icons.chevron_right),
       onTap: () => _navigateToDirectory(dir),
     );
   }
 
   Widget _buildFileItem(SavedFile file, ThemeData theme) {
-    return ListTile(
-      leading: Icon(_getFileIcon(file.name), color: theme.colorScheme.primary),
+    return HyperPreference(
+      leading: HyperIcon(
+        _getFileIcon(file.name),
+        color: theme.colorScheme.primary,
+      ),
       title: Text(file.name),
-      subtitle: Text(
+      detail: Text(
         '${file.formattedSize} · ${_formatDate(file.dateTime)}',
         style: theme.textTheme.bodySmall,
       ),
-      trailing: IconButton(
-        icon: const Icon(Icons.share),
+      trailing: HyperIconAction(
+        icon: const HyperIcon(Icons.share),
         onPressed: () => _shareFile(file),
         tooltip: '分享',
       ),

@@ -1,20 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/constants/app_constants.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 /// Export screen - export reimbursement materials
 class ExportScreen extends ConsumerStatefulWidget {
@@ -64,7 +70,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           if (_isLoadingInvoices) {
             return Padding(
               padding: contentPadding,
-              child: const Center(child: CircularProgressIndicator()),
+              child: const Center(child: HyperProgress()),
             );
           }
           if (_availableInvoices.isEmpty) {
@@ -101,22 +107,25 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
         // Action buttons row
         Row(
           children: [
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: selectableInvoices.isEmpty ? null : _selectAll,
-              icon: const Icon(Icons.select_all, size: 18),
-              label: const Text('全选'),
+              icon: const HyperIcon(Icons.select_all, size: 18),
+              child: const Text('全选'),
             ),
             const SizedBox(width: 8),
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: selectableInvoices.isEmpty ? null : _invertSelection,
-              icon: const Icon(Icons.flip, size: 18),
-              label: const Text('反选'),
+              icon: const HyperIcon(Icons.flip, size: 18),
+              child: const Text('反选'),
             ),
             const SizedBox(width: 8),
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: _showDateRangePicker,
-              icon: const Icon(Icons.calendar_month, size: 18),
-              label: const Text('日期筛选'),
+              icon: const HyperIcon(Icons.calendar_month, size: 18),
+              child: const Text('日期筛选'),
             ),
           ],
         ),
@@ -132,7 +141,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                   '${DateFormatter.formatDisplay(_startDate!)} - ${DateFormatter.formatDisplay(_endDate!)}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                deleteIcon: const Icon(Icons.close, size: 16),
+                deleteIcon: const HyperIcon(Icons.close, size: 16),
                 onDeleted: _clearDateRange,
               ),
             ),
@@ -156,7 +165,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           : AppPalette.cardFillFor(context),
       child: Row(
         children: [
-          Icon(
+          HyperIcon(
             Icons.info_outline,
             color: selectedCount > 0
                 ? AppPalette.amountFor(context)
@@ -182,12 +191,13 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             ),
           ),
           // Quick filter button
-          TextButton.icon(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: selectableInvoices.isEmpty
                 ? null
                 : _showQuickFilterDialog,
-            icon: const Icon(Icons.filter_list, size: 18),
-            label: const Text('快速筛选'),
+            icon: const HyperIcon(Icons.filter_list, size: 18),
+            child: const Text('快速筛选'),
           ),
         ],
       ),
@@ -199,7 +209,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
+          HyperIcon(
             Icons.inbox_outlined,
             size: 64,
             color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
@@ -277,7 +287,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           onPressed: _selectedInvoiceIds.isEmpty
               ? null
               : _navigateToExportOptions,
-          icon: const Icon(Icons.file_download),
+          icon: const HyperIcon(Icons.file_download),
           width: 112,
         ),
       ],
@@ -488,11 +498,12 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           ],
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () {
               final input = controller.text.trim();
               Navigator.pop(dialogContext);
@@ -610,7 +621,7 @@ class _InvoiceSelectorCard extends StatelessWidget {
         label: isSelectable
             ? '发票 ${invoice.sellerName.isEmpty ? '未知商家' : invoice.sellerName}，点按选择，使用详情按钮查看详情'
             : '发票 ${invoice.sellerName.isEmpty ? '未知商家' : invoice.sellerName}，未关联订单，当前不可选择，可使用详情按钮查看详情',
-        child: InkWell(
+        child: HyperPress(
           onTap: isSelectable ? () => onChanged?.call(!isSelected) : null,
           borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(
@@ -631,14 +642,11 @@ class _InvoiceSelectorCard extends StatelessWidget {
             child: Row(
               children: [
                 // Checkbox
-                Checkbox(
+                HyperCheck(
                   value: isSelected,
                   onChanged: isSelectable
                       ? (v) => onChanged?.call(v ?? false)
                       : null,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                  ),
                 ),
                 const SizedBox(width: 8),
 
@@ -676,7 +684,7 @@ class _InvoiceSelectorCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(
+                          HyperIcon(
                             Icons.event,
                             size: 12,
                             color: isSelectable
@@ -694,7 +702,7 @@ class _InvoiceSelectorCard extends StatelessWidget {
                           ),
                           if (orderCount > 0) ...[
                             const SizedBox(width: 12),
-                            Icon(
+                            HyperIcon(
                               Icons.link,
                               size: 12,
                               color: isSelectable
@@ -712,7 +720,7 @@ class _InvoiceSelectorCard extends StatelessWidget {
                             ),
                           ] else ...[
                             const SizedBox(width: 12),
-                            Icon(
+                            HyperIcon(
                               Icons.link_off,
                               size: 12,
                               color: colorScheme.error.withValues(alpha: 0.7),
@@ -730,10 +738,10 @@ class _InvoiceSelectorCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
+                HyperIconAction(
                   onPressed: () => _navigateToDetail(context),
                   tooltip: '查看发票详情',
-                  icon: const Icon(Icons.chevron_right),
+                  icon: const HyperIcon(Icons.chevron_right),
                 ),
               ],
             ),

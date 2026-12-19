@@ -1,20 +1,25 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
-import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_amount_header.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
@@ -110,11 +115,13 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         title: const Text(AppConstants.confirmDelete),
         content: const Text(AppConstants.confirmDeleteInvoice),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text(AppConstants.btnCancel),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, true),
             child: const Text(
               AppConstants.btnDelete,
@@ -172,7 +179,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     if (_isLoading) {
       return Scaffold(
         appBar: AppBar(title: const Text(AppConstants.titleInvoiceDetail)),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const Center(child: HyperProgress()),
       );
     }
 
@@ -202,13 +209,13 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         title: const Text(AppConstants.titleInvoiceDetail),
         elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit),
+          HyperIconAction(
+            icon: const HyperIcon(Icons.edit),
             onPressed: _handleEdit,
             tooltip: '编辑',
           ),
-          IconButton(
-            icon: const Icon(Icons.delete),
+          HyperIconAction(
+            icon: const HyperIcon(Icons.delete),
             onPressed: _handleDelete,
             tooltip: '删除',
           ),
@@ -270,7 +277,8 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     DateTime? invoiceDate,
     ColorScheme colorScheme,
   ) {
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -316,8 +324,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         : null;
     final mealTime = DateFormatter.mealTimeFromString(order.mealTime);
 
-    return Card(
-      child: InkWell(
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: HyperPress(
         onTap: () async {
           if (order.id != null && order.id! > 0) {
             await context.push('/orders/${order.id}');
@@ -330,7 +339,11 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(Icons.receipt_long, size: 24, color: colorScheme.primary),
+              HyperIcon(
+                Icons.receipt_long,
+                size: 24,
+                color: colorScheme.primary,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -367,7 +380,10 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                 style: AppTypography.amount(context, fontSize: 20),
               ),
               const SizedBox(width: 8),
-              Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
+              HyperIcon(
+                Icons.chevron_right,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ],
           ),
         ),
@@ -385,7 +401,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+          HyperIcon(icon, size: 20, color: colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Text(

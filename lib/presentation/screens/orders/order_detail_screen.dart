@@ -1,22 +1,27 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
-import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
-import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_amount_header.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
-import 'package:receipt_tamer/presentation/screens/orders/invoice_selector_screen.dart';
 
 /// Order detail screen
 class OrderDetailScreen extends ConsumerStatefulWidget {
@@ -86,11 +91,13 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         title: const Text(AppConstants.confirmDelete),
         content: const Text(AppConstants.confirmDeleteOrder),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text(AppConstants.btnCancel),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, true),
             child: const Text(
               AppConstants.btnDelete,
@@ -148,8 +155,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.add),
+            HyperPreference(
+              leading: const HyperIcon(Icons.add),
               title: const Text('新增并关联发票'),
               onTap: () async {
                 Navigator.pop(sheetContext);
@@ -164,8 +171,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 }
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.list_alt),
+            HyperPreference(
+              leading: const HyperIcon(Icons.list_alt),
               title: const Text('关联已有发票'),
               onTap: () async {
                 Navigator.pop(sheetContext);
@@ -195,7 +202,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     if (_isLoading) {
       return Scaffold(
         appBar: AppBar(title: const Text(AppConstants.titleOrderDetail)),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const Center(child: HyperProgress()),
       );
     }
 
@@ -226,13 +233,13 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         title: const Text(AppConstants.titleOrderDetail),
         elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit),
+          HyperIconAction(
+            icon: const HyperIcon(Icons.edit),
             onPressed: _handleEdit,
             tooltip: '编辑',
           ),
-          IconButton(
-            icon: const Icon(Icons.delete),
+          HyperIconAction(
+            icon: const HyperIcon(Icons.delete),
             onPressed: _handleDelete,
             tooltip: '删除',
           ),
@@ -295,7 +302,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     MealTime? mealTime,
     ColorScheme colorScheme,
   ) {
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -357,7 +365,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+          HyperIcon(icon, size: 20, color: colorScheme.onSurfaceVariant),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -387,7 +395,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     return invoices.when(
       data: (invoiceList) {
         final hasInvoice = invoiceList.isNotEmpty;
-        return Card(
+        return AppCard(
+          padding: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -400,13 +409,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                       '关联发票',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    TextButton.icon(
+                    HyperAction(
+                      tone: HyperTone.text,
                       onPressed: _handleAddInvoice,
-                      icon: Icon(
+                      icon: HyperIcon(
                         hasInvoice ? Icons.swap_horiz : Icons.add,
                         size: 18,
                       ),
-                      label: Text(hasInvoice ? '关联其他发票' : '添加'),
+                      child: Text(hasInvoice ? '关联其他发票' : '添加'),
                     ),
                   ],
                 ),
@@ -415,7 +425,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   Center(
                     child: Column(
                       children: [
-                        Icon(
+                        HyperIcon(
                           Icons.description_outlined,
                           size: 48,
                           color: colorScheme.onSurfaceVariant.withValues(
@@ -437,17 +447,17 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     itemCount: invoiceList.length,
                     itemBuilder: (context, index) {
                       final invoice = invoiceList[index];
-                      return ListTile(
-                        leading: const Icon(Icons.description),
+                      return HyperPreference(
+                        leading: const HyperIcon(Icons.description),
                         title: Text(
                           invoice.invoiceNumber.isEmpty
                               ? '未填写发票号'
                               : invoice.invoiceNumber,
                         ),
-                        subtitle: Text(
+                        detail: Text(
                           DateFormatter.formatAmount(invoice.totalAmount),
                         ),
-                        trailing: const Icon(Icons.chevron_right),
+                        trailing: const HyperIcon(Icons.chevron_right),
                         onTap: () {
                           context.push('/invoices/${invoice.id}');
                         },
@@ -459,7 +469,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           ),
         );
       },
-      loading: () => Card(
+      loading: () => AppCard(
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -467,12 +478,13 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             children: [
               Text('关联发票', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),
-              const Center(child: CircularProgressIndicator()),
+              const Center(child: HyperProgress()),
             ],
           ),
         ),
       ),
-      error: (error, stack) => Card(
+      error: (error, stack) => AppCard(
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(

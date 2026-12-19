@@ -1,8 +1,10 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
@@ -149,26 +151,23 @@ void main() {
       ),
     );
 
-    final secondaryButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, 'secondary'),
+    final secondary = tester.widget<MiuixButton>(
+      find.widgetWithText(MiuixButton, 'secondary'),
     );
-    final secondaryStyle = secondaryButton.style!;
+    expect(secondary.colors!.color, AppEntityTokens.lightSubtleFill);
     expect(
-      secondaryStyle.backgroundColor!.resolve(<WidgetState>{}),
-      AppEntityTokens.lightSubtleFill,
-    );
-    expect(
-      secondaryStyle.foregroundColor!.resolve(<WidgetState>{}),
+      secondary.colors!.contentColor,
       AppTheme.lightTheme.colorScheme.primary,
     );
-
-    final iconButton = tester.widget<IconButton>(find.byType(IconButton));
-    final iconStyle = iconButton.style!;
-    expect(
-      iconStyle.backgroundColor!.resolve(<WidgetState>{}),
-      Colors.transparent,
+    final button = find.descendant(
+      of: find.byType(AppIconButton),
+      matching: find.byType(MiuixIconButton),
     );
-    expect(iconStyle.foregroundColor!.resolve(<WidgetState>{}), AppPalette.ink);
+    final surface =
+        tester.widget<MiuixIconButton>(button).child as DecoratedBox;
+    expect((surface.decoration as ShapeDecoration).color, Colors.transparent);
+    final icon = find.descendant(of: button, matching: find.byType(HyperIcon));
+    expect(IconTheme.of(tester.element(icon)).color, AppPalette.ink);
 
     final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
     await tester.pumpAndSettle();

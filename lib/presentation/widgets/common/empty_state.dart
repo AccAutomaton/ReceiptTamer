@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+
 /// Empty state component with icon and message
 class EmptyState extends StatelessWidget {
   final IconData icon;
@@ -40,7 +43,7 @@ class EmptyState extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              HyperIcon(
                 icon,
                 size: iconSize * 0.7,
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
@@ -82,7 +85,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
+            HyperIcon(
               icon,
               size: iconSize,
               color: colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
@@ -117,11 +120,11 @@ class EmptyState extends StatelessWidget {
 
   Widget _action() {
     final button = actionIcon == null
-        ? ElevatedButton(onPressed: onAction, child: Text(actionLabel!))
-        : ElevatedButton.icon(
+        ? HyperAction(onPressed: onAction, child: Text(actionLabel!))
+        : HyperAction(
             onPressed: onAction,
-            icon: Icon(actionIcon),
-            label: Text(actionLabel!),
+            icon: HyperIcon(actionIcon),
+            child: Text(actionLabel!),
           );
     return actionHint == null
         ? button

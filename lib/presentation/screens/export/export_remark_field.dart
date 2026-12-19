@@ -1,4 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 /// Shared by quick PDFs and reimbursement bundles. A dismissed editor returns
@@ -33,18 +37,18 @@ class ExportRemarkField extends StatelessWidget {
         ),
         actions: [
           if (value != null)
-            TextButton(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: () => Navigator.pop(dialog, ''),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(dialog).colorScheme.error,
-              ),
+              foregroundColor: Theme.of(dialog).colorScheme.error,
               child: const Text('清除'),
             ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(dialog),
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(dialog, draft.trim()),
             child: const Text('确定'),
           ),
@@ -68,7 +72,7 @@ class ExportRemarkField extends StatelessWidget {
       value: value,
       onTap: edit,
       excludeSemantics: true,
-      child: InkWell(
+      child: HyperPress(
         onTap: edit,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: compact ? 48 : 58),
@@ -80,7 +84,7 @@ class ExportRemarkField extends StatelessWidget {
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
                 if (compact) ...[
-                  Icon(
+                  HyperIcon(
                     Icons.edit_note_rounded,
                     color: theme.colorScheme.primary,
                     size: 20,
@@ -113,7 +117,7 @@ class ExportRemarkField extends StatelessWidget {
                 ),
                 if (!compact) ...[
                   const SizedBox(width: 12),
-                  Icon(
+                  HyperIcon(
                     Icons.edit_note_rounded,
                     color: value == null
                         ? theme.colorScheme.onSurfaceVariant

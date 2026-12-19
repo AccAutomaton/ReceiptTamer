@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+
 /// A common rounded tile for the app's file, assistant and settings actions.
 class FeatureIcon extends StatelessWidget {
   const FeatureIcon(
@@ -30,7 +32,7 @@ class FeatureIcon extends StatelessWidget {
     ),
     child: SizedBox.square(
       dimension: size,
-      child: Icon(icon, size: size * 0.61, color: Colors.white),
+      child: HyperIcon(icon, size: size * 0.61, color: Colors.white),
     ),
   );
 }

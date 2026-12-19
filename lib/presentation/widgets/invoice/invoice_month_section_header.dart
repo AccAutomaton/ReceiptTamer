@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 /// Section header for month groups in invoice list
@@ -104,7 +106,7 @@ class InvoiceMonthSectionHeader extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
+        HyperIcon(
           icon,
           size: 16,
           color: isHighlight

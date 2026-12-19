@@ -1,15 +1,21 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/cleanup_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/cleanup_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 /// Order cleanup screen for selecting and deleting orders
 class OrderCleanupScreen extends ConsumerStatefulWidget {
@@ -130,13 +136,14 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
         title: const Text('确认删除'),
         content: Text(message),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
+            backgroundColor: colorScheme.error,
             child: const Text('删除'),
           ),
         ],
@@ -195,7 +202,8 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
             ],
           ),
           actions: [
-            TextButton(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: () => Navigator.pop(context),
               child: const Text('确定'),
             ),
@@ -240,7 +248,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
           if (state.isLoading) {
             return Padding(
               padding: contentPadding,
-              child: const Center(child: CircularProgressIndicator()),
+              child: const Center(child: HyperProgress()),
             );
           }
           if (state.availableOrders.isEmpty) {
@@ -273,7 +281,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
         // Delete related invoices toggle
         Row(
           children: [
-            Checkbox(
+            HyperCheck(
               value: state.deleteRelatedItems,
               onChanged: isBusy
                   ? null
@@ -284,7 +292,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
                     },
             ),
             Expanded(
-              child: InkWell(
+              child: HyperPress(
                 onTap: isBusy
                     ? null
                     : () {
@@ -314,26 +322,29 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
         // Action buttons
         Row(
           children: [
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: state.availableOrders.isEmpty || isBusy
                   ? null
                   : _selectAll,
-              icon: const Icon(Icons.select_all, size: 18),
-              label: const Text('全选'),
+              icon: const HyperIcon(Icons.select_all, size: 18),
+              child: const Text('全选'),
             ),
             const SizedBox(width: 8),
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: state.availableOrders.isEmpty || isBusy
                   ? null
                   : _invertSelection,
-              icon: const Icon(Icons.flip, size: 18),
-              label: const Text('反选'),
+              icon: const HyperIcon(Icons.flip, size: 18),
+              child: const Text('反选'),
             ),
             const SizedBox(width: 8),
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: isBusy ? null : _showDateRangePicker,
-              icon: const Icon(Icons.calendar_month, size: 18),
-              label: Text(state.startDate != null ? '修改日期' : '日期筛选'),
+              icon: const HyperIcon(Icons.calendar_month, size: 18),
+              child: Text(state.startDate != null ? '修改日期' : '日期筛选'),
             ),
           ],
         ),
@@ -349,7 +360,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
                   '${DateFormatter.formatDisplay(state.startDate!)} - ${DateFormatter.formatDisplay(state.endDate!)}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                deleteIcon: const Icon(Icons.close, size: 16),
+                deleteIcon: const HyperIcon(Icons.close, size: 16),
                 onDeleted: isBusy
                     ? null
                     : () {
@@ -377,7 +388,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
       ),
       child: Row(
         children: [
-          Icon(
+          HyperIcon(
             Icons.info_outline,
             color: selectedCount > 0 ? colorScheme.error : colorScheme.primary,
           ),
@@ -417,7 +428,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: colorScheme.onErrorContainer),
+          HyperIcon(Icons.error_outline, color: colorScheme.onErrorContainer),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -425,7 +436,8 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
               style: TextStyle(color: colorScheme.onErrorContainer),
             ),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () =>
                 ref.read(cleanupProvider.notifier).loadAvailableItems(),
             child: const Text('重试'),
@@ -446,7 +458,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.sync_problem, color: colorScheme.onTertiaryContainer),
+          HyperIcon(Icons.sync_problem, color: colorScheme.onTertiaryContainer),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -454,7 +466,8 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
               style: TextStyle(color: colorScheme.onTertiaryContainer),
             ),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () =>
                 ref.read(cleanupProvider.notifier).retryRefreshAfterCleanup(),
             child: const Text('重试刷新'),
@@ -469,7 +482,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
+          HyperIcon(
             Icons.inbox_outlined,
             size: 64,
             color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
@@ -540,7 +553,7 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
           ],
         ),
         const Spacer(),
-        FilledButton.icon(
+        HyperAction(
           onPressed:
               state.visibleSelectedIds.isNotEmpty &&
                   !state.isDeleting &&
@@ -552,14 +565,11 @@ class _OrderCleanupScreenState extends ConsumerState<OrderCleanupScreen> {
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
+                  child: HyperProgress(strokeWidth: 2, color: Colors.white),
                 )
-              : const Icon(Icons.delete),
-          label: Text(state.isDeleting ? '删除中...' : '确认删除'),
-          style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
+              : const HyperIcon(Icons.delete),
+          backgroundColor: colorScheme.error,
+          child: Text(state.isDeleting ? '删除中...' : '确认删除'),
         ),
       ],
     );
@@ -603,7 +613,7 @@ class _OrderCleanupCard extends StatelessWidget {
       backgroundColor = colorScheme.primaryContainer.withValues(alpha: 0.3);
     }
 
-    return InkWell(
+    return HyperPress(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -625,10 +635,14 @@ class _OrderCleanupCard extends StatelessWidget {
                 width: 48,
                 height: 48,
                 alignment: Alignment.center,
-                child: Icon(Icons.link, color: colorScheme.tertiary, size: 20),
+                child: HyperIcon(
+                  Icons.link,
+                  color: colorScheme.tertiary,
+                  size: 20,
+                ),
               )
             else
-              Checkbox(value: isSelected, onChanged: (_) => onTap()),
+              HyperCheck(value: isSelected, onChanged: (_) => onTap()),
 
             const SizedBox(width: 8),
 
@@ -676,7 +690,7 @@ class _OrderCleanupCard extends StatelessWidget {
                   // Order date and meal time
                   Row(
                     children: [
-                      Icon(
+                      HyperIcon(
                         Icons.calendar_today,
                         size: 14,
                         color: colorScheme.onSurfaceVariant,
@@ -696,7 +710,7 @@ class _OrderCleanupCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(
+                        HyperIcon(
                           Icons.receipt_long,
                           size: 14,
                           color: colorScheme.primary,

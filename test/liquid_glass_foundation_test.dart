@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -24,7 +25,7 @@ void main() {
         .map((element) => element.widget)
         .whereType<DecoratedBox>()
         .map((widget) => widget.decoration)
-        .whereType<BoxDecoration>();
+        .whereType<ShapeDecoration>();
     final decoration = decorations.firstWhere(
       (decoration) => decoration.color == AppGlassTokens.contentFill,
     );
@@ -32,9 +33,10 @@ void main() {
     expect(decoration.color, AppGlassTokens.contentFill);
     expect(decoration.color!.a, 1);
     expect(decoration.gradient, isNull);
-    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.card));
-    expect(decoration.border, isNull);
-    expect(decoration.boxShadow, isNull);
+    final shape = decoration.shape as MiuixSquircleBorder;
+    expect(shape.cornerRadius, AppRadii.card);
+    expect(shape.side, BorderSide.none);
+    expect(decoration.shadows, isNull);
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
@@ -70,20 +72,17 @@ void main() {
       ),
     );
 
-    final iconButton = tester.widget<IconButton>(find.byType(IconButton));
-    final style = iconButton.style!;
-    final background = style.backgroundColor!.resolve(<WidgetState>{});
-    final shape =
-        style.shape!.resolve(<WidgetState>{})! as RoundedRectangleBorder;
-
-    expect(background, Colors.transparent);
-    expect(
-      style.backgroundColor!.resolve(<WidgetState>{WidgetState.disabled}),
-      Colors.transparent,
+    final iconButton = tester.widget<MiuixIconButton>(
+      find.byType(MiuixIconButton),
     );
-    expect(style.side!.resolve(<WidgetState>{}), BorderSide.none);
-    expect(style.minimumSize!.resolve(<WidgetState>{}), const Size(44, 44));
-    expect(shape.borderRadius, BorderRadius.circular(AppRadii.control));
+    final surface = iconButton.child as DecoratedBox;
+    final shape = surface.decoration as ShapeDecoration;
+    expect(shape.color, Colors.transparent);
+    expect((shape.shape as MiuixSquircleBorder).side, BorderSide.none);
+    expect((shape.shape as MiuixSquircleBorder).cornerRadius, AppRadii.button);
+    expect(iconButton.minHeight, 48);
+    expect(iconButton.minWidth, 48);
+    expect(tester.getSize(find.byWidget(surface)), const Size.square(44));
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
@@ -105,16 +104,23 @@ void main() {
     expect(find.byType(AnimatedScale), findsNothing);
     expect(find.byType(AnimatedSlide), findsNothing);
 
-    final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
-    for (final states in <Set<WidgetState>>[
-      <WidgetState>{},
-      <WidgetState>{WidgetState.pressed},
-      <WidgetState>{WidgetState.hovered},
-      <WidgetState>{WidgetState.focused},
-    ]) {
-      expect(button.style!.elevation!.resolve(states), 0);
-      expect(button.style!.shadowColor!.resolve(states), Colors.transparent);
-    }
+    final button = tester.widget<MiuixButton>(find.byType(MiuixButton));
+    expect(button.colors!.color.a, 1);
+    expect(button.colors!.disabledColor.a, 1);
+    final press = await tester.startGesture(tester.getCenter(find.text('保存')));
+    await tester.pump(const Duration(milliseconds: 100));
+    final faces = tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(MiuixButton),
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .map((w) => w.decoration)
+        .whereType<ShapeDecoration>();
+    expect(faces.first.color!.a, 1);
+    expect(faces.first.shadows, isNull);
+    await press.up();
   });
 
   testWidgets('LiquidGlassBackground paints a quiet continuous backdrop', (

@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/data/datasources/database/invoice_order_relation_table.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
@@ -9,6 +10,8 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/data/services/cleanup_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+
 import 'package:receipt_tamer/presentation/providers/cleanup_provider.dart'
     as cleanup;
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart'
@@ -311,9 +314,9 @@ void main() {
 
     await tester.tap(find.text('Shop 1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '确认删除'));
+    await tester.tap(find.widgetWithText(HyperAction, '确认删除'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(HyperAction, '删除'));
     await tester.pumpAndSettle();
 
     expect(find.text('清理完成'), findsOneWidget);
@@ -323,7 +326,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('清理完成'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, '确定'));
+    await tester.tap(find.widgetWithText(HyperAction, '确定'));
     await tester.pumpAndSettle();
     expect(find.text('Host'), findsOneWidget);
     expect(find.byType(OrderCleanupScreen), findsNothing);
@@ -358,9 +361,9 @@ void main() {
 
     await tester.tap(find.text('Seller 7'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '确认删除'));
+    await tester.tap(find.widgetWithText(HyperAction, '确认删除'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(HyperAction, '删除'));
     await tester.pumpAndSettle();
 
     expect(find.text('清理完成'), findsOneWidget);
@@ -370,7 +373,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('清理完成'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, '确定'));
+    await tester.tap(find.widgetWithText(HyperAction, '确定'));
     await tester.pumpAndSettle();
     expect(find.text('Host'), findsOneWidget);
     expect(find.byType(InvoiceCleanupScreen), findsNothing);

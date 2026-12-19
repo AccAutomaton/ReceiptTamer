@@ -1,15 +1,18 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 /// Share target type
@@ -90,7 +93,7 @@ class ShareTargetScreen extends ConsumerWidget {
                       },
                       type: AppButtonType.primary,
                       isFullWidth: true,
-                      icon: const Icon(Icons.receipt_long),
+                      icon: const HyperIcon(Icons.receipt_long),
                     ),
 
                   if (allImages || hasMixed) const SizedBox(height: 12),
@@ -109,14 +112,15 @@ class ShareTargetScreen extends ConsumerWidget {
                         ? AppButtonType.primary
                         : AppButtonType.secondary,
                     isFullWidth: true,
-                    icon: const Icon(Icons.description),
+                    icon: const HyperIcon(Icons.description),
                   ),
 
                   const SizedBox(height: 12),
 
                   Row(
                     children: [
-                      TextButton(
+                      HyperAction(
+                        tone: HyperTone.text,
                         onPressed: () async {
                           final abandon = await confirmAbandonSharedImport(
                             context,
@@ -130,7 +134,8 @@ class ShareTargetScreen extends ConsumerWidget {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: OutlinedButton(
+                        child: HyperAction(
+                          tone: HyperTone.secondary,
                           onPressed: () => context.go('/'),
                           child: const Text('稍后处理'),
                         ),
@@ -206,7 +211,8 @@ class _FilePreviewCard extends StatelessWidget {
     final isImage = item.isImage;
     final isPdf = item.isPdf;
 
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -226,12 +232,12 @@ class _FilePreviewCard extends StatelessWidget {
                           color: Theme.of(
                             context,
                           ).colorScheme.surfaceContainerHighest,
-                          child: const Icon(Icons.broken_image, size: 32),
+                          child: const HyperIcon(Icons.broken_image, size: 32),
                         ),
                       )
                     : Container(
                         color: Theme.of(context).colorScheme.primaryContainer,
-                        child: Icon(
+                        child: HyperIcon(
                           isPdf
                               ? Icons.picture_as_pdf
                               : Icons.insert_drive_file,

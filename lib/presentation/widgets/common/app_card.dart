@@ -1,6 +1,8 @@
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 
 /// Opaque grouped content, with outlines reserved for explicit states.
 class AppCard extends StatelessWidget {
@@ -59,81 +61,44 @@ class AppCard extends StatelessWidget {
       );
     }
 
-    final card = _AppCardChrome(
-      borderRadius: effectiveBorderRadius,
-      backgroundColor: effectiveBackgroundColor,
-      borderSide: effectiveBorderSide,
+    final radius = effectiveBorderRadius.topLeft.x;
+    Widget card = MiuixCard(
+      cornerRadius: radius,
+      colors: MiuixCardColors(
+        color: effectiveBackgroundColor,
+        contentColor:
+            foregroundColor ?? Theme.of(context).colorScheme.onSurface,
+      ),
       child: content,
     );
-
+    if (effectiveBorderSide != BorderSide.none) {
+      card = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: MiuixSquircleBorder(
+            cornerRadius: radius,
+            side: effectiveBorderSide,
+          ),
+        ),
+        child: card,
+      );
+    }
     return Semantics(
       container: semanticContainer,
       child: Padding(
         padding: effectiveMargin,
-        child: _withInk(card, effectiveBorderRadius),
-      ),
-    );
-  }
-
-  Widget _withInk(Widget child, BorderRadius borderRadius) {
-    if (onTap == null && onLongPress == null) return child;
-
-    return Stack(
-      fit: StackFit.passthrough,
-      clipBehavior: Clip.none,
-      children: [
-        child,
-        Positioned.fill(
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: borderRadius,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              borderRadius: borderRadius,
-            ),
-          ),
+        child: HyperPress(
+          borderRadius: effectiveBorderRadius,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          scale: .985,
+          child: card,
         ),
-      ],
-    );
-  }
-}
-
-class _AppCardChrome extends StatelessWidget {
-  const _AppCardChrome({
-    required this.borderRadius,
-    required this.backgroundColor,
-    required this.borderSide,
-    required this.child,
-  });
-
-  final BorderRadius borderRadius;
-  final Color backgroundColor;
-  final BorderSide borderSide;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: borderRadius,
-        border: borderSide == BorderSide.none
-            ? null
-            : Border.fromBorderSide(borderSide),
-      ),
-      // Tile ink belongs above the card fill, even on non-tappable cards.
-      child: Material(
-        type: MaterialType.transparency,
-        borderRadius: borderRadius,
-        child: child,
       ),
     );
   }
 }
 
-/// App Card with a header
 class AppCardWithHeader extends StatelessWidget {
   final String title;
   final Widget child;

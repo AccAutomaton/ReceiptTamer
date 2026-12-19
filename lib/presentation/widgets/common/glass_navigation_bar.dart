@@ -1,8 +1,10 @@
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 part 'navigation_symbols.dart';
 
@@ -123,7 +125,7 @@ class GlassNavigationBar extends StatelessWidget {
                 dimension: tab == MainDestination.assistant ? 27 : 24,
                 child: tab == MainDestination.assistant
                     ? (solid && tab.index == selectedIndex
-                          ? Icon(Icons.auto_awesome_rounded, color: active)
+                          ? HyperIcon(Icons.auto_awesome_rounded, color: active)
                           : const AssistantSymbol())
                     : CustomPaint(
                         painter: _NavigationSymbol(

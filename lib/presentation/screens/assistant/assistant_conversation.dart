@@ -1,10 +1,15 @@
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/application/assistant/assistant_session.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome({
@@ -97,7 +102,7 @@ class AssistantWelcome extends StatelessWidget {
                           endIndent: 16,
                           color: AppEntityTokens.borderFor(context),
                         ),
-                      InkWell(
+                      HyperPress(
                         onTap: action.onTap,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -115,7 +120,7 @@ class AssistantWelcome extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Icon(
+                              HyperIcon(
                                 action == actions.first
                                     ? Icons.chevron_right_rounded
                                     : Icons.north_west_rounded,
@@ -134,7 +139,7 @@ class AssistantWelcome extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
+                  HyperIcon(
                     Icons.lock_outline_rounded,
                     size: 16,
                     color: colors.onSurfaceVariant,
@@ -260,17 +265,19 @@ class AssistantExchange extends StatelessWidget {
                 ),
           ),
           if (turn.batch != null)
-            TextButton.icon(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: onReceipt,
-              icon: const Icon(Icons.history_rounded, size: 18),
-              label: Text(
+              icon: const HyperIcon(Icons.history_rounded, size: 18),
+              child: Text(
                 turn.status == null ? '查看本批与撤销' : '${turn.status} · 查看本批',
               ),
             ),
           for (final link in turn.links)
-            TextButton.icon(
-              icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: Text(link.label),
+            HyperAction(
+              tone: HyperTone.text,
+              icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
+              child: Text(link.label),
               onPressed: () async {
                 String? path;
                 try {

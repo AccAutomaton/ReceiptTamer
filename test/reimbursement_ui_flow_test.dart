@@ -1,22 +1,25 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/providers/export_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_export_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
-import 'package:receipt_tamer/presentation/providers/export_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_options_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_check_screen.dart';
@@ -26,7 +29,6 @@ import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 import 'package:receipt_tamer/router/app_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const storageChannel = MethodChannel('com.acautomaton.receipt.tamer/storage');
@@ -749,7 +751,7 @@ void main() {
       isNull,
     );
 
-    final confirmation = find.byType(CheckboxListTile);
+    final confirmation = find.byType(HyperToggleRow);
     await tester.ensureVisible(confirmation);
     await tester.pump();
     await tester.tap(confirmation);
@@ -802,7 +804,7 @@ void main() {
     expect(find.text('用餐明细'), findsOneWidget);
 
     final exportTypeCheckboxes = tester
-        .widgetList<Checkbox>(find.byType(Checkbox))
+        .widgetList<HyperCheck>(find.byType(HyperCheck))
         .toList(growable: false);
     expect(exportTypeCheckboxes, hasLength(3));
     expect(

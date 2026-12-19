@@ -1,4 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 /// 月份范围选择结果
@@ -142,11 +146,12 @@ class _SyncfusionMonthRangePickerState
         ],
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),
-        FilledButton(
+        HyperAction(
           onPressed: _isValidRange ? _confirm : null,
           child: const Text('确定'),
         ),
@@ -165,7 +170,7 @@ class _SyncfusionMonthRangePickerState
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        InkWell(
+        HyperPress(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -190,7 +195,7 @@ class _SyncfusionMonthRangePickerState
                         : colorScheme.onSurfaceVariant,
                   ),
                 ),
-                Icon(Icons.calendar_month, color: colorScheme.primary),
+                HyperIcon(Icons.calendar_month, color: colorScheme.primary),
               ],
             ),
           ),
@@ -276,11 +281,11 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
+                HyperIconAction(
                   onPressed: _selectedYear > _minYear
                       ? () => _changeYear(-1)
                       : null,
-                  icon: const Icon(Icons.chevron_left),
+                  icon: const HyperIcon(Icons.chevron_left),
                   iconSize: 28,
                 ),
                 Container(
@@ -301,11 +306,11 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                     ),
                   ),
                 ),
-                IconButton(
+                HyperIconAction(
                   onPressed: _selectedYear < maxYear
                       ? () => _changeYear(1)
                       : null,
-                  icon: const Icon(Icons.chevron_right),
+                  icon: const HyperIcon(Icons.chevron_right),
                   iconSize: 28,
                 ),
               ],
@@ -328,7 +333,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                 return SizedBox(
                   width: 56,
                   height: 36,
-                  child: InkWell(
+                  child: HyperPress(
                     onTap: isDisabled ? null : () => _selectMonth(month),
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
@@ -368,7 +373,8 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),

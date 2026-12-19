@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:syncfusion_flutter_datepicker/datepicker.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 /// Result of date range selection
 class DateRangeResult {
@@ -142,11 +144,12 @@ class _SyncfusionDateRangePickerState extends State<SyncfusionDateRangePicker> {
         ),
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),
-        FilledButton(
+        HyperAction(
           onPressed: _startDate != null && _endDate != null ? _confirm : null,
           child: const Text('确定'),
         ),

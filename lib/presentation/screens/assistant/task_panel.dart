@@ -1,8 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
@@ -58,7 +64,7 @@ class _SettingsState extends State<_Settings> {
             Text('进度通知', style: theme.textTheme.titleLarge),
             const SizedBox(height: 10),
             const Text('通知只显示处理状态和数量。不会展示聊天内容、单据原文或金额。'),
-            SwitchListTile(
+            HyperToggleRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('允许进度通知'),
               value: hub.enabled,
@@ -66,7 +72,7 @@ class _SettingsState extends State<_Settings> {
                   ? null
                   : (value) => _configure(value, value && hub.monitor),
             ),
-            SwitchListTile(
+            HyperToggleRow(
               contentPadding: EdgeInsets.zero,
               title: const Text('在等待核对时持续关注'),
               value: hub.monitor,
@@ -82,15 +88,15 @@ class _SettingsState extends State<_Settings> {
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
             const SizedBox(height: 12),
             const Divider(),
-            ListTile(
+            HyperPreference(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.auto_awesome_outlined),
+              leading: const HyperIcon(Icons.auto_awesome_outlined),
               title: const Text('自动保存与关联'),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              trailing: const HyperIcon(Icons.chevron_right_rounded),
               onTap: _busy ? null : () => openLearning(context),
             ),
             const SizedBox(height: 18),
-            FilledButton(
+            HyperAction(
               onPressed: _busy ? null : () => Navigator.pop(context),
               child: const Text('完成'),
             ),
@@ -160,17 +166,18 @@ class _TaskPanelState extends State<TaskPanel> {
             children: [
               Text('选择批次', style: Theme.of(sheet).textTheme.titleLarge),
               for (final task in hub.pending)
-                ListTile(
+                HyperPreference(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     _title(task),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text('${_status(task)} · ${_time(sheet, task)}'),
+                  detail: Text('${_status(task)} · ${_time(sheet, task)}'),
                   onTap: () => Navigator.pop(sheet, task.id),
                 ),
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(sheet),
                 child: const Text('取消'),
               ),
@@ -202,11 +209,12 @@ class _TaskPanelState extends State<TaskPanel> {
                 const SizedBox(height: 8),
                 const Text('将删除本批草稿和本机暂存副本，无法继续核对。原件和已入账的记录会保留。'),
                 const SizedBox(height: 18),
-                FilledButton(
+                HyperAction(
                   onPressed: () => Navigator.pop(sheet, true),
                   child: const Text('确认移除'),
                 ),
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () => Navigator.pop(sheet),
                   child: const Text('取消'),
                 ),
@@ -275,15 +283,15 @@ class _TaskPanelState extends State<TaskPanel> {
                     ),
                   ),
                 ),
-                IconButton(
+                HyperIconAction(
                   tooltip: '自动保存与关联',
                   onPressed: () => openLearning(context),
-                  icon: const Icon(Icons.auto_awesome_outlined),
+                  icon: const HyperIcon(Icons.auto_awesome_outlined),
                 ),
-                IconButton(
+                HyperIconAction(
                   tooltip: '进度通知设置',
                   onPressed: widget.onNotifications,
-                  icon: Icon(
+                  icon: HyperIcon(
                     hub.enabled
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_outlined,
@@ -296,7 +304,7 @@ class _TaskPanelState extends State<TaskPanel> {
             if (progress)
               Padding(
                 padding: const EdgeInsets.only(top: 10, right: 8, bottom: 4),
-                child: LinearProgressIndicator(
+                child: HyperProgress.line(
                   value: (task.done / total).clamp(0, 1),
                 ),
               ),
@@ -305,11 +313,13 @@ class _TaskPanelState extends State<TaskPanel> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (tasks.length > 1)
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: _removing ? null : _choose,
                     child: Text('共 ${tasks.length} 批'),
                   ),
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: _removing
                       ? null
                       : running
@@ -317,7 +327,8 @@ class _TaskPanelState extends State<TaskPanel> {
                       : () => _remove(task),
                   child: Text(running ? '停止' : '移除'),
                 ),
-                FilledButton.tonal(
+                HyperAction(
+                  tone: HyperTone.secondary,
                   onPressed: _removing ? null : () => widget.onResume(task),
                   child: Text(
                     running

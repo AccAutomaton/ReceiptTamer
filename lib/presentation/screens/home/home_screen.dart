@@ -1,18 +1,22 @@
 import 'dart:math' as math;
 
 import 'package:flutter_miuix/miuix.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/share_handler_service.dart';
-import '../../providers/home_overview_provider.dart';
 import '../../hyper/hyper_canvas.dart';
 import '../../hyper/hyper_flow.dart';
 import '../../hyper/hyper_press.dart';
+import '../../providers/home_overview_provider.dart';
 import '../../widgets/common/feature_icon.dart';
 import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
@@ -766,7 +770,7 @@ class _EmptyOrders extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              HyperIcon(
                 Icons.receipt_long_outlined,
                 size: 34,
                 color: theme.colorScheme.primary,
@@ -832,7 +836,7 @@ class _HomeLoading extends StatelessWidget {
       slivers: [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: HyperProgress()),
         ),
       ],
     );
@@ -859,7 +863,7 @@ class _HomeError extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  HyperIcon(
                     Icons.cloud_off_outlined,
                     size: 38,
                     color: theme.colorScheme.onSurface,
@@ -867,10 +871,10 @@ class _HomeError extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text('加载失败', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 16),
-                  FilledButton.icon(
+                  HyperAction(
                     onPressed: onRetry,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('重试'),
+                    icon: const HyperIcon(Icons.refresh),
+                    child: const Text('重试'),
                   ),
                 ],
               ),

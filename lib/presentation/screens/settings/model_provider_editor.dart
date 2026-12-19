@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+
 import '../../../data/services/deepseek_adapter.dart';
 import '../../widgets/common/app_text_field.dart';
 
@@ -165,7 +169,7 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
         ],
         if (!_official) ...[
           const SizedBox(height: 6),
-          SwitchListTile.adaptive(
+          HyperToggleRow(
             contentPadding: EdgeInsets.zero,
             title: const Text('模型支持图片输入'),
             value: _images,
@@ -184,38 +188,42 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
           ),
         const SizedBox(height: 16),
         if (same) ...[
-          FilledButton(
+          HyperAction(
             onPressed: enabled ? () => _submit(reuse: true) : null,
             child: const Text('验证并切换模型'),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: enabled ? () => _submit() : null,
             child: const Text('使用新密钥连接'),
           ),
         ] else if (_official) ...[
-          OutlinedButton.icon(
+          HyperAction(
+            tone: HyperTone.secondary,
             onPressed: enabled ? widget.onOpenPlatform : null,
-            icon: const Icon(Icons.open_in_new_rounded, size: 18),
-            label: const Text('前往官网获取密钥'),
+            icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
+            child: const Text('前往官网获取密钥'),
           ),
           const SizedBox(height: 8),
-          FilledButton.icon(
+          HyperAction(
             onPressed: enabled ? () => _submit(paste: true) : null,
-            icon: const Icon(Icons.content_paste_rounded, size: 18),
-            label: const Text('粘贴并连接'),
+            icon: const HyperIcon(Icons.content_paste_rounded, size: 18),
+            child: const Text('粘贴并连接'),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: enabled ? () => _submit() : null,
             child: const Text('手动输入密钥'),
           ),
         ] else ...[
-          FilledButton(
+          HyperAction(
             onPressed: enabled ? () => _submit() : null,
             child: const Text('输入密钥并连接'),
           ),
         ],
         if (widget.account.connected)
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: enabled ? widget.onCancel : null,
             child: const Text('取消修改'),
           ),

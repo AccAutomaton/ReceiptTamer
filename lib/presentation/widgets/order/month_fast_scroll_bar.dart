@@ -417,8 +417,9 @@ class _ScrollBarPainter extends CustomPainter {
         );
       }
       final withYear = year && step >= 28 && !hovered;
-      if (withYear)
+      if (withYear) {
         label('${item.year}', y - 6, 8, colorScheme.onSurfaceVariant, 10);
+      }
       label(
         '${item.month}',
         withYear ? y + 6 : y,

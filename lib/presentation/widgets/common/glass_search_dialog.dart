@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
@@ -106,7 +107,7 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
                           ),
                         ),
                       ),
-                      child: Icon(
+                      child: HyperIcon(
                         Icons.search,
                         color: AppPalette.actionPrimaryFor(context),
                       ),
@@ -127,7 +128,7 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
                   controller: _controller,
                   focusNode: _focusNode,
                   hint: widget.hint,
-                  prefixIcon: Icon(
+                  prefixIcon: HyperIcon(
                     Icons.search,
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -147,7 +148,7 @@ class _GlassSearchDialogState extends State<GlassSearchDialog> {
                     const SizedBox(width: 8),
                     AppButton(
                       text: '搜索',
-                      icon: const Icon(Icons.search, size: 18),
+                      icon: const HyperIcon(Icons.search, size: 18),
                       onPressed: _submit,
                       isDense: true,
                     ),

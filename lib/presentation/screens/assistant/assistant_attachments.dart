@@ -3,8 +3,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
@@ -143,25 +147,26 @@ class AssistantAttachments extends StatelessWidget {
             ),
             if (onNotifications != null)
               if (MediaQuery.textScalerOf(context).scale(14) > 20)
-                IconButton(
+                HyperIconAction(
                   tooltip: '进度通知设置',
                   onPressed: onNotifications,
-                  icon: Icon(
+                  icon: HyperIcon(
                     notificationsEnabled
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_outlined,
                   ),
                 )
               else
-                TextButton.icon(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: onNotifications,
-                  icon: Icon(
+                  icon: HyperIcon(
                     notificationsEnabled
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_outlined,
                     size: 18,
                   ),
-                  label: Text(notificationsEnabled ? '已开通知' : '进度通知'),
+                  child: Text(notificationsEnabled ? '已开通知' : '进度通知'),
                 ),
           ],
         ),
@@ -182,13 +187,13 @@ class AssistantAttachments extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: InkWell(
+                      child: HyperPress(
                         onTap: () => onOpen(file),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(16, 16, 0, 16),
                           child: Row(
                             children: [
-                              Icon(
+                              HyperIcon(
                                 file.isPdf
                                     ? Icons.picture_as_pdf_outlined
                                     : Icons.image_outlined,
@@ -202,7 +207,7 @@ class AssistantAttachments extends StatelessWidget {
                                   maxLines: 1,
                                 ),
                               ),
-                              Icon(
+                              HyperIcon(
                                 Icons.chevron_right_rounded,
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
@@ -211,10 +216,10 @@ class AssistantAttachments extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton(
+                    HyperIconAction(
                       tooltip: '移除${file.name}',
                       onPressed: () => onRemove(file),
-                      icon: const Icon(Icons.close_rounded, size: 20),
+                      icon: const HyperIcon(Icons.close_rounded, size: 20),
                     ),
                   ],
                 ),

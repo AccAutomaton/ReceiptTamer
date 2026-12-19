@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/muted_status_chip.dart';
 
@@ -86,7 +88,7 @@ class InvoiceCard extends StatelessWidget {
                     Expanded(
                       child: Row(
                         children: [
-                          Icon(
+                          HyperIcon(
                             Icons.event,
                             size: 14,
                             color: colorScheme.onSurfaceVariant,
@@ -131,7 +133,7 @@ class InvoiceCard extends StatelessWidget {
         width: 60,
         height: 60,
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: Icon(
+        child: HyperIcon(
           Icons.picture_as_pdf,
           color: Theme.of(
             context,
@@ -168,7 +170,7 @@ class InvoiceCardCompact extends StatelessWidget {
         ? '${invoiceDate.month}/${invoiceDate.day}'
         : '';
 
-    return InkWell(
+    return HyperPress(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(

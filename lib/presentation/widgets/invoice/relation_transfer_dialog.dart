@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 class InvoiceRelationTransferItem {
@@ -64,11 +65,12 @@ Future<bool> showInvoiceRelationTransferDialog({
         ],
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(dialogContext, false),
           child: const Text('保留原关联'),
         ),
-        FilledButton(
+        HyperAction(
           onPressed: () => Navigator.pop(dialogContext, true),
           child: const Text('确认转移'),
         ),

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+
 import '../../data/models/llm_backend.dart';
 import '../../data/services/ai_use_disclosure_service.dart';
 import '../widgets/common/app_notice.dart';
@@ -38,7 +42,8 @@ Future<AiAnalysisChoice?> showAiAnalysisChoiceDialog(BuildContext context) {
         ],
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(dialogContext),
           child: const Text('返回'),
         ),
@@ -95,11 +100,12 @@ Future<bool> confirmCloudUploadIfNeeded(
         '确认后，当前连接可继续识别订单和发票的${image ? "图片" : "文字"}。可在模型管理中撤销授权。',
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: () => Navigator.pop(dialogContext, false),
           child: const Text('取消'),
         ),
-        FilledButton(
+        HyperAction(
           onPressed: () => Navigator.pop(dialogContext, true),
           child: const Text('确认并上传'),
         ),
@@ -150,13 +156,12 @@ class _AiChoiceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    return HyperPreference(
       contentPadding: EdgeInsets.zero,
-      minVerticalPadding: 10,
-      leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+      leading: HyperIcon(icon, color: Theme.of(context).colorScheme.primary),
       title: Text(title),
-      subtitle: Text(description),
-      trailing: const Icon(Icons.chevron_right),
+      detail: Text(description),
+      trailing: const HyperIcon(Icons.chevron_right),
       onTap: onTap,
     );
   }

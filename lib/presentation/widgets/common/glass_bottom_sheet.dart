@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
@@ -113,7 +116,7 @@ class GlassActionTile extends StatelessWidget {
       color: AppEntityTokens.fillFor(context),
       borderRadius: BorderRadius.circular(AppRadii.card),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
+      child: HyperPress(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -135,7 +138,7 @@ class GlassActionTile extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 8),
-              Icon(
+              HyperIcon(
                 Icons.chevron_right_rounded,
                 color: theme.colorScheme.outline,
               ),

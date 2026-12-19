@@ -1,7 +1,11 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:intl/intl.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 
 import '../../../data/models/app_version.dart';
 import '../../../data/services/release_history_cache.dart';
@@ -213,7 +217,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
   Widget _buildBody(ThemeData theme, ColorScheme colorScheme) {
     // Loading state (no cache)
     if (_isLoading && _releases.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: HyperProgress());
     }
 
     // Error state (no cache)
@@ -240,7 +244,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     }
 
     // Release list with refresh
-    return RefreshIndicator(
+    return HyperRefresh(
       onRefresh: _onRefresh,
       child: ListView.builder(
         controller: _scrollController,
@@ -251,7 +255,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
             // Loading more indicator
             return const Padding(
               padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: HyperProgress()),
             );
           }
 
@@ -267,7 +271,8 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       margin: const EdgeInsets.symmetric(vertical: 8),
       child: Padding(
         padding: const EdgeInsets.all(16),

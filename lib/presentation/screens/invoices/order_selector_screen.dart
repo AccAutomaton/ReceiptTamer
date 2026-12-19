@@ -1,17 +1,20 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/order_selector_card.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
@@ -267,7 +270,8 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
         title: const Text('选择关联订单'),
         elevation: 0,
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: _confirmSelection,
             child: Text(
               _selectedOrderIds.isNotEmpty
@@ -302,10 +306,10 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
           controller: _searchController,
           decoration: InputDecoration(
             hintText: '搜索店铺名称或订单号',
-            prefixIcon: const Icon(Icons.search),
+            prefixIcon: const HyperIcon(Icons.search),
             suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
+                ? HyperIconAction(
+                    icon: const HyperIcon(Icons.clear),
                     onPressed: () {
                       _searchController.clear();
                       _searchKeyword = '';
@@ -364,9 +368,10 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
             const SizedBox(width: 8),
 
             // Date filter button
-            IconButton.outlined(
+            HyperIconAction(
+              tone: HyperToolTone.tonal,
               onPressed: _showDateRangePicker,
-              icon: const Icon(Icons.date_range),
+              icon: const HyperIcon(Icons.date_range),
               tooltip: '日期筛选',
             ),
           ],
@@ -390,7 +395,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
         alignment: Alignment.centerLeft,
         child: Chip(
           label: Text(dateRangeStr),
-          deleteIcon: const Icon(Icons.close, size: 16),
+          deleteIcon: const HyperIcon(Icons.close, size: 16),
           onDeleted: _clearDateFilter,
         ),
       ),
@@ -401,7 +406,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
     if (_isLoading) {
       return Padding(
         padding: contentPadding,
-        child: const Center(child: CircularProgressIndicator()),
+        child: const Center(child: HyperProgress()),
       );
     }
 
@@ -493,7 +498,7 @@ class _OrderSelectorScreenState extends ConsumerState<OrderSelectorScreen> {
             ],
           ),
         ),
-        FilledButton(onPressed: _confirmSelection, child: const Text('确认')),
+        HyperAction(onPressed: _confirmSelection, child: const Text('确认')),
       ],
     );
   }

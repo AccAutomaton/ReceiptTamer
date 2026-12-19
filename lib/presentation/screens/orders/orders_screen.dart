@@ -1,9 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
-import '../../hyper/hyper_flow.dart';
-import '../../hyper/ledger_page.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -11,12 +16,12 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_search_dialog.da
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/syncfusion_month_range_picker.dart';
-import 'package:receipt_tamer/presentation/widgets/order/month_group.dart';
 import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.dart';
+import 'package:receipt_tamer/presentation/widgets/order/month_group.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_ledger_row.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+
+import '../../hyper/hyper_flow.dart';
+import '../../hyper/ledger_page.dart';
 
 /// Orders screen - displays list of all orders grouped by month
 class OrdersScreen extends ConsumerStatefulWidget {
@@ -162,7 +167,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         orderState.orders.isEmpty && _activeFilter == _OrderLedgerFilter.all;
 
     if (isInitialLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: HyperProgress());
     }
     if (isUnfilteredEmpty) {
       return EmptyOrders(onAdd: _handleAddOrder);
@@ -442,16 +447,16 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             ),
             Text('筛选订单', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
-            ListTile(
-              leading: const Icon(Icons.list),
+            HyperPreference(
+              leading: const HyperIcon(Icons.list),
               title: const Text('全部订单'),
               onTap: () {
                 _applyRelationFilter(_OrderLedgerFilter.all);
                 Navigator.pop(context);
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.today),
+            HyperPreference(
+              leading: const HyperIcon(Icons.today),
               title: const Text('今日订单'),
               onTap: () {
                 setState(() {
@@ -464,8 +469,8 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 Navigator.pop(context);
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.calendar_month),
+            HyperPreference(
+              leading: const HyperIcon(Icons.calendar_month),
               title: const Text('本月订单'),
               onTap: () {
                 final now = DateTime.now();
@@ -482,24 +487,24 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 Navigator.pop(context);
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.date_range),
+            HyperPreference(
+              leading: const HyperIcon(Icons.date_range),
               title: const Text('按月份范围'),
               onTap: () async {
                 Navigator.pop(context);
                 await _pickMonthRange();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.link_off),
+            HyperPreference(
+              leading: const HyperIcon(Icons.link_off),
               title: const Text('未关联发票'),
               onTap: () {
                 _applyRelationFilter(_OrderLedgerFilter.unlinked);
                 Navigator.pop(context);
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.link),
+            HyperPreference(
+              leading: const HyperIcon(Icons.link),
               title: const Text('已关联发票'),
               onTap: () {
                 _applyRelationFilter(_OrderLedgerFilter.linked);

@@ -1,10 +1,16 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/rewind.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 
 import 'assistant_refresh.dart';
 import 'learning_screen.dart';
@@ -196,15 +202,15 @@ class _RewindScreenState extends State<RewindScreen> {
           title: Text(_preview ? (_redo ? '预览重做' : '预览回退') : '操作历史'),
           actions: [
             if (!_preview)
-              IconButton(
+              HyperIconAction(
                 tooltip: '自动保存与关联',
-                icon: const Icon(Icons.tune_rounded),
+                icon: const HyperIcon(Icons.tune_rounded),
                 onPressed: () => openLearning(context),
               ),
             if (!_preview && widget.onNotifications != null)
-              IconButton(
+              HyperIconAction(
                 tooltip: '进度通知设置',
-                icon: const Icon(Icons.notifications_outlined),
+                icon: const HyperIcon(Icons.notifications_outlined),
                 onPressed: widget.onNotifications,
               ),
           ],
@@ -243,14 +249,15 @@ class _RewindScreenState extends State<RewindScreen> {
                               ],
                             ),
                           if (_loading)
-                            const LinearProgressIndicator()
+                            const HyperProgress.line()
                           else if (_preview)
                             ..._confirmation()
                           else if (_chat)
                             ..._conversation()
                           else if (_error != null) ...[
                             Text(_error!),
-                            TextButton(
+                            HyperAction(
+                              tone: HyperTone.text,
                               onPressed: _load,
                               child: const Text('重试'),
                             ),
@@ -277,7 +284,8 @@ class _RewindScreenState extends State<RewindScreen> {
     yield const Text('仅显示当前对话。回退后可修改草稿再发送。');
     if (turns.isEmpty) yield const Text('还没有可回退的消息。');
     for (final (i, turn) in turns.indexed.toList().reversed) {
-      yield Card(
+      yield AppCard(
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -297,12 +305,14 @@ class _RewindScreenState extends State<RewindScreen> {
               ),
               Wrap(
                 children: [
-                  TextButton(
+                  HyperAction(
+                    tone: HyperTone.text,
                     onPressed: () => _chooseTurn(i),
                     child: const Text('回到发送前'),
                   ),
                   if (i + 1 < turns.length)
-                    TextButton(
+                    HyperAction(
+                      tone: HyperTone.text,
                       onPressed: () => _chooseTurn(i + 1),
                       child: const Text('保留到这里'),
                     ),
@@ -334,29 +344,31 @@ class _RewindScreenState extends State<RewindScreen> {
       final inactive = group.where((e) => !e.active).toList();
       final day = DateFormatter.formatStorage(first.time);
       final clock = TimeOfDay.fromDateTime(first.time).format(context);
-      yield Card(
-        child: ExpansionTile(
+      yield AppCard(
+        padding: EdgeInsets.zero,
+        child: HyperDisclosure(
           key: ValueKey(first.batch),
           initiallyExpanded: widget.batch != null,
           title: Text('$day  $clock'),
-          subtitle: Text(
+          detail: Text(
             '第 ${first.turn} 轮 · 生效 ${active.length} 项 · 已撤销 ${inactive.length} 项',
           ),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
               children: [
                 if (active.isNotEmpty)
-                  TextButton.icon(
-                    icon: const Icon(Icons.undo_rounded),
-                    label: const Text('撤销本批'),
+                  HyperAction(
+                    tone: HyperTone.text,
+                    icon: const HyperIcon(Icons.undo_rounded),
+                    child: const Text('撤销本批'),
                     onPressed: () => _chooseOperations(active, false),
                   ),
                 if (inactive.isNotEmpty)
-                  TextButton.icon(
-                    icon: const Icon(Icons.redo_rounded),
-                    label: const Text('重做本批'),
+                  HyperAction(
+                    tone: HyperTone.text,
+                    icon: const HyperIcon(Icons.redo_rounded),
+                    child: const Text('重做本批'),
                     onPressed: () => _chooseOperations(inactive, true),
                   ),
               ],
@@ -366,7 +378,8 @@ class _RewindScreenState extends State<RewindScreen> {
               Text(entry.label),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: TextButton(
+                child: HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () => _chooseOperations([entry], !entry.active),
                   child: Text(entry.active ? '撤销这一步' : '重做这一步'),
                 ),
@@ -475,9 +488,9 @@ class _RewindScreenState extends State<RewindScreen> {
     }
     yield const SizedBox(height: 20);
     if (_saving) {
-      yield const LinearProgressIndicator();
+      yield const HyperProgress.line();
     } else {
-      yield FilledButton(
+      yield HyperAction(
         onPressed: enabled ? () => _confirm(entries) : null,
         child: Text(
           _redo
@@ -488,7 +501,8 @@ class _RewindScreenState extends State<RewindScreen> {
         ),
       );
     }
-    yield TextButton(
+    yield HyperAction(
+      tone: HyperTone.text,
       onPressed: _saving ? null : _back,
       child: const Text('取消'),
     );

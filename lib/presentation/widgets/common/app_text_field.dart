@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 
 /// App Text Field - Unified text field widget with consistent styling
 class AppTextField extends StatefulWidget {
@@ -231,19 +233,9 @@ class _AppTextFieldState extends State<AppTextField> {
     final suffixIcon = widget.suffixIcon;
     if (suffixIcon == null) return null;
 
-    return IconButtonTheme(
-      data: IconButtonThemeData(
-        style: IconButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          disabledBackgroundColor: Colors.transparent,
-          foregroundColor: colorScheme.onSurfaceVariant,
-          disabledForegroundColor: colorScheme.onSurfaceVariant.withValues(
-            alpha: 0.38,
-          ),
-          side: BorderSide.none,
-        ),
-      ),
-      child: suffixIcon,
+    return IconTheme.merge(
+      data: IconThemeData(color: colorScheme.onSurfaceVariant),
+      child: HyperFieldTools(child: suffixIcon),
     );
   }
 
@@ -523,7 +515,7 @@ class _AppDateFieldState extends State<AppDateField> {
       controller: _effectiveController,
       readOnly: true,
       onTap: widget.enabled ? _pickDate : null,
-      prefixIcon: const Icon(Icons.calendar_today_outlined),
+      prefixIcon: const HyperIcon(Icons.calendar_today_outlined),
       errorText: widget.errorText,
       helperText: widget.helperText,
       enabled: widget.enabled,

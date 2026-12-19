@@ -1,21 +1,29 @@
 import 'dart:async';
-import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
-import 'learning_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+
 import '../../../application/assistant/assistant_attachment.dart';
-import '../../../application/assistant/task_hub.dart';
-import '../../../application/assistant/task_store.dart';
 import '../../../application/assistant/intake.dart';
+import '../../../application/assistant/journal.dart';
 import '../../../application/assistant/pair_review.dart';
 import '../../../application/assistant/pairing.dart';
+import '../../../application/assistant/task_hub.dart';
+import '../../../application/assistant/task_store.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/ledger_coordinator.dart';
-import '../../../application/assistant/journal.dart';
-import '../../widgets/common/glass_alert_dialog.dart';
 import '../../widgets/common/app_notice.dart';
-import 'assistant_refresh.dart';
+import '../../widgets/common/glass_alert_dialog.dart';
 import 'assistant_attachments.dart';
+import 'assistant_refresh.dart';
 import 'intake_preview.dart';
+import 'learning_screen.dart';
 
 class ReviewDesk extends StatefulWidget {
   const ReviewDesk({
@@ -149,19 +157,20 @@ class _ReviewDeskState extends State<ReviewDesk> {
               ),
               const SizedBox(height: 16),
               if (_interruption == null)
-                LinearProgressIndicator(
+                HyperProgress.line(
                   value: task == null || total == 0 ? null : count / total,
                 ),
               const SizedBox(height: 16),
               if (_interruption == null && task != null)
                 const Text('可以离开本页。助手将按你的保存设置处理，需要核对的单据会留在待办。'),
               if (_interruption != null)
-                FilledButton(
+                HyperAction(
                   onPressed: () => _prepare(task ?? widget.resume),
                   child: const Text('继续核对'),
                 ),
               if (task != null && _interruption == null)
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () => hub.stop(task.id),
                   child: const Text('停止处理'),
                 ),
@@ -321,11 +330,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
           ].join('\n'),
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(dialog, false),
             child: const Text('再核对'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(dialog, true),
             child: const Text('确认保存'),
           ),
@@ -374,7 +384,8 @@ class _ReviewDeskState extends State<ReviewDesk> {
 
   Widget _ticket(PairPreview item) {
     final bill = item.invoice;
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -421,7 +432,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
             ? Theme.of(context).colorScheme.primaryContainer
             : Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(18),
-        child: InkWell(
+        child: HyperPress(
           borderRadius: BorderRadius.circular(18),
           onTap: conflict
               ? null
@@ -446,7 +457,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ),
-                    Icon(
+                    HyperIcon(
                       conflict
                           ? Icons.lock_outline
                           : chosen
@@ -527,10 +538,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       : '核对单据',
                 ),
                 actions: [
-                  IconButton(
+                  HyperIconAction(
                     tooltip: '自动保存与关联',
                     onPressed: _settings,
-                    icon: const Icon(Icons.tune_rounded),
+                    icon: const HyperIcon(Icons.tune_rounded),
                   ),
                 ],
               ),
@@ -562,12 +573,13 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           onManual: _manual,
                         ),
                       if (searching) ...[
-                        const LinearProgressIndicator(),
+                        const HyperProgress.line(),
                         const Text('正在本机核对历史关联…'),
                       ],
                       if (warning != null) ...[
                         Text(warning!),
-                        TextButton(
+                        HyperAction(
+                          tone: HyperTone.text,
                           onPressed: () => _changed(drafts),
                           child: const Text('重新核对'),
                         ),
@@ -586,10 +598,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           (linking ? selected.isNotEmpty : ready > 0) &&
                           !previewOnly) ...[
                         const SizedBox(height: 18),
-                        FilledButton.icon(
-                          icon: const Icon(Icons.check_rounded),
+                        HyperAction(
+                          icon: const HyperIcon(Icons.check_rounded),
                           onPressed: committing ? null : _save,
-                          label: Text(
+                          child: Text(
                             committing
                                 ? '正在保存…'
                                 : linking
@@ -601,7 +613,8 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       if (linking && !searching && !committing) ...[
                         if (suggestions.isEmpty)
                           const Text('暂无可核对的发票，请检查关联状态。'),
-                        TextButton(
+                        HyperAction(
+                          tone: HyperTone.text,
                           onPressed: _dismissReview,
                           child: const Text('保留现状，移除此提醒'),
                         ),

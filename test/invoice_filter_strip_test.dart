@@ -1,11 +1,13 @@
-import 'package:flutter_miuix/miuix.dart';
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
@@ -109,7 +111,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(HyperProgress), findsOneWidget);
     expect(find.byType(LedgerFilterStrip), findsNothing);
 
     repository.completeInitialLoad();

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/duplicate_detection_service.dart';
 import 'glass_alert_dialog.dart';
@@ -62,11 +66,12 @@ Future<bool> showDuplicateWarningDialog(
           ),
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('仍然保存'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('返回核对'),
           ),
@@ -136,7 +141,7 @@ class _DuplicateRuleSection extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(
+            HyperIcon(
               isStrong ? Icons.warning_amber_rounded : Icons.compare_arrows,
               size: 18,
               color: accent,
@@ -186,17 +191,17 @@ class _ExistingRecordTile extends StatelessWidget {
     return Semantics(
       button: onOpen != null,
       label: '已有${record.typeLabel}，$description',
-      child: ListTile(
+      child: HyperPreference(
         contentPadding: EdgeInsets.zero,
         dense: true,
         title: Text('已有${record.typeLabel} #${record.id ?? '-'}'),
-        subtitle: Text(description),
+        detail: Text(description),
         trailing: onOpen == null
             ? null
-            : IconButton(
+            : HyperIconAction(
                 onPressed: onOpen,
                 tooltip: '查看已有${record.typeLabel}',
-                icon: const Icon(Icons.open_in_new),
+                icon: const HyperIcon(Icons.open_in_new),
               ),
       ),
     );

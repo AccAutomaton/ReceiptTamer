@@ -334,7 +334,7 @@ bool _stackMonth(double availableWidth, TextScaler scaler) =>
 double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   // Text boxes with explicit line heights can still differ by a few logical
   // pixels across bundled serif fallback/rasterizer combinations. Keep that
-  // variance below the copy so the 28dp fade-safe band remains untouched.
+  // variance below the copy so the top and bottom fade bands stay clear.
   const fontMetricSafety = 4.0;
   final scaler = MediaQuery.textScalerOf(context);
   // Use a representative body size instead of scale(1). The app's additive

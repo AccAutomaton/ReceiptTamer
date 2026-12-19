@@ -23,7 +23,14 @@ class HyperPress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (onTap == null && onLongPress == null) return child;
+    if (onTap == null) {
+      if (onLongPress == null) return child;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: onLongPress,
+        child: child,
+      );
+    }
     final pressedScale = !MediaQuery.disableAnimationsOf(context) && scale < 1;
     return MiuixPressable(
       onPressed: onTap,

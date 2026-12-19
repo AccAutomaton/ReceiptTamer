@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/invoice_quick_select_screen.dart';
@@ -170,8 +172,8 @@ void main() {
         .first;
     expect(
       tester
-          .widget<Checkbox>(
-            find.descendant(of: time, matching: find.byType(Checkbox)),
+          .widget<HyperCheck>(
+            find.descendant(of: time, matching: find.byType(HyperCheck)),
           )
           .value,
       isTrue,

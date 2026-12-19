@@ -1,6 +1,11 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 import '../../../data/services/file_service.dart';
 import '../../widgets/common/app_button.dart';
@@ -49,11 +54,13 @@ class _StorageManagementScreenState extends State<StorageManagementScreen> {
         title: const Text('确认清理'),
         content: const Text('确定要清理缓存文件吗？这不会删除您的订单和发票数据。'),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('确认'),
           ),
@@ -85,12 +92,13 @@ class _StorageManagementScreenState extends State<StorageManagementScreen> {
       appBar: AppBar(title: const Text('存储管理')),
       body: ScrollEdgeFog(
         showBottom: false,
-        child: RefreshIndicator(
+        child: HyperRefresh(
           onRefresh: _loadStorageUsage,
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Card(
+              AppCard(
+                padding: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -101,7 +109,7 @@ class _StorageManagementScreenState extends State<StorageManagementScreen> {
                       if (_isLoading)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: CircularProgressIndicator()),
+                          child: Center(child: HyperProgress()),
                         )
                       else
                         LayoutBuilder(

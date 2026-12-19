@@ -1,12 +1,13 @@
 import 'dart:ui' show ImageByteFormat, SemanticsAction;
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
-
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
-import 'package:flutter_miuix/miuix.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 void main() {
@@ -129,7 +130,12 @@ void main() {
     await pumpDock(tester, onSelect: selections.add);
 
     expect(find.text('新增'), findsNothing);
-    expect(find.byIcon(Icons.add_rounded), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is HyperIcon && w.icon == Icons.add_rounded,
+      ),
+      findsNothing,
+    );
     final nav = tester.widget<MiuixGlassNavigationBar>(
       find.byType(MiuixGlassNavigationBar),
     );

@@ -1,18 +1,25 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../data/models/llm_backend.dart';
+import '../../../data/services/deepseek_adapter.dart';
 import '../../../data/services/file_service.dart';
 import '../../../data/services/llm_config_service.dart';
 import '../../../data/services/model_asset_service.dart';
-import '../../../data/services/deepseek_adapter.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/feature_icon.dart';
-import 'model_provider_card.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
+import 'model_provider_card.dart';
 
 enum _ModelInstallChoice { importZip, downloadHfMirror, downloadHuggingFace }
 
@@ -223,10 +230,11 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       _ModelInstallChoice.downloadHuggingFace => '在线下载（huggingface.co）',
       _ => label,
     };
-    return OutlinedButton.icon(
+    return HyperAction(
+      tone: HyperTone.secondary,
       onPressed: () => Navigator.pop(context, choice),
-      icon: Icon(icon),
-      label: Text(effectiveLabel),
+      icon: HyperIcon(icon),
+      child: Text(effectiveLabel),
     );
   }
 
@@ -260,7 +268,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                   const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: HyperProgress(strokeWidth: 2),
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: Text(resumed ? '继续下载模型' : '正在下载模型')),
@@ -270,7 +278,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  LinearProgressIndicator(value: progress),
+                  HyperProgress.line(value: progress),
                   const SizedBox(height: 16),
                   Text(
                     currentFileText,
@@ -306,7 +314,8 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                 ],
               ),
               actions: [
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: cancelRequested
                       ? null
                       : () {
@@ -357,11 +366,12 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
           title: const Text('下载失败'),
           content: Text('模型下载失败: $e\n\n已下载的部分会保留，重试时将从断点继续。'),
           actions: [
-            TextButton(
+            HyperAction(
+              tone: HyperTone.text,
               onPressed: () => Navigator.pop(context, false),
               child: const Text('取消'),
             ),
-            FilledButton(
+            HyperAction(
               onPressed: () => Navigator.pop(context, true),
               child: const Text('重试'),
             ),
@@ -409,11 +419,13 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
         title: const Text('删除本地模型'),
         content: const Text('将删除已下载或导入的本地 MNN 模型，不会删除订单和发票数据。'),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除'),
           ),
@@ -448,7 +460,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
       appBar: AppBar(title: Text(widget.providerOnly ? '模型供应商' : '模型管理')),
       body: ScrollEdgeFog(
         showBottom: false,
-        child: RefreshIndicator(
+        child: HyperRefresh(
           onRefresh: () async {
             if (!_accountBusy && !_isSaving) await _loadState();
           },
@@ -476,7 +488,8 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     final status = _modelStatus;
     final installed = status?.installed == true;
 
-    return Card(
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(
@@ -497,7 +510,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             const SizedBox(height: 12),
             _buildInfoRow('模型名称', _llmConfig.local.modelName),
             if (_isLoading)
-              const LinearProgressIndicator(semanticsLabel: '正在检查本地模型状态')
+              const HyperProgress.line(semanticsLabel: '正在检查本地模型状态')
             else
               _buildInfoRow(
                 '安装状态',
@@ -534,48 +547,39 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             if (!installed)
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
+                child: HyperAction(
                   onPressed: _isModelActionRunning ? null : _showInstallOptions,
                   icon: _isModelActionRunning
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: HyperProgress(strokeWidth: 2),
                         )
-                      : const Icon(Icons.install_mobile),
-                  label: const Text('安装'),
+                      : const HyperIcon(Icons.install_mobile),
+                  child: const Text('安装'),
                 ),
               )
             else
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
+                    child: HyperAction(
                       onPressed: _isModelActionRunning
                           ? null
                           : _showInstallOptions,
-                      icon: const Icon(Icons.download),
-                      label: const Text('重新安装'),
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.button),
-                        ),
-                      ),
+                      icon: const HyperIcon(Icons.download),
+                      child: const Text('重新安装'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: HyperAction(
+                      tone: HyperTone.secondary,
                       onPressed: _isModelActionRunning
                           ? null
                           : _deleteDownloadedModel,
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('删除'),
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.button),
-                        ),
-                      ),
+                      icon: const HyperIcon(Icons.delete_outline),
+                      child: const Text('删除'),
                     ),
                   ),
                 ],
@@ -623,7 +627,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
             ),
           ),
         ),
-        Switch.adaptive(value: enabled, onChanged: onEnabledChanged),
+        HyperSwitch(value: enabled, onChanged: onEnabledChanged),
       ],
     );
   }

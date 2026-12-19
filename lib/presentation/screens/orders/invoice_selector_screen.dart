@@ -1,16 +1,19 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-import 'package:receipt_tamer/core/services/log_service.dart';
-import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
-import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/order/invoice_selector_card.dart';
@@ -250,10 +253,10 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
           controller: _searchController,
           decoration: InputDecoration(
             hintText: '搜索销售方名称',
-            prefixIcon: const Icon(Icons.search),
+            prefixIcon: const HyperIcon(Icons.search),
             suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
+                ? HyperIconAction(
+                    icon: const HyperIcon(Icons.clear),
                     onPressed: () {
                       _searchController.clear();
                       _searchKeyword = '';
@@ -312,9 +315,10 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
             const SizedBox(width: 8),
 
             // Date filter button
-            IconButton.outlined(
+            HyperIconAction(
+              tone: HyperToolTone.tonal,
               onPressed: _showDateRangePicker,
-              icon: const Icon(Icons.date_range),
+              icon: const HyperIcon(Icons.date_range),
               tooltip: '日期筛选',
             ),
           ],
@@ -338,7 +342,7 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
         alignment: Alignment.centerLeft,
         child: Chip(
           label: Text(dateRangeStr),
-          deleteIcon: const Icon(Icons.close, size: 16),
+          deleteIcon: const HyperIcon(Icons.close, size: 16),
           onDeleted: _clearDateFilter,
         ),
       ),
@@ -349,7 +353,7 @@ class _InvoiceSelectorScreenState extends ConsumerState<InvoiceSelectorScreen> {
     if (_isLoading) {
       return Padding(
         padding: contentPadding,
-        child: const Center(child: CircularProgressIndicator()),
+        child: const Center(child: HyperProgress()),
       );
     }
 

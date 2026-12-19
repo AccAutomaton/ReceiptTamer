@@ -1,17 +1,23 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_assistant_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
-import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
@@ -127,9 +133,10 @@ class _InvoiceAssistantScreenState
             ],
           ),
         ),
-        IconButton.outlined(
+        HyperIconAction(
+          tone: HyperToolTone.tonal,
           onPressed: state.isLoadingSummaries ? null : _showDateRangePicker,
-          icon: const Icon(Icons.date_range),
+          icon: const HyperIcon(Icons.date_range),
           tooltip: '日期筛选',
         ),
       ],
@@ -154,7 +161,7 @@ class _InvoiceAssistantScreenState
         alignment: Alignment.centerLeft,
         child: Chip(
           label: Text(dateRangeStr),
-          deleteIcon: const Icon(Icons.close, size: 16),
+          deleteIcon: const HyperIcon(Icons.close, size: 16),
           onDeleted: () =>
               ref.read(invoiceAssistantProvider.notifier).clearDateRange(),
         ),
@@ -173,7 +180,7 @@ class _InvoiceAssistantScreenState
         ),
         child: Row(
           children: [
-            Icon(
+            HyperIcon(
               Icons.error_outline,
               color: Theme.of(context).colorScheme.error,
             ),
@@ -193,7 +200,7 @@ class _InvoiceAssistantScreenState
     if (state.isLoadingSummaries && state.summaries.isEmpty) {
       return Padding(
         padding: contentPadding,
-        child: const Center(child: CircularProgressIndicator()),
+        child: const Center(child: HyperProgress()),
       );
     }
 
@@ -204,7 +211,7 @@ class _InvoiceAssistantScreenState
       );
     }
 
-    return RefreshIndicator(
+    return HyperRefresh(
       onRefresh: () =>
           ref.read(invoiceAssistantProvider.notifier).loadSummaries(),
       child: ListView.builder(
@@ -282,7 +289,7 @@ class _InvoiceAssistantScreenState
         AppButton(
           text: '关联发票',
           onPressed: state.hasSelection ? _openInvoiceEditor : null,
-          icon: const Icon(Icons.add),
+          icon: const HyperIcon(Icons.add),
           width: 148,
         ),
       ],
@@ -327,7 +334,7 @@ class _ShopSummaryCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: Column(
         children: [
-          InkWell(
+          HyperPress(
             onTap: onTap,
             borderRadius: BorderRadius.circular(AppRadii.card),
             child: Padding(
@@ -364,7 +371,7 @@ class _ShopSummaryCard extends StatelessWidget {
                         DateFormatter.formatAmount(summary.totalAmount),
                         style: AppTypography.amount(context, fontSize: 17),
                       ),
-                      Icon(
+                      HyperIcon(
                         isExpanded ? Icons.expand_less : Icons.expand_more,
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -379,24 +386,26 @@ class _ShopSummaryCard extends StatelessWidget {
             if (isLoading)
               const Padding(
                 padding: EdgeInsets.all(18),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: HyperProgress()),
               )
             else ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                 child: Row(
                   children: [
-                    TextButton.icon(
+                    HyperAction(
+                      tone: HyperTone.text,
                       onPressed: orders.isEmpty ? null : onSelectAll,
-                      icon: const Icon(Icons.select_all, size: 18),
-                      label: const Text('全选'),
+                      icon: const HyperIcon(Icons.select_all, size: 18),
+                      child: const Text('全选'),
                     ),
                     const SizedBox(width: 8),
                     if (selectedOrderIds.isNotEmpty)
-                      TextButton.icon(
+                      HyperAction(
+                        tone: HyperTone.text,
                         onPressed: onClearSelection,
-                        icon: const Icon(Icons.close, size: 18),
-                        label: const Text('清空'),
+                        icon: const HyperIcon(Icons.close, size: 18),
+                        child: const Text('清空'),
                       ),
                   ],
                 ),
@@ -445,7 +454,7 @@ class _AssistantOrderCard extends StatelessWidget {
         : order.orderDate ?? '-';
     final formattedMealTime = DateFormatter.mealTimeToDisplayName(mealTime);
 
-    return InkWell(
+    return HyperPress(
       onTap: onToggle,
       child: Container(
         margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -463,7 +472,7 @@ class _AssistantOrderCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Checkbox(value: isSelected, onChanged: (_) => onToggle()),
+            HyperCheck(value: isSelected, onChanged: (_) => onToggle()),
             const SizedBox(width: 6),
             Expanded(
               child: Column(
@@ -497,10 +506,10 @@ class _AssistantOrderCard extends StatelessWidget {
               DateFormatter.formatAmount(order.amount),
               style: AppTypography.amount(context, fontSize: 17),
             ),
-            IconButton(
+            HyperIconAction(
               onPressed: onOpen,
               tooltip: '查看订单详情',
-              icon: const Icon(Icons.chevron_right),
+              icon: const HyperIcon(Icons.chevron_right),
             ),
           ],
         ),

@@ -1,12 +1,17 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 
 import '../../../data/models/backup_metadata.dart';
 import '../../../data/services/backup_service.dart';
@@ -274,7 +279,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
           builder: (context) => GlassAlertDialog(
             title: const Row(
               children: [
-                Icon(Icons.warning_amber, color: Colors.orange),
+                HyperIcon(Icons.warning_amber, color: Colors.orange),
                 SizedBox(width: 8),
                 Text('版本警告'),
               ],
@@ -298,11 +303,12 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
               ],
             ),
             actions: [
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('取消'),
               ),
-              FilledButton(
+              HyperAction(
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('继续还原'),
               ),
@@ -321,22 +327,23 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.delete_sweep),
+            HyperPreference(
+              leading: const HyperIcon(Icons.delete_sweep),
               title: const Text('覆盖还原'),
-              subtitle: const Text('清除所有现有数据后还原备份'),
+              detail: const Text('清除所有现有数据后还原备份'),
               onTap: () => Navigator.pop(context, RestoreMode.overwrite),
             ),
-            ListTile(
-              leading: const Icon(Icons.merge),
+            HyperPreference(
+              leading: const HyperIcon(Icons.merge),
               title: const Text('增量还原'),
-              subtitle: const Text('保留现有数据，与备份数据合并'),
+              detail: const Text('保留现有数据，与备份数据合并'),
               onTap: () => Navigator.pop(context, RestoreMode.incremental),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context, null),
             child: const Text('取消'),
           ),
@@ -357,11 +364,12 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
             title: const Text('确认还原'),
             content: Text(message),
             actions: [
-              TextButton(
+              HyperAction(
+                tone: HyperTone.text,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('取消'),
               ),
-              FilledButton(
+              HyperAction(
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('确认'),
               ),
@@ -400,14 +408,15 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       builder: (context) => GlassAlertDialog(
         title: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red[400]),
+            HyperIcon(Icons.error_outline, color: Colors.red[400]),
             const SizedBox(width: 8),
             Text(title),
           ],
         ),
         content: Text(message),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () => Navigator.pop(context),
             child: const Text('确定'),
           ),
@@ -429,11 +438,11 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: 16),
-                  CircularProgressIndicator(),
+                  HyperProgress(),
                   const SizedBox(height: 16),
                   Text(_statusMessage),
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(value: _progress),
+                  HyperProgress.line(value: _progress),
                   const SizedBox(height: 8),
                   Text('${(_progress * 100).toStringAsFixed(0)}%'),
                 ],
@@ -449,14 +458,14 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
                   const SizedBox(height: 24),
                   AppButton(
                     text: '创建备份',
-                    icon: const Icon(Icons.backup),
+                    icon: const HyperIcon(Icons.backup),
                     onPressed: _createBackup,
                     isFullWidth: true,
                   ),
                   const SizedBox(height: 12),
                   AppButton(
                     text: '还原备份',
-                    icon: const Icon(Icons.restore),
+                    icon: const HyperIcon(Icons.restore),
                     onPressed: _restoreBackup,
                     type: AppButtonType.outlined,
                     isFullWidth: true,
@@ -474,7 +483,8 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
         actions: _isLoading
             ? null
             : [
-                TextButton(
+                HyperAction(
+                  tone: HyperTone.text,
                   onPressed: () => Navigator.pop(context),
                   child: const Text('关闭'),
                 ),

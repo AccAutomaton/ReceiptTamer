@@ -1,34 +1,39 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/constants/app_constants.dart';
-import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
+import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
-import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
+import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
-import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/image_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
-import 'package:receipt_tamer/presentation/providers/order_provider.dart';
-import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
+import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
+import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/utils/ai_use_disclosure.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dialog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
 
@@ -164,13 +169,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
+              HyperPreference(
+                leading: const HyperIcon(Icons.camera_alt),
                 title: const Text(AppConstants.btnTakePhoto),
                 onTap: () => Navigator.pop(context, ImageSource.camera),
               ),
-              ListTile(
-                leading: const Icon(Icons.photo_library),
+              HyperPreference(
+                leading: const HyperIcon(Icons.photo_library),
                 title: const Text(AppConstants.btnSelectFromGallery),
                 onTap: () => Navigator.pop(context, ImageSource.gallery),
               ),
@@ -348,7 +353,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 padding: const EdgeInsets.all(32),
                 child: Column(
                   children: [
-                    Icon(
+                    HyperIcon(
                       Icons.restaurant_menu,
                       size: 48,
                       color: Theme.of(
@@ -374,7 +379,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                     final item = _shopNameOptions[index];
                     final shopName = item['shop_name'] as String;
                     final count = item['count'] as int;
-                    return ListTile(
+                    return HyperPreference(
                       title: Text(shopName),
                       trailing: Text(
                         '吃过 $count 次',
@@ -417,7 +422,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         title: const Text('继续添加'),
         content: Text('还有 ${items.length} 个待处理的图片。\n\n是否继续添加下一个订单？'),
         actions: [
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () async {
               Navigator.pop(dialogContext);
               final abandon = await confirmAbandonSharedImport(
@@ -431,14 +437,15 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
             },
             child: const Text('放弃全部'),
           ),
-          TextButton(
+          HyperAction(
+            tone: HyperTone.text,
             onPressed: () {
               Navigator.pop(dialogContext);
               context.go('/');
             },
             child: const Text('稍后处理'),
           ),
-          FilledButton(
+          HyperAction(
             onPressed: () {
               Navigator.pop(dialogContext);
               // 获取下一个待处理的图片
@@ -654,7 +661,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
             padding: const EdgeInsets.all(16),
             children: [
               // Image picker section
-              Card(
+              AppCard(
+                padding: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -687,7 +695,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
+                                HyperIcon(
                                   Icons.add_photo_alternate,
                                   size: 48,
                                   color: Theme.of(context)
@@ -712,15 +720,17 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton.icon(
+                            child: HyperAction(
+                              tone: HyperTone.secondary,
                               onPressed: _pickImage,
-                              icon: const Icon(Icons.image),
-                              label: const Text('选择图片'),
+                              icon: const HyperIcon(Icons.image),
+                              child: const Text('选择图片'),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: OutlinedButton.icon(
+                            child: HyperAction(
+                              tone: HyperTone.secondary,
                               onPressed: (_isLoading || isOcrButtonBusy)
                                   ? null
                                   : _handleOCR,
@@ -728,12 +738,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                                   ? const SizedBox(
                                       width: 18,
                                       height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                      child: HyperProgress(strokeWidth: 2),
                                     )
-                                  : const Icon(Icons.document_scanner),
-                              label: Text(
+                                  : const HyperIcon(Icons.document_scanner),
+                              child: Text(
                                 isRecognizing
                                     ? 'OCR 识别中...'
                                     : isModelLoading
@@ -762,7 +770,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
+                      HyperIcon(
                         Icons.info_outline,
                         color: Theme.of(context).colorScheme.error,
                         size: 20,
@@ -826,9 +834,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 controller: _shopNameController,
                 required: false,
                 keyboardType: TextInputType.text,
-                prefixIcon: const Icon(Icons.store),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.arrow_drop_down),
+                prefixIcon: const HyperIcon(Icons.store),
+                suffixIcon: HyperIconAction(
+                  icon: const HyperIcon(Icons.arrow_drop_down),
                   onPressed: _showShopNamePicker,
                   tooltip: '从历史记录选择',
                 ),
@@ -842,7 +850,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 controller: _orderNumberController,
                 required: false,
                 keyboardType: TextInputType.text,
-                prefixIcon: const Icon(Icons.receipt),
+                prefixIcon: const HyperIcon(Icons.receipt),
               ),
 
               const SizedBox(height: 16),
@@ -958,7 +966,7 @@ class _OcrProgressDialogState extends ConsumerState<_OcrProgressDialog> {
                   SizedBox(
                     width: 72,
                     height: 72,
-                    child: CircularProgressIndicator(
+                    child: HyperProgress(
                       value: _cancelled ? null : ocrState.progress,
                       strokeWidth: 6,
                       backgroundColor: Theme.of(
@@ -967,7 +975,7 @@ class _OcrProgressDialogState extends ConsumerState<_OcrProgressDialog> {
                     ),
                   ),
                   if (_cancelled)
-                    const Icon(Icons.hourglass_bottom)
+                    const HyperIcon(Icons.hourglass_bottom)
                   else
                     Text(
                       '${(ocrState.progress * 100).toInt()}%',
@@ -1028,7 +1036,8 @@ class _OcrProgressDialogState extends ConsumerState<_OcrProgressDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        HyperAction(
+          tone: HyperTone.text,
           onPressed: _cancelled ? null : _handleCancel,
           child: Text(_cancelled ? '正在结束' : '取消识别'),
         ),

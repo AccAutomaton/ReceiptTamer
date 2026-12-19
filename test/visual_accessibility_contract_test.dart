@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -226,10 +228,8 @@ void main() {
       ),
     );
 
-    final finder = find.byType(IconButton);
-    final widget = tester.widget<IconButton>(finder);
-    expect(widget.style!.minimumSize!.resolve({}), const Size(44, 44));
-    expect(widget.style!.maximumSize!.resolve({}), const Size(44, 44));
+    final finder = find.byType(HyperIconAction);
+    expect(tester.widget<HyperIconAction>(finder).size, 44);
     expect(tester.getSize(finder).width, greaterThanOrEqualTo(48));
     expect(tester.getSize(finder).height, greaterThanOrEqualTo(48));
 

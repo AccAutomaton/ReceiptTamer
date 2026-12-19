@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/application/assistant/learning.dart';
 import 'package:receipt_tamer/application/assistant/pairing.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/learning_screen.dart';
 
 class _Seller extends Fake implements SellerLearning {
@@ -169,7 +171,7 @@ void main() {
     await tap(tester, learning.store.seller);
     expect(find.text('样本不足，请先核对'), findsOneWidget);
     expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+      tester.widget<HyperToggleRow>(find.byType(HyperToggleRow)).onChanged,
       isNull,
     );
     expect(find.textContaining('涉及多家店'), findsOneWidget);
