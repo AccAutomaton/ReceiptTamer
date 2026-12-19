@@ -8,6 +8,34 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:syncfusion_flutter_xlsio/xlsio.dart';
 
+/// 本次生成的只读明细，工作簿与预览共用相同的日期范围、分摊值和逐列合计。
+class MealDetailsSheet {
+  MealDetailsSheet(List<DailyMealDetails> items, {bool skipEmptyDays = false})
+    : rows = List.unmodifiable(
+        skipEmptyDays ? items.where((day) => day.hasAnyMeal) : items,
+      ) {
+    if (rows.isEmpty) throw ArgumentError('No items to export after filtering');
+  }
+
+  final List<DailyMealDetails> rows;
+  late final totals = DailyMealDetails(
+    date: '总计',
+    breakfastPaid: rows.fold(0.0, (sum, it) => sum + it.breakfastPaid),
+    breakfastInvoice: rows.fold(0.0, (sum, it) => sum + it.breakfastInvoice),
+    lunchPaid: rows.fold(0.0, (sum, it) => sum + it.lunchPaid),
+    lunchInvoice: rows.fold(0.0, (sum, it) => sum + it.lunchInvoice),
+    dinnerPaid: rows.fold(0.0, (sum, it) => sum + it.dinnerPaid),
+    dinnerInvoice: rows.fold(0.0, (sum, it) => sum + it.dinnerInvoice),
+  );
+
+  // 与原工作簿算法一致，实付和发票总额分别按日累加。
+  late final double totalPaid = rows.fold(0.0, (sum, it) => sum + it.totalPaid);
+  late final double totalInvoice = rows.fold(
+    0.0,
+    (sum, it) => sum + it.totalInvoice,
+  );
+}
+
 /// Meal details export service
 /// Generates Excel spreadsheet with daily meal expense breakdown
 class MealDetailsExportService {
@@ -137,7 +165,7 @@ class MealDetailsExportService {
   }
 
   /// Generate Excel file for meal details
-  static Future<void> generateExcel({
+  static Future<MealDetailsSheet> generateExcel({
     required List<DailyMealDetails> items,
     required String outputPath,
     bool skipEmptyDays = false,
@@ -149,12 +177,14 @@ class MealDetailsExportService {
     logService.i(LogConfig.moduleFile, '开始生成用餐明细Excel，共 ${items.length} 项');
 
     try {
-      final bytes = buildExcelBytes(items: items, skipEmptyDays: skipEmptyDays);
+      final details = MealDetailsSheet(items, skipEmptyDays: skipEmptyDays);
+      final bytes = _buildWorkbook(details);
       final file = File(outputPath);
       await file.writeAsBytes(bytes);
 
       logService.diag(LogConfig.moduleFile, '文件大小', '${bytes.length} bytes');
       logService.i(LogConfig.moduleFile, '用餐明细Excel已导出: $outputPath');
+      return details;
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleFile, '用餐明细Excel导出失败', e, stackTrace);
       rethrow;
@@ -170,14 +200,13 @@ class MealDetailsExportService {
       throw ArgumentError('Items list cannot be empty');
     }
 
-    final displayItems = skipEmptyDays
-        ? items.where((item) => item.hasAnyMeal).toList()
-        : items;
+    return _buildWorkbook(
+      MealDetailsSheet(items, skipEmptyDays: skipEmptyDays),
+    );
+  }
 
-    if (displayItems.isEmpty) {
-      throw ArgumentError('No items to export after filtering');
-    }
-
+  static List<int> _buildWorkbook(MealDetailsSheet details) {
+    final displayItems = details.rows;
     final workbook = Workbook();
     try {
       final sheet = workbook.worksheets[0];
@@ -205,73 +234,30 @@ class MealDetailsExportService {
       _setHeaderValue(sheet, 1, 8, '实付总额');
       _setHeaderValue(sheet, 1, 9, '发票总额');
 
-      // Add data rows.
-      for (var i = 0; i < displayItems.length; i++) {
-        final item = displayItems[i];
-        final rowIndex = i + 2;
-
-        _setCellValue(sheet, rowIndex, 1, item.dateDisplay);
-        _setAmountValue(sheet, rowIndex, 2, item.breakfastPaid);
-        _setAmountValue(sheet, rowIndex, 3, item.breakfastInvoice);
-        _setAmountValue(sheet, rowIndex, 4, item.lunchPaid);
-        _setAmountValue(sheet, rowIndex, 5, item.lunchInvoice);
-        _setAmountValue(sheet, rowIndex, 6, item.dinnerPaid);
-        _setAmountValue(sheet, rowIndex, 7, item.dinnerInvoice);
-        _setAmountValue(sheet, rowIndex, 8, item.totalPaid);
-        _setAmountValue(sheet, rowIndex, 9, item.totalInvoice);
+      for (var i = 0; i <= displayItems.length; i++) {
+        final summary = i == displayItems.length;
+        final item = summary ? details.totals : displayItems[i];
+        final row = i + 2;
+        _setCellValue(sheet, row, 1, item.dateDisplay);
+        _setAmountValue(sheet, row, 2, item.breakfastPaid);
+        _setAmountValue(sheet, row, 3, item.breakfastInvoice);
+        _setAmountValue(sheet, row, 4, item.lunchPaid);
+        _setAmountValue(sheet, row, 5, item.lunchInvoice);
+        _setAmountValue(sheet, row, 6, item.dinnerPaid);
+        _setAmountValue(sheet, row, 7, item.dinnerInvoice);
+        _setAmountValue(
+          sheet,
+          row,
+          8,
+          summary ? details.totalPaid : item.totalPaid,
+        );
+        _setAmountValue(
+          sheet,
+          row,
+          9,
+          summary ? details.totalInvoice : item.totalInvoice,
+        );
       }
-
-      // Add summary row.
-      final summaryRowIndex = displayItems.length + 2;
-      _setCellValue(sheet, summaryRowIndex, 1, '总计');
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        2,
-        displayItems.fold(0.0, (sum, item) => sum + item.breakfastPaid),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        3,
-        displayItems.fold(0.0, (sum, item) => sum + item.breakfastInvoice),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        4,
-        displayItems.fold(0.0, (sum, item) => sum + item.lunchPaid),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        5,
-        displayItems.fold(0.0, (sum, item) => sum + item.lunchInvoice),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        6,
-        displayItems.fold(0.0, (sum, item) => sum + item.dinnerPaid),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        7,
-        displayItems.fold(0.0, (sum, item) => sum + item.dinnerInvoice),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        8,
-        displayItems.fold(0.0, (sum, item) => sum + item.totalPaid),
-      );
-      _setAmountValue(
-        sheet,
-        summaryRowIndex,
-        9,
-        displayItems.fold(0.0, (sum, item) => sum + item.totalInvoice),
-      );
 
       return workbook.saveAsStream();
     } finally {

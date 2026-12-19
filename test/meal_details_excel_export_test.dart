@@ -6,6 +6,42 @@ import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 
 void main() {
+  test('预览快照和工作簿使用相同的空日期规则和逐餐金额', () {
+    final rows = [
+      const DailyMealDetails(
+        date: '2026-05-21',
+        lunchPaid: 21,
+        lunchInvoice: 18.3,
+      ),
+      const DailyMealDetails(date: '2026-05-22'),
+      const DailyMealDetails(
+        date: '2026-05-23',
+        dinnerPaid: 12.5,
+        dinnerInvoice: 11.4,
+      ),
+    ];
+    for (final skip in [false, true]) {
+      final preview = MealDetailsSheet(rows, skipEmptyDays: skip);
+      final workbook = ZipDecoder().decodeBytes(
+        MealDetailsExportService.buildExcelBytes(
+          items: rows,
+          skipEmptyDays: skip,
+        ),
+      );
+      final shared = _readZipText(workbook, 'xl/sharedStrings.xml');
+      expect(shared.contains('2026年05月22日'), !skip);
+      expect(preview.rows.length, skip ? 2 : 3);
+      expect(preview.totals.lunchInvoice, 18.3);
+      expect(preview.totals.dinnerPaid, 12.5);
+      expect(preview.totalPaid, 33.5);
+      expect(preview.totalInvoice, closeTo(29.7, .001));
+      expect(() => preview.rows.clear(), throwsUnsupportedError);
+      final xml = _readZipText(workbook, 'xl/worksheets/sheet1.xml');
+      expect(xml, contains('33.5'));
+      expect(xml, contains('29.7'));
+    }
+  });
+
   test('builds project-style meal details xlsx bytes', () {
     final bytes = MealDetailsExportService.buildExcelBytes(
       items: const [

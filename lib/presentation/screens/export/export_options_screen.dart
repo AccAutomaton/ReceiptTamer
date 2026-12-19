@@ -456,6 +456,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       if (invoices.isEmpty) {
         return failure('没有可导出的发票');
       }
+      MealDetailsSheet? details;
       switch (type) {
         case ExportMaterialType.mealProof:
           final items = await MealProofExportService.prepareMealProofItems(
@@ -493,7 +494,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
             fillMissingDates: !snapshot.skipEmptyDays,
           );
           if (items.isEmpty) return failure('没有可导出的订单');
-          await MealDetailsExportService.generateExcel(
+          details = await MealDetailsExportService.generateExcel(
             items: items,
             outputPath: tempPath,
             skipEmptyDays: snapshot.skipEmptyDays,
@@ -514,6 +515,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         status: ExportMaterialStatus.success,
         file: saved,
         previewPath: tempPath,
+        details: details,
         message: '已保存为 ${saved.name}',
       );
     } catch (error, stackTrace) {

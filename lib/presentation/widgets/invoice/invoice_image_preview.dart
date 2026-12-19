@@ -62,7 +62,9 @@ class FullScreenImagePreview extends ReceiptImageViewer {
 class FullScreenPdfPreview extends StatelessWidget {
   final String filePath;
 
-  const FullScreenPdfPreview({super.key, required this.filePath});
+  final VoidCallback? onShare;
+
+  const FullScreenPdfPreview({super.key, required this.filePath, this.onShare});
 
   @override
   Widget build(BuildContext context) {
@@ -82,17 +84,19 @@ class FullScreenPdfPreview extends StatelessWidget {
           HyperIconAction(
             tooltip: '分享',
             icon: const HyperIcon(Icons.share),
-            onPressed: () async {
-              try {
-                await SharePlus.instance.share(
-                  ShareParams(files: [XFile(filePath)], subject: '分享PDF文档'),
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  AppNotice.error(context, '分享失败: $e');
-                }
-              }
-            },
+            onPressed:
+                onShare ??
+                () async {
+                  try {
+                    await SharePlus.instance.share(
+                      ShareParams(files: [XFile(filePath)], subject: '分享PDF文档'),
+                    );
+                  } catch (e) {
+                    if (context.mounted) {
+                      AppNotice.error(context, '分享失败: $e');
+                    }
+                  }
+                },
           ),
         ],
       ),

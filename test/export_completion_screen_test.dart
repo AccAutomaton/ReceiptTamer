@@ -3,7 +3,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
+import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_completion_screen.dart';
 
 void main() {
@@ -103,6 +107,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('无外部表格软件时仍能核对原始实付与发票金额并分享原文件', (tester) async {
+    _configureTestViewport(tester);
+    tester.view.physicalSize = const Size(640, 1200);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final service = _RecordingFileService();
+    final result = _success(ExportMaterialType.mealDetails);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExportCompletionScreen(
+          results: [
+            ExportMaterialResult(
+              type: result.type,
+              status: result.status,
+              file: result.file,
+              previewPath: result.previewPath,
+              details: MealDetailsSheet(const [
+                DailyMealDetails(
+                  date: '2026-10-01',
+                  lunchPaid: 32.4,
+                  lunchInvoice: 29.5,
+                ),
+                DailyMealDetails(date: '2026-10-02'),
+              ], skipEmptyDays: true),
+            ),
+          ],
+          subDir: 'materials/20261002',
+          sessionDirectory: Directory(
+            '${Directory.systemTemp.path}/receipt_meals_preview_test',
+          ),
+          fileService: service,
+        ),
+      ),
+    );
+    await tester.tap(find.text('预览'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MealDetailsPreviewScreen), findsOneWidget);
+    expect(find.text('32.40'), findsWidgets);
+    expect(find.text('29.50'), findsWidgets);
+    expect(find.text('2026年10月01日'), findsOneWidget);
+    expect(find.text('2026年10月02日'), findsNothing);
+    await tester.tap(find.byTooltip('分享表格'));
+    await tester.pump();
+    expect(service.sharedNames, ['mealDetails.xlsx']);
+    expect(service.openPreviewPaths, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('open preview share-all and on-demand ZIP use distinct actions', (
     tester,
   ) async {
@@ -156,12 +208,17 @@ void main() {
 
     await tester.tap(find.text('预览'));
     await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(service.openDownloadedCount, 1);
-    expect(service.openPreviewPaths, [preview.path]);
+    expect(service.openPreviewPaths, isEmpty);
+    expect(
+      tester
+          .widget<FullScreenPdfPreview>(find.byType(FullScreenPdfPreview))
+          .filePath,
+      preview.path,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('分享'));
     await tester.pump();

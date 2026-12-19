@@ -9,16 +9,19 @@ import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
+import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
 enum ExportMaterialType { mealProof, invoice, mealDetails }
 
@@ -31,6 +34,7 @@ class ExportMaterialResult {
   final ExportMaterialStatus status;
   final DownloadedFileReference? file;
   final String? previewPath;
+  final MealDetailsSheet? details;
   final String? message;
   final ExportMaterialRetry? retry;
 
@@ -39,6 +43,7 @@ class ExportMaterialResult {
     required this.status,
     this.file,
     this.previewPath,
+    this.details,
     this.message,
     this.retry,
   });
@@ -146,18 +151,42 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _open(ExportMaterialResult result) async {
     final file = result.file;
-    if (file == null || !await _fileService.openDownloadedFile(file)) {
-      if (mounted) AppNotice.error(context, '无法打开${result.title}');
-    }
+    if (file != null && await _fileService.openDownloadedFile(file)) return;
+    if (!mounted) return;
+    AppNotice.error(
+      context,
+      '未能在其他应用中打开${result.title}',
+      actionLabel: '预览',
+      onAction: () {
+        if (mounted) unawaited(_preview(result));
+      },
+    );
   }
 
   Future<void> _preview(ExportMaterialResult result) async {
+    if (_busy || ModalRoute.of(context)?.isCurrent != true) return;
     final localPath = result.previewPath;
-    if (localPath == null ||
-        !await File(localPath).exists() ||
-        !await _fileService.openFile(localPath)) {
-      if (mounted) AppNotice.error(context, '无法预览${result.title}');
+    final details = result.details;
+    final Widget page;
+    if (result.type == ExportMaterialType.mealDetails && details != null) {
+      page = MealDetailsPreviewScreen(
+        sheet: details,
+        onShare: () => _share(result),
+      );
+    } else if (localPath != null &&
+        result.type != ExportMaterialType.mealDetails &&
+        File(localPath).existsSync()) {
+      page = FullScreenPdfPreview(
+        filePath: localPath,
+        onShare: () => _share(result),
+      );
+    } else {
+      AppNotice.error(context, '预览已失效，请打开已保存的文件');
+      return;
     }
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => page));
   }
 
   Future<void> _share(ExportMaterialResult result) async {
