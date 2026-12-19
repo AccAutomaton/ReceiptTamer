@@ -87,6 +87,19 @@ void main() {
     expect(find.textContaining('模型 ${chat.provider.model}'), findsOneWidget);
   }
 
+  testWidgets('欢迎页快捷提问保留原草稿，重复点按不追加也不自动发送', (tester) async {
+    await open(tester);
+    await tester.enterText(input, '午餐');
+    final choice = find.text('本月未关联订单');
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    expect(find.text('午餐\n本月未关联的有哪些'), findsOneWidget);
+    expect(chat.requests, isEmpty);
+  });
+
   testWidgets('拒绝和失败均保留草稿，逐次授权范围区分本条和最近对话', (tester) async {
     await open(tester);
     await send(tester, '实付和开票金额不同');

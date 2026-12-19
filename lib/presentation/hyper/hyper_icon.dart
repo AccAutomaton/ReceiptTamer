@@ -21,7 +21,7 @@ class HyperIcon extends StatelessWidget {
       Icons.chevron_left => os.chevronBackward,
       Icons.arrow_forward_rounded => os.forward,
       Icons.edit || Icons.edit_square => os.edit,
-      Icons.edit_note || Icons.edit_note_rounded => os.create,
+      Icons.edit_note || Icons.edit_note_rounded => os.edit,
       Icons.search || Icons.search_rounded => os.search,
       Icons.manage_search_rounded => os.searchDevice,
       Icons.document_scanner || Icons.document_scanner_outlined => os.aiScan,
@@ -93,10 +93,11 @@ class HyperIcon extends StatelessWidget {
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||
-      Icons.keyboard_arrow_down_rounded => os.expandMore,
-      Icons.expand_less => os.expandLess,
+      Icons.keyboard_arrow_down_rounded => os.chevronForward,
+      Icons.expand_less => os.chevronForward,
       Icons.merge => os.merge,
       Icons.settings => os.settings,
+      Icons.send_rounded => os.send,
       Icons.access_time => os.timer,
       Icons.remove_circle_outline => os.remove,
       Icons.cloud_outlined => os.cloudFill,
@@ -125,11 +126,21 @@ class HyperIcon extends StatelessWidget {
     final side = size ?? inherited.size ?? 24;
     if (icon == null) return SizedBox.square(dimension: side);
     final vector = symbol(icon);
-    return MiuixIcon(
+    final glyph = MiuixIcon(
       vector: vector,
       icon: vector == null ? icon : null,
       size: side,
       tint: color ?? inherited.color ?? Theme.of(context).colorScheme.onSurface,
     );
+    final rotation = switch (icon) {
+      Icons.expand_more_rounded ||
+      Icons.expand_more ||
+      Icons.arrow_drop_down ||
+      Icons.keyboard_arrow_down_rounded => 1,
+      Icons.expand_less => 3,
+      _ => 0,
+    };
+    if (rotation == 0) return glyph;
+    return RotatedBox(quarterTurns: rotation, child: glyph);
   }
 }

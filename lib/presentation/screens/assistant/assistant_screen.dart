@@ -12,6 +12,7 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -550,72 +551,74 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Widget _header() {
+    final scheme = Theme.of(context).colorScheme;
     final connected = _session.connectionId != null;
-    final theme = Theme.of(context);
+    final free = _session.pending == null;
     const caption = '模型供应商';
-    final scale = MediaQuery.textScalerOf(context).scale(14);
-    final compact = scale > 20;
-    final narrow = MediaQuery.sizeOf(context).width < 360;
-    return Row(
-      children: [
-        Expanded(
-          child: AppTypography.preserveOriginalSize(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                '助手',
-                maxLines: 1,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
+    final surface = AppEntityTokens.fillFor(context).withValues(alpha: .80);
+    return HyperBarTools(
+      ink: scheme.onSurface,
+      fill: surface,
+      child: Row(
+        children: [
+          HyperIconAction(
+            tooltip: '操作历史',
+            onPressed: free ? () => _rewind() : null,
+            icon: const HyperIcon(Icons.history_rounded),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Center(
+              child: Semantics(
+                label: caption,
+                value: connected ? '已连接' : '未连接',
+                button: true,
+                enabled: true,
+                onTap: _settings,
+                excludeSemantics: true,
+                child: HyperAction(
+                  tone: HyperTone.secondary,
+                  onPressed: _settings,
+                  backgroundColor: surface,
+                  foregroundColor: scheme.onSurface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  radius: 24,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (connected) ...[
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: scheme.primary,
+                            ),
+                            child: const SizedBox.square(dimension: 7),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        const Text(caption),
+                        const SizedBox(width: 7),
+                        const HyperIcon(Icons.expand_more_rounded, size: 16),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Tooltip(
-          message: caption,
-          excludeFromSemantics: true,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: narrow ? 116 : 160),
-            child: HyperAction(
-              tone: HyperTone.text,
-              onPressed: _settings,
-              foregroundColor: theme.colorScheme.onSurface,
-              backgroundColor: AppEntityTokens.fillFor(context),
-              textStyle: theme.textTheme.labelMedium,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              minimumSize: const Size(48, 36),
-              icon: compact
-                  ? null
-                  : HyperIcon(
-                      connected
-                          ? Icons.cloud_done_outlined
-                          : Icons.cloud_outlined,
-                      color: connected
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurface,
-                      size: 18,
-                    ),
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(caption),
-              ),
-            ),
+          const SizedBox(width: 10),
+          HyperIconAction(
+            tooltip: '新对话',
+            onPressed: free ? _reset : null,
+            icon: const HyperIcon(Icons.edit_square),
           ),
-        ),
-        HyperIconAction(
-          tooltip: '操作历史',
-          onPressed: _session.pending == null ? () => _rewind() : null,
-          icon: const HyperIcon(Icons.history_rounded),
-        ),
-        HyperIconAction(
-          tooltip: '新对话',
-          onPressed: _session.pending == null ? _reset : null,
-          icon: const HyperIcon(Icons.edit_square, size: 22),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -628,7 +631,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         duration: AppMotion.adaptive(context, AppMotion.standard),
         curve: AppMotion.curve,
         foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(30),
+          borderRadius: BorderRadius.circular(32),
           border: Border.all(
             color: _inputFocus.hasFocus
                 ? colors.primary.withValues(alpha: 0.52)
@@ -639,16 +642,26 @@ class _AssistantScreenState extends State<AssistantScreen> {
       ),
       child: GlassSurface(
         preset: GlassSurfacePreset.floating,
-        blurSigma: 10,
-        borderRadius: BorderRadius.circular(30),
-        padding: const EdgeInsets.all(5),
+        blurSigma: 12,
+        boxShadow: [
+          BoxShadow(
+            color: colors.shadow.withValues(alpha: .09),
+            blurRadius: 24,
+            offset: const Offset(0, 4),
+            spreadRadius: -2,
+          ),
+        ],
+        fillColor: AppEntityTokens.fillFor(context).withValues(alpha: .84),
+        borderRadius: BorderRadius.circular(32),
+        padding: const EdgeInsets.all(6),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             HyperIconAction(
               tooltip: '添加图片或 PDF',
               onPressed: _pick,
-              icon: const HyperIcon(Icons.attach_file_rounded),
+              tone: HyperToolTone.tonal,
+              icon: const HyperIcon(Icons.add_rounded, size: 24),
             ),
             Expanded(
               child: TextField(
@@ -666,7 +679,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 decoration: InputDecoration(
                   hintText: _files.isEmpty ? '输入你的问题' : '可直接识别或输入问题',
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 12,
+                  ),
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   filled: false,
@@ -684,7 +700,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     _tasks.autoSave ? '识别并自动保存清晰单据' : '识别并预览附件',
                     Icons.document_scanner_outlined,
                   ),
-                  _ => ('发送文字', Icons.arrow_upward_rounded),
+                  _ => ('发送文字', Icons.send_rounded),
                 };
                 return HyperIconAction(
                   tone: HyperToolTone.filled,
@@ -708,49 +724,62 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    const composerSpacing = 2.0;
+    const composerSpacing = 4.0;
     final gap = ime ? 0.0 : GlassNavigationBar.gap + composerSpacing;
     final inset = ime
         ? 8.0
         : GlassNavigationBar.overlayMargin(context) + composerSpacing;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-              child: LayoutBuilder(
-                builder: (context, constraints) => ListenableBuilder(
-                  listenable: _updates,
-                  builder: (_, _) => Column(
-                    children: [
-                      if (constraints.maxHeight - inset > 178) _header(),
-                      Expanded(
-                        child: FloatingOverlayLayout(
-                          fadeTop: false,
-                          wrapBottomInSurface: false,
-                          bottomSpacing: 12,
-                          navigationGap: gap,
-                          bottomMargin: EdgeInsets.only(bottom: inset),
-                          bottom: _composer(
-                            constraints.maxHeight - inset < 280,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const IgnorePointer(
+          child: HyperCanvas(
+            grouped: true,
+            tint: Color(0xFF91AEFF),
+            light: Color(0xFF73E5F4),
+            height: 690,
+          ),
+        ),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            bottom: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => ListenableBuilder(
+                      listenable: _updates,
+                      builder: (_, _) => Column(
+                        children: [
+                          if (constraints.maxHeight - inset > 178) _header(),
+                          Expanded(
+                            child: FloatingOverlayLayout(
+                              fadeTop: false,
+                              wrapBottomInSurface: false,
+                              bottomSpacing: 12,
+                              navigationGap: gap,
+                              bottomMargin: EdgeInsets.only(bottom: inset),
+                              bottom: _composer(
+                                constraints.maxHeight - inset < 280,
+                              ),
+                              bodyBuilder: (_, padding) =>
+                                  _conversation(padding.bottom),
+                            ),
                           ),
-                          bodyBuilder: (_, padding) =>
-                              _conversation(padding.bottom),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

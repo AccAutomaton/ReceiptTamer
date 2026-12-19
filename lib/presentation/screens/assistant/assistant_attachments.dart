@@ -8,10 +8,12 @@ import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
 Future<List<AssistantAttachment>> pickAssistantAttachments() async {
@@ -135,13 +137,13 @@ class AssistantAttachments extends StatelessWidget {
                     '本机附件 · ${items.length} 份',
                     style: theme.textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    autoSave ? '已开自动保存，输入“先看看”可仅预览' : '识别查重或手工录入',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                  if (autoSave)
+                    Text(
+                      '已开自动保存，输入“先看看”可仅预览',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -171,10 +173,9 @@ class AssistantAttachments extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Material(
-          color: AppEntityTokens.fillFor(context),
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          clipBehavior: Clip.antiAlias,
+        AppCard(
+          margin: EdgeInsets.zero,
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               for (final file in items) ...[
@@ -184,44 +185,34 @@ class AssistantAttachments extends StatelessWidget {
                     indent: 52,
                     color: AppEntityTokens.borderFor(context),
                   ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: HyperPress(
-                        onTap: () => onOpen(file),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 0, 16),
-                          child: Row(
-                            children: [
-                              HyperIcon(
-                                file.isPdf
-                                    ? Icons.picture_as_pdf_outlined
-                                    : Icons.image_outlined,
-                                color: theme.colorScheme.primary,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  file.name,
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                ),
-                              ),
-                              HyperIcon(
-                                Icons.chevron_right_rounded,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
+                Tooltip(
+                  message: '预览原件或手工录入',
+                  child: HyperPreference(
+                    contentPadding: const EdgeInsets.only(left: 16, right: 6),
+                    leading: DocumentGlyph(
+                      color: file.isPdf
+                          ? const Color(0xFFFF6240)
+                          : const Color(0xFF2380EF),
+                      format: file.isPdf ? 'PDF' : 'IMG',
+                    ),
+                    title: Text(file.name, style: theme.textTheme.bodyLarge),
+                    onTap: () => onOpen(file),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        HyperIcon(
+                          Icons.chevron_right_rounded,
+                          size: 17,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                      ),
+                        HyperIconAction(
+                          tooltip: '移除${file.name}',
+                          onPressed: () => onRemove(file),
+                          icon: const HyperIcon(Icons.close_rounded, size: 18),
+                        ),
+                      ],
                     ),
-                    HyperIconAction(
-                      tooltip: '移除${file.name}',
-                      onPressed: () => onRemove(file),
-                      icon: const HyperIcon(Icons.close_rounded, size: 20),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ],
