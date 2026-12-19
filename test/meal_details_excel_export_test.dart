@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
+import 'package:receipt_tamer/data/services/archived_meal_details.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 
 void main() {
@@ -22,12 +23,14 @@ void main() {
     ];
     for (final skip in [false, true]) {
       final preview = MealDetailsSheet(rows, skipEmptyDays: skip);
-      final workbook = ZipDecoder().decodeBytes(
-        MealDetailsExportService.buildExcelBytes(
-          items: rows,
-          skipEmptyDays: skip,
-        ),
+      final bytes = MealDetailsExportService.buildExcelBytes(
+        items: rows,
+        skipEmptyDays: skip,
       );
+      final reopened = ArchivedMealDetails.decode(bytes);
+      expect(reopened.rows, preview.rows);
+      expect(reopened.totals, preview.totals);
+      final workbook = ZipDecoder().decodeBytes(bytes);
       final shared = _readZipText(workbook, 'xl/sharedStrings.xml');
       expect(shared.contains('2026年05月22日'), !skip);
       expect(preview.rows.length, skip ? 2 : 3);
@@ -39,6 +42,11 @@ void main() {
       final xml = _readZipText(workbook, 'xl/worksheets/sheet1.xml');
       expect(xml, contains('33.5'));
       expect(xml, contains('29.7'));
+      // Alter a stored total without changing its component amounts.
+      final changed = xml.replaceFirst('33.5', '33.6');
+      workbook.addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', changed));
+      final damaged = ZipEncoder().encode(workbook);
+      expect(() => ArchivedMealDetails.decode(damaged), throwsFormatException);
     }
   });
 

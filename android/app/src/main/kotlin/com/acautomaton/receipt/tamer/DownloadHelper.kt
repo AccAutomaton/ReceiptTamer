@@ -377,14 +377,17 @@ object DownloadHelper {
     }
 
     // Recheck the selected entry, then verify and restore the same private bytes.
-    fun stageSavedBackup(context: Context, subDir: String, name: String, uri: String): String? {
-        if (!subDir.matches(Regex("backup(?:/[0-9]{8})?")) ||
-            !name.endsWith(".zip", ignoreCase = true)) return null
+    fun stageSavedDocument(context: Context, subDir: String, name: String, uri: String): String? {
+        val suffix = name.substringAfterLast('.', "").lowercase()
+        if (!subDir.matches(Regex("(backup|materials)(?:/[0-9]{8})?"))) return null
+        if (subDir.startsWith("backup")) {
+            if (suffix != "zip") return null
+        } else if (suffix != "pdf" && suffix != "xlsx") return null
         val listed = listFilesInDirectory(context, subDir)
             .any { it["name"] == name && it["uri"] == uri }
         if (!listed) return null
 
-        val target = File.createTempFile("receipt_backup_", ".zip", context.cacheDir)
+        val target = File.createTempFile("receipt_document_", ".$suffix", context.cacheDir)
         try {
             requireNotNull(context.contentResolver.openInputStream(Uri.parse(uri))).use { source ->
                 target.outputStream().use { output -> source.copyTo(output) }

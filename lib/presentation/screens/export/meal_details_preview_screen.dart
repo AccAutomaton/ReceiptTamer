@@ -16,10 +16,12 @@ class MealDetailsPreviewScreen extends StatelessWidget {
     super.key,
     required this.sheet,
     required this.onShare,
+    this.onOpen,
   });
 
   final MealDetailsSheet sheet;
   final VoidCallback onShare;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +29,12 @@ class MealDetailsPreviewScreen extends StatelessWidget {
       appBar: HyperBar(
         title: const Text('用餐明细'),
         actions: [
+          if (onOpen case final open?)
+            HyperIconAction(
+              tooltip: '用其他应用打开',
+              icon: const HyperIcon(Icons.open_in_new),
+              onPressed: open,
+            ),
           HyperIconAction(
             tooltip: '分享表格',
             icon: const HyperIcon(Icons.share),

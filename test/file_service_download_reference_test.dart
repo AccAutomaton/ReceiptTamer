@@ -67,9 +67,7 @@ void main() {
             throw UnsupportedError(call.method);
         }
       });
-      await tester.pumpWidget(
-        const MaterialApp(home: SavedFilesScreen(initialSubDir: 'materials')),
-      );
+      await tester.pumpWidget(const MaterialApp(home: SavedFilesScreen()));
       await tester.pumpAndSettle();
       expect(find.text('2.0 KB · 2026/07/29 08:05'), findsOneWidget);
       expect(calls, isEmpty);

@@ -76,6 +76,7 @@ dependencies:
 
   # Archive (zip compression)
   archive: ^4.0.9
+  xml: ^6.6.1
 
   # PDF Rendering
   pdfrx: ^2.4.1

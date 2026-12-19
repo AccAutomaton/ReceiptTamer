@@ -61,9 +61,15 @@ class FullScreenImagePreview extends ReceiptImageViewer {
 
 /// Full screen PDF preview with PDFium-based rendering.
 class FullScreenPdfPreview extends StatefulWidget {
-  const FullScreenPdfPreview({super.key, required this.filePath, this.onShare});
+  const FullScreenPdfPreview({
+    super.key,
+    required this.filePath,
+    this.onShare,
+    this.onOpen,
+  });
   final String filePath;
   final VoidCallback? onShare;
+  final VoidCallback? onOpen;
 
   @override
   State<FullScreenPdfPreview> createState() => _FullScreenPdfPreviewState();
@@ -127,6 +133,12 @@ class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
       appBar: HyperBar(
         title: Text(_total > 1 ? 'PDF 预览  $_current / $_total' : 'PDF 预览'),
         actions: [
+          if (widget.onOpen case final open?)
+            HyperIconAction(
+              tooltip: '用其他应用打开',
+              icon: const HyperIcon(Icons.open_in_new),
+              onPressed: open,
+            ),
           if (exists)
             HyperIconAction(
               tooltip: '分享',

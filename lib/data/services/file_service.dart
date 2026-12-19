@@ -12,7 +12,7 @@ import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 import 'ledger_coordinator.dart';
 
-typedef SavedBackup = ({String subDir, DownloadedFileReference file});
+typedef SavedDocument = ({String subDir, DownloadedFileReference file});
 
 class DownloadedFileReference {
   final String path;
@@ -150,17 +150,18 @@ class FileService {
   }
 
   /// The platform checks the MediaStore entry and reads the content URI.
-  Future<String?> stageSavedBackup(SavedBackup source) async {
+  Future<String?> stageSavedDocument(SavedDocument source) async {
     final temp = await getTemporaryDirectory();
-    final staged = await _channel.invokeMethod<String>('stageSavedBackup', {
+    final staged = await _channel.invokeMethod<String>('stageSavedDocument', {
       'subDir': source.subDir,
       'fileUri': source.file.uri,
       'fileName': source.file.name,
     });
     if (staged == null) return null;
     if (!path.equals(temp.path, path.dirname(staged)) ||
-        !path.basename(staged).startsWith('receipt_backup_') ||
-        !staged.endsWith('.zip')) {
+        !path.basename(staged).startsWith('receipt_document_') ||
+        path.extension(staged) !=
+            path.extension(source.file.name).toLowerCase()) {
       return null;
     }
     return staged;

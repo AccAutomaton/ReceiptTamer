@@ -10,6 +10,18 @@ import 'package:syncfusion_flutter_xlsio/xlsio.dart';
 
 /// 本次生成的只读明细，工作簿与预览共用相同的日期范围、分摊值和逐列合计。
 class MealDetailsSheet {
+  static const columns = [
+    '日期',
+    '早餐实付',
+    '早餐发票',
+    '午餐实付',
+    '午餐发票',
+    '晚餐实付',
+    '晚餐发票',
+    '实付总额',
+    '发票总额',
+  ];
+
   MealDetailsSheet(List<DailyMealDetails> items, {bool skipEmptyDays = false})
     : rows = List.unmodifiable(
         skipEmptyDays ? items.where((day) => day.hasAnyMeal) : items,
@@ -224,15 +236,9 @@ class MealDetailsExportService {
       sheet.getRangeByIndex(1, 9).columnWidth = 12; // 发票总额
 
       // Create header row.
-      _setHeaderValue(sheet, 1, 1, '日期');
-      _setHeaderValue(sheet, 1, 2, '早餐实付');
-      _setHeaderValue(sheet, 1, 3, '早餐发票');
-      _setHeaderValue(sheet, 1, 4, '午餐实付');
-      _setHeaderValue(sheet, 1, 5, '午餐发票');
-      _setHeaderValue(sheet, 1, 6, '晚餐实付');
-      _setHeaderValue(sheet, 1, 7, '晚餐发票');
-      _setHeaderValue(sheet, 1, 8, '实付总额');
-      _setHeaderValue(sheet, 1, 9, '发票总额');
+      for (final (index, label) in MealDetailsSheet.columns.indexed) {
+        _setHeaderValue(sheet, 1, index + 1, label);
+      }
 
       for (var i = 0; i <= displayItems.length; i++) {
         final summary = i == displayItems.length;

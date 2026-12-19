@@ -14,7 +14,10 @@ import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 
 import '../../../core/services/log_config.dart';
 import '../../../core/services/log_service.dart';
+import '../../../data/services/archived_meal_details.dart';
 import '../../../data/services/file_service.dart';
+import '../../widgets/invoice/invoice_image_preview.dart';
+import 'meal_details_preview_screen.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/settings/backup_dialog.dart';
 
@@ -127,22 +130,86 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
     }
   }
 
+  String? _opening;
+
+  Future<void> _openExternally(DownloadedFileReference file) async {
+    final opened = await _fileService.openDownloadedFile(file);
+    if (!opened && mounted) AppNotice.error(context, '暂时无法用其他应用打开');
+  }
+
   Future<void> _open(SavedFile file) async {
+    if (_opening != null) return;
     final reference = DownloadedFileReference(
       name: file.name,
       uri: file.uri,
       path: file.path,
     );
-    if (_currentPath.split('/').first == 'backup' &&
-        file.name.toLowerCase().endsWith('.zip')) {
-      await showBackupDialog(
-        context,
-        source: (subDir: _currentPath, file: reference),
-      );
+    final source = (subDir: _currentPath, file: reference);
+    final group = _currentPath.split('/').first;
+    final ext = file.name.split('.').last.toLowerCase();
+    if (group == 'backup' && ext == 'zip') {
+      await showBackupDialog(context, source: source);
       return;
     }
-    final opened = await _fileService.openDownloadedFile(reference);
-    if (!opened && mounted) AppNotice.error(context, '暂时无法打开文件');
+    if (group != 'materials' || !const {'pdf', 'xlsx'}.contains(ext)) {
+      await _openExternally(reference);
+      return;
+    }
+
+    final generation = _generation;
+    bool active() =>
+        generation == _generation && ModalRoute.of(context)?.isCurrent == true;
+    setState(() => _opening = file.uri);
+    String? staged;
+    bool presented = false;
+    try {
+      staged = await _fileService.stageSavedDocument(source);
+      if (!mounted || !active()) return;
+      if (staged == null) {
+        AppNotice.error(
+          context,
+          '文件可能已被移动',
+          actionLabel: '刷新',
+          onAction: _loadContent,
+        );
+        return;
+      }
+
+      void open() => _openExternally(reference);
+      void share() => _shareFile(file);
+      final page = ext == 'xlsx'
+          ? MealDetailsPreviewScreen(
+              sheet: await ArchivedMealDetails.read(staged),
+              onOpen: open,
+              onShare: share,
+            )
+          : FullScreenPdfPreview(
+              filePath: staged,
+              onOpen: open,
+              onShare: share,
+            );
+      if (!mounted || !active()) return;
+      final route = MaterialPageRoute<void>(builder: (_) => page);
+      setState(() => _opening = null);
+      final shown = Navigator.of(context).push<void>(route);
+      presented = true;
+      await shown;
+      await route.completed;
+    } catch (_) {
+      if (mounted && active()) {
+        AppNotice.error(
+          context,
+          '无法预览这份文件',
+          actionLabel: '其他应用打开',
+          onAction: () => _openExternally(reference),
+        );
+      }
+    } finally {
+      if (staged != null) await _fileService.deleteTempFile(staged);
+      if (!presented && mounted && _opening == file.uri) {
+        setState(() => _opening = null);
+      }
+    }
   }
 
   Future<List<SavedDirectory>> _loadDirectories(String parentDir) async {
@@ -342,20 +409,34 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
 
   Widget _buildFileItem(SavedFile file, ThemeData theme) {
     return HyperPreference(
-      leading: switch (file.name.split('.').last.toLowerCase()) {
-        'pdf' => const DocumentGlyph(color: Color(0xFFEE5140)),
-        'xlsx' ||
-        'xls' => const DocumentGlyph(color: FeatureIcon.jade, format: 'XLS'),
-        'zip' => const DocumentGlyph(color: FeatureIcon.orange, format: 'ZIP'),
-        'jpg' ||
-        'jpeg' ||
-        'png' => const FeatureIcon(Icons.image, color: FeatureIcon.indigo),
-        'apk' => const FeatureIcon(Icons.android, color: FeatureIcon.jade),
-        _ => const FeatureIcon(
-          Icons.insert_drive_file,
-          color: FeatureIcon.blue,
-        ),
-      },
+      leading: _opening == file.uri
+          ? const SizedBox.square(
+              dimension: 32,
+              child: HyperProgress(semanticsLabel: '正在读取文件'),
+            )
+          : switch (file.name.split('.').last.toLowerCase()) {
+              'pdf' => const DocumentGlyph(color: Color(0xFFEE5140)),
+              'xlsx' || 'xls' => const DocumentGlyph(
+                color: FeatureIcon.jade,
+                format: 'XLS',
+              ),
+              'zip' => const DocumentGlyph(
+                color: FeatureIcon.orange,
+                format: 'ZIP',
+              ),
+              'jpg' || 'jpeg' || 'png' => const FeatureIcon(
+                Icons.image,
+                color: FeatureIcon.indigo,
+              ),
+              'apk' => const FeatureIcon(
+                Icons.android,
+                color: FeatureIcon.jade,
+              ),
+              _ => const FeatureIcon(
+                Icons.insert_drive_file,
+                color: FeatureIcon.blue,
+              ),
+            },
       onTap: () => _open(file),
       title: Text(file.name),
       detail: Text(

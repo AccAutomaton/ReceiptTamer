@@ -449,17 +449,17 @@ class MainActivity : FlutterActivity() {
                     val success = DownloadHelper.openFileManager(applicationContext, subDir)
                     result.success(success)
                 }
-                "stageSavedBackup" -> {
+                "stageSavedDocument" -> {
                     val dir = call.argument<String>("subDir").orEmpty()
                     val name = call.argument<String>("fileName").orEmpty()
                     val uri = call.argument<String>("fileUri").orEmpty()
                     val app = applicationContext
                     Thread {
                         try {
-                            result.success(DownloadHelper.stageSavedBackup(app, dir, name, uri))
+                            result.success(DownloadHelper.stageSavedDocument(app, dir, name, uri))
                         } catch (e: Exception) {
-                            LogHelper.w("FILE", "无法读取本机备份")
-                            result.error("READ_BACKUP_FAILED", "无法读取本机备份", null)
+                            LogHelper.w("FILE", "无法读取本机文件")
+                            result.error("READ_DOCUMENT_FAILED", "无法读取本机文件", null)
                         }
                     }.start()
                 }

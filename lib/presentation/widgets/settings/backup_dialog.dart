@@ -37,7 +37,7 @@ typedef _Archive = ({
 class BackupDialog extends ConsumerStatefulWidget {
   const BackupDialog({super.key, this.backupService, this.source});
 
-  final SavedBackup? source;
+  final SavedDocument? source;
 
   final BackupService? backupService;
 
@@ -162,7 +162,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
     if (mounted && !opened) AppNotice.error(context, '没有可打开 ZIP 的应用');
   }
 
-  Future<void> _restoreBackup([SavedBackup? source]) async {
+  Future<void> _restoreBackup([SavedDocument? source]) async {
     if (_isLoading) return;
     String? pickedCache;
     setState(() {
@@ -174,7 +174,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
       final String fileName;
       final String zipPath;
       if (source != null) {
-        final staged = await FileService().stageSavedBackup(source);
+        final staged = await FileService().stageSavedDocument(source);
         if (staged == null) {
           _showErrorDialog('无法读取备份', '文件已移动或不可用，请刷新目录后重试。');
           return;
@@ -445,7 +445,7 @@ class _BackupDialogState extends ConsumerState<BackupDialog> {
 Future<void> showBackupDialog(
   BuildContext context, {
   BackupService? backupService,
-  SavedBackup? source,
+  SavedDocument? source,
 }) async {
   final directory = await showDialog<String>(
     context: context,

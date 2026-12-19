@@ -52,6 +52,40 @@ void main() {
   });
 
   test(
+    'archive staging is scoped to an owned copy with the matching extension',
+    () async {
+      const doc = (
+        subDir: 'materials/20261220',
+        file: DownloadedFileReference(
+          path: '/Download/a.pdf',
+          name: 'a.pdf',
+          uri: 'content://media/external/downloads/34',
+        ),
+      );
+      final staged = p.join(tempDir.path, 'receipt_document_123.pdf');
+      var result = staged;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(storageChannel, (call) async {
+            expect(call.method, 'stageSavedDocument');
+            expect(call.arguments, {
+              'subDir': doc.subDir,
+              'fileName': 'a.pdf',
+              'fileUri': doc.file.uri,
+            });
+            return result;
+          });
+      final files = FileService();
+      expect(await files.stageSavedDocument(doc), staged);
+      result = p.join(docsDir.path, 'receipt_document_123.pdf');
+      expect(await files.stageSavedDocument(doc), isNull);
+      result = p.join(tempDir.path, 'receipt_document_123.zip');
+      expect(await files.stageSavedDocument(doc), isNull);
+      result = p.join(tempDir.path, 'other.pdf');
+      expect(await files.stageSavedDocument(doc), isNull);
+    },
+  );
+
+  test(
     'model download cache is counted as cache storage and cleaned as temp files',
     () async {
       final downloadDir = Directory(
