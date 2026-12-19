@@ -1,290 +1,190 @@
-import 'dart:math';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
-/// Storage type definition
+import '../../../data/services/file_service.dart';
+import 'feature_icon.dart';
+
 enum StorageType {
-  images('图片', Colors.blue),
-  pdfs('PDF', Colors.red),
-  data('数据', Colors.green),
-  model('模型', Colors.purple),
-  cache('缓存', Colors.orange);
+  images('图片', FeatureIcon.blue),
+  pdfs('PDF', Color(0xFFEF5057)),
+  data('账本', FeatureIcon.jade),
+  model('模型', FeatureIcon.indigo),
+  assistant('助手', Color(0xFF089CBF)),
+  inbox('待导入', Color(0xFFC855AE)),
+  cache('缓存', FeatureIcon.orange);
 
   final String label;
   final Color color;
-
   const StorageType(this.label, this.color);
 }
 
-/// Storage ring chart widget
-/// Displays storage usage as a donut chart with total size in the center
-/// Uses non-linear scaling to ensure small values are visible
+/// Keep the actual proportions. Small items are still listed in the legend.
 class StorageRingChart extends StatelessWidget {
+  const StorageRingChart({
+    super.key,
+    required this.storageData,
+    this.size = 168,
+    this.strokeWidth = 15,
+    this.spacing = 2,
+  });
+
   final Map<String, int> storageData;
   final double size;
   final double strokeWidth;
   final double spacing;
-  /// Minimum sweep angle for non-zero values (in radians)
-  /// Ensures small values are visible even with large values present
-  static const double _minSweepAngle = 0.15; // ~8.6 degrees
-
-  const StorageRingChart({
-    super.key,
-    required this.storageData,
-    this.size = 200,
-    this.strokeWidth = 20,
-    this.spacing = 2,
-  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    // Calculate total
-    final total = storageData.values.fold(0, (sum, value) => sum + value);
-
-    // Build segments list
-    final segments = _buildSegments();
-
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _RingChartPainter(
-          segments: segments,
-          strokeWidth: strokeWidth,
-          spacing: spacing,
-          backgroundColor: colorScheme.surfaceContainerHighest,
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _formatSize(total),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
+    final total = storageData.values.fold(0, (a, b) => a + b);
+    final amount = FileService().formatFileSize(total);
+    return Semantics(
+      label: '总计 $amount',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: size,
+        child: CustomPaint(
+          painter: _UsagePainter(
+            storageData,
+            total,
+            strokeWidth,
+            spacing,
+            theme.colorScheme.surfaceContainerHighest,
+          ),
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(strokeWidth + 10),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      amount,
+                      maxLines: 1,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '总计',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                '总计',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
-
-  List<_ChartSegment> _buildSegments() {
-    final segments = <_ChartSegment>[];
-
-    // Count non-zero values
-    final nonZeroCount = storageData.values.where((v) => v > 0).length;
-    if (nonZeroCount == 0) return segments;
-
-    final total = storageData.values.fold(0, (sum, value) => sum + value);
-    if (total == 0) return segments;
-
-    // Calculate total reserved angle for minimum sweeps
-    final totalMinAngle = nonZeroCount * _minSweepAngle;
-    // Remaining angle to distribute proportionally
-    final remainingAngle = (2 * pi) - totalMinAngle;
-    // Total value to distribute proportionally
-    final totalValue = total;
-
-    for (final type in StorageType.values) {
-      final value = storageData[type.name] ?? 0;
-      if (value > 0) {
-        // Non-linear scaling: minimum angle + proportional angle
-        final proportionalAngle = (value / totalValue) * remainingAngle;
-        final sweepAngle = _minSweepAngle + proportionalAngle;
-
-        segments.add(_ChartSegment(
-          value: value,
-          displayAngle: sweepAngle,
-          color: type.color,
-          label: type.label,
-        ));
-      }
-    }
-
-    return segments;
-  }
-
-  String _formatSize(int bytes) {
-    if (bytes < 1024) {
-      return '$bytes B';
-    } else if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    } else if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    } else {
-      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-    }
-  }
 }
 
-/// Chart segment data
-class _ChartSegment {
-  final int value;
-  final double displayAngle;
-  final Color color;
-  final String label;
-
-  _ChartSegment({
-    required this.value,
-    required this.displayAngle,
-    required this.color,
-    required this.label,
-  });
-}
-
-/// Custom painter for ring chart
-class _RingChartPainter extends CustomPainter {
-  final List<_ChartSegment> segments;
-  final double strokeWidth;
+class _UsagePainter extends CustomPainter {
+  _UsagePainter(this.data, this.total, this.stroke, this.spacing, this.track);
+  final Map<String, int> data;
+  final int total;
+  final double stroke;
   final double spacing;
-  final Color backgroundColor;
-
-  _RingChartPainter({
-    required this.segments,
-    required this.strokeWidth,
-    required this.spacing,
-    required this.backgroundColor,
-  });
+  final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.width - strokeWidth) / 2;
-
-    // Draw background ring
-    final bgPaint = Paint()
-      ..color = backgroundColor
+    final center = size.center(Offset.zero);
+    final radius = (size.shortestSide - stroke) / 2;
+    if (radius <= 0) return;
+    final brush = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.butt;
-
-    canvas.drawCircle(center, radius, bgPaint);
-
-    if (segments.isEmpty) return;
-
-    // Draw segments using pre-calculated display angles
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    double startAngle = -pi / 2; // Start from top
-
-    for (final segment in segments) {
-      final sweepAngle = segment.displayAngle;
-
-      // Account for spacing between segments
-      final adjustedSweep = sweepAngle - (spacing / radius);
-
-      if (adjustedSweep > 0) {
-        // Draw the arc with flat ends
-        final paint = Paint()
-          ..color = segment.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth
-          ..strokeCap = StrokeCap.butt;
-
-        canvas.drawArc(
-          rect,
-          startAngle,
-          adjustedSweep,
-          false,
-          paint,
-        );
-      }
-
-      startAngle += sweepAngle;
+      ..strokeWidth = stroke;
+    if (total == 0) {
+      canvas.drawCircle(center, radius, brush..color = track);
+      return;
+    }
+    final bounds = Rect.fromCircle(center: center, radius: radius);
+    var angle = -math.pi / 2;
+    for (final type in StorageType.values) {
+      final value = data[type.name] ?? 0;
+      if (value <= 0) continue;
+      final sweep = 2 * math.pi * value / total;
+      final gap = value == total
+          ? 0.0
+          : math.min(spacing / radius, sweep * .18);
+      canvas.drawArc(
+        bounds,
+        angle + gap / 2,
+        sweep - gap,
+        false,
+        brush..color = type.color,
+      );
+      angle += sweep;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RingChartPainter oldDelegate) {
-    return segments != oldDelegate.segments ||
-        strokeWidth != oldDelegate.strokeWidth ||
-        spacing != oldDelegate.spacing ||
-        backgroundColor != oldDelegate.backgroundColor;
-  }
+  bool shouldRepaint(_UsagePainter old) =>
+      data != old.data ||
+      total != old.total ||
+      stroke != old.stroke ||
+      spacing != old.spacing ||
+      track != old.track;
 }
 
-/// Storage legend widget
 class StorageLegend extends StatelessWidget {
+  const StorageLegend({super.key, required this.storageData});
   final Map<String, int> storageData;
-
-  const StorageLegend({
-    super.key,
-    required this.storageData,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: StorageType.values.map((type) {
-        final value = storageData[type.name] ?? 0;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: _LegendItem(
-            color: type.color,
-            label: type.label,
-            value: _formatSize(value),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  String _formatSize(int bytes) {
-    if (bytes < 1024) {
-      return '$bytes B';
-    } else if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    } else if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    } else {
-      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-    }
-  }
-}
-
-class _LegendItem extends StatelessWidget {
-  final Color color;
-  final String label;
-  final String value;
-
-  const _LegendItem({
-    required this.color,
-    required this.label,
-    required this.value,
-  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Row(
+    final files = FileService();
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(3),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '$label: $value',
-          style: theme.textTheme.bodySmall,
-        ),
+        for (final type in StorageType.values)
+          if (storageData.containsKey(type.name))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: MergeSemantics(
+                child: Row(
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: type.color,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox.square(dimension: 10),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          Text(type.label, style: theme.textTheme.bodyMedium),
+                          Text(
+                            files.formatFileSize(storageData[type.name]!),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
       ],
     );
   }

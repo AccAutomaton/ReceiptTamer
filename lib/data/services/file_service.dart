@@ -11,6 +11,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 import 'ledger_coordinator.dart';
+import 'share_handler_service.dart';
 
 typedef SavedDocument = ({String subDir, DownloadedFileReference file});
 
@@ -416,22 +417,22 @@ class FileService {
     }
   }
 
-  /// Get directory size in bytes
   Future<int> getDirectorySize(String dirPath) async {
-    try {
-      final dir = Directory(dirPath);
-      if (!await dir.exists()) return 0;
-
-      int totalSize = 0;
-      await for (final entity in dir.list(recursive: true)) {
-        if (entity is File) {
-          totalSize += await entity.length();
-        }
+    final dir = Directory(dirPath);
+    if (!await dir.exists()) return 0;
+    int totalSize = 0;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        totalSize += await _sizeIfPresent(entity);
       }
-      return totalSize;
-    } catch (e) {
-      return 0;
     }
+    return totalSize;
+  }
+
+  // A thumbnail or database sidecar can disappear during the scan.
+  Future<int> _sizeIfPresent(File file) async {
+    final stat = await file.stat();
+    return stat.type == FileSystemEntityType.file ? stat.size : 0;
   }
 
   /// Get file extension
@@ -513,75 +514,52 @@ class FileService {
     }
   }
 
-  /// Clean up temporary files
-  /// Includes: temp directory, file_picker cache, backup temp files
-  Future<int> cleanTempFiles() => LedgerCoordinator.run(() async {
-    int deletedCount = 0;
+  Future<int> cleanTempFiles() async => (await clearCache()).deleted;
 
-    try {
-      final tempDir = await getTemporaryDirectory();
-
-      // Clean temp directory recursively
-      deletedCount += await _cleanDirectoryRecursively(tempDir);
-
-      // Also clean any backup temp files in app documents directory
-      final appDir = await getAppDirectory();
-      final backupTempFile = File(path.join(appDir.path, 'temp_restore.db'));
-      if (await backupTempFile.exists()) {
-        try {
-          await backupTempFile.delete();
-          deletedCount++;
-        } catch (e) {
-          // Ignore
-        }
-      }
-    } catch (e) {
-      // Ignore errors
-    }
-
-    return deletedCount;
-  });
-
-  /// Clean a directory recursively, including all subdirectories
-  Future<int> _cleanDirectoryRecursively(Directory dir) async {
-    int deletedCount = 0;
-
-    try {
-      if (!await dir.exists()) return 0;
-
-      await for (final entity in dir.list()) {
-        if (entity is File) {
+  /// Stay inside the cache, including when an entry links to a ledger file.
+  Future<({int deleted, int failed})> clearCache() =>
+      LedgerCoordinator.run(() async {
+        var deleted = 0;
+        var failed = 0;
+        Future<void> removeFile(File file) async {
           try {
-            await entity.delete();
-            deletedCount++;
-          } catch (e) {
-            // Skip files that can't be deleted (may be in use)
+            await file.delete();
+            deleted++;
+          } on FileSystemException {
+            if (await file.exists()) failed++;
           }
-        } else if (entity is Directory) {
-          // Recursively clean subdirectories
-          deletedCount += await _cleanDirectoryRecursively(entity);
-          // Try to delete empty directory
+        }
+
+        Future<void> removeContents(Directory dir) async {
           try {
-            if (await entity.exists()) {
-              final contents = await entity.list().toList();
-              if (contents.isEmpty) {
-                await entity.delete();
+            await for (final entity in dir.list(followLinks: false)) {
+              if (entity is File) {
+                await removeFile(entity);
+              } else if (entity is Directory) {
+                await removeContents(entity);
+                try {
+                  if (await entity.exists() &&
+                      await entity.list(followLinks: false).isEmpty) {
+                    await entity.delete();
+                  }
+                } on FileSystemException {
+                  // Removing empty directories is optional.
+                }
               }
             }
-          } catch (e) {
-            // Ignore
+          } on FileSystemException {
+            if (await dir.exists()) failed++;
           }
         }
-      }
-    } catch (e) {
-      // Ignore errors
-    }
 
-    return deletedCount;
-  }
+        await removeContents(await getTemporaryDirectory());
+        final appDir = await getAppDirectory();
+        final oldRestore = File(path.join(appDir.path, 'temp_restore.db'));
+        if (await oldRestore.exists()) await removeFile(oldRestore);
+        return (deleted: deleted, failed: failed);
+      });
 
-  /// Delete a file if it's in the temporary directory
-  /// Returns true if file was deleted, false otherwise
+  /// Remove one staged file.
   Future<bool> deleteTempFile(String filePath) async {
     try {
       final tempDir = await getTemporaryDirectory();
@@ -599,61 +577,42 @@ class FileService {
   }
 
   /// Get app storage usage info
-  /// Returns a map with storage sizes for: images, pdfs, data, model, cache
+  /// App-managed data only. Public downloads and the installed app are excluded.
   Future<Map<String, int>> getStorageUsage() async {
     final appDir = await getAppDirectory();
-    final imagesDir = await getImagesDirectory();
-    final pdfsDir = await getPdfsDirectory();
-
-    // Database size
+    final files = await getFilesDirPath();
+    final temp = await getTemporaryDirectory();
     final dbPath = await _getDatabasePath();
-    int dbSize = 0;
+    var database = 0;
     if (dbPath != null) {
-      final dbFile = File(dbPath);
-      if (await dbFile.exists()) {
-        dbSize = await dbFile.length();
+      for (final suffix in ['', '-wal', '-shm', '-journal']) {
+        database += await _sizeIfPresent(File('$dbPath$suffix'));
       }
     }
-
-    // Model size (stored in Android filesDir/qwen3.5-0.8b/)
-    // Flutter's getApplicationDocumentsDirectory() returns app_flutter/,
-    // but Android's filesDir is files/
-    final modelSize = await _getModelSize(appDir.path);
-
-    // Cache size
-    final tempDir = await getTemporaryDirectory();
-    final cacheSize = await getDirectorySize(tempDir.path);
-
-    // Image and PDF sizes
-    final imagesSize = await getDirectorySize(imagesDir.path);
-    final pdfsSize = await getDirectorySize(pdfsDir.path);
-
+    final history = await getDirectorySize(
+      path.join(appDir.path, 'assistant_history'),
+    );
+    final tasks = await getDirectorySize(path.join(files, 'assistant_tasks'));
+    var inbox = 0;
+    final pending = ShareHandlerService().sharedMediaNotifier.value;
+    if (pending != null) {
+      for (final item in pending) {
+        inbox += await _sizeIfPresent(File(item.path));
+      }
+    }
     return {
-      'images': imagesSize,
-      'pdfs': pdfsSize,
-      'data': dbSize,
-      'model': modelSize,
-      'cache': cacheSize,
+      'images': await getDirectorySize((await getImagesDirectory()).path),
+      'pdfs': await getDirectorySize((await getPdfsDirectory()).path),
+      'data': database,
+      'model': await getDirectorySize(path.join(files, 'qwen3.5-0.8b')),
+      if (history + tasks > 0) 'assistant': history + tasks,
+      if (inbox > 0) 'inbox': inbox,
+      'cache':
+          await getDirectorySize(temp.path) +
+          await _sizeIfPresent(File(path.join(appDir.path, 'temp_restore.db'))),
     };
   }
 
-  /// Get model directory size
-  /// Model is stored in Android's filesDir (not app_flutter)
-  Future<int> _getModelSize(String flutterDocPath) async {
-    try {
-      final filesDirPath = await getFilesDirPath();
-
-      final modelDirPath = path.join(filesDirPath, 'qwen3.5-0.8b');
-      logService.d(LogConfig.moduleFile, '模型目录路径: $modelDirPath');
-
-      return await getDirectorySize(modelDirPath);
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '获取模型大小失败', e, stackTrace);
-      return 0;
-    }
-  }
-
-  /// Get database file path
   Future<String?> _getDatabasePath() async {
     try {
       // Use sqflite's getDatabasesPath

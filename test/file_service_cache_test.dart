@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/data/services/model_asset_service.dart';
 
 void main() {
@@ -119,6 +120,31 @@ void main() {
       expect(await files.stageSavedDocument(doc), isNull);
     },
   );
+
+  test('助手原件、待办和分享单独统计，清空缓存保留这些文件', () async {
+    final history = Directory(p.join(docsDir.path, 'assistant_history'))
+      ..createSync();
+    final tasks = Directory(p.join(filesDir.path, 'assistant_tasks'))
+      ..createSync();
+    final staged = File(p.join(rootDir.path, 'shared.pdf'))
+      ..writeAsBytesSync([2, 3, 4]);
+    final share = ShareHandlerService().sharedMediaNotifier;
+    addTearDown(() => share.value = null);
+    share.value = [
+      SharedMediaItem(path: staged.path, type: SharedMediaType.file),
+    ];
+    File(p.join(history.path, 'proof.jpg')).writeAsBytesSync([1, 2]);
+    File(p.join(tasks.path, 'run.json')).writeAsBytesSync([1, 2, 3, 4]);
+    File(p.join(tempDir.path, 'temporary')).writeAsBytesSync([1, 2]);
+    File(p.join(docsDir.path, 'temp_restore.db')).writeAsBytesSync([1]);
+    final service = FileService();
+    final initial = await service.getStorageUsage();
+    expect(initial['assistant'], 6);
+    expect(initial['inbox'], 3);
+    expect(initial['cache'], 3);
+    expect(await service.clearCache(), (deleted: 2, failed: 0));
+    expect(await service.getStorageUsage(), {...initial, 'cache': 0});
+  });
 
   test(
     'model download cache is counted as cache storage and cleaned as temp files',
