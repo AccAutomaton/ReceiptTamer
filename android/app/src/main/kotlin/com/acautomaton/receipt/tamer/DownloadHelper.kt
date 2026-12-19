@@ -1,6 +1,7 @@
 package com.acautomaton.receipt.tamer
 
-import android.app.Activity
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -116,43 +117,40 @@ object DownloadHelper {
         }
     }
 
-    /**
-     * 打开文件管理器
-     * 注意：Android DocumentsUI 不支持直接导航到特定深层目录
-     * 此方法尝试打开 Downloads 应用或系统文件管理器
-     *
-     * @param context Application context
-     * @param subDir 子目录路径（仅用于日志记录）
-     * @return 是否成功启动
-     */
+    /** 优先在系统文件管理器中定位到实际存在的目录，首次导出前退回上级。 */
     fun openFileManager(context: Context, subDir: String = ""): Boolean {
-        val targetPath = getDownloadDirectoryPath(subDir)
-        LogHelper.i("FILE", "目标目录: $targetPath")
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val root = File(downloads, BASE_DIR)
+        val requested = File(root, subDir)
+        val directory = when {
+            requested.isDirectory -> requested
+            root.isDirectory -> root
+            else -> downloads
+        }
+        val relative = directory.relativeTo(downloads).invariantSeparatorsPath
+        val path = listOf(Environment.DIRECTORY_DOWNLOADS, relative)
+            .filter(String::isNotEmpty).joinToString("/")
+        val uri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:$path"
+        )
+        val showFolder = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+        }
+        if (tryStart(context, showFolder)) return true
+        if (tryOpenFileManagerWithPath(context, directory.absolutePath)) return true
+        return tryStart(context, Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+    }
 
+    // Android 的软件包可见性限制可能使 resolveActivity 返回空，即使目标支持该操作。
+    private fun tryStart(context: Context, intent: Intent): Boolean {
         return try {
-            // 方式1: 尝试打开厂商文件管理器（部分厂商支持路径参数）
-            val fmSuccess = tryOpenFileManagerWithPath(context, targetPath)
-            if (fmSuccess) {
-                LogHelper.i("FILE", "使用厂商文件管理器打开成功")
-                return true
-            }
-
-            // 方式2: 打开 Downloads 应用（显示下载列表）
-            val downloadsIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(null, "vnd.android.cursor.dir/download")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-
-            if (downloadsIntent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(downloadsIntent)
-                LogHelper.i("FILE", "打开 Downloads 应用成功")
-                return true
-            }
-
-            LogHelper.w("FILE", "无法打开文件管理器")
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: ActivityNotFoundException) {
+            LogHelper.d("FILE", "系统没有对应的处理程序")
             false
-        } catch (e: Exception) {
-            LogHelper.e("FILE", "打开文件管理器失败: ${e.message}", e)
+        } catch (_: SecurityException) {
+            LogHelper.w("FILE", "系统拒绝打开文件或目录")
             false
         }
     }
@@ -179,7 +177,7 @@ object DownloadHelper {
                     intent.putExtra(fm.second, targetPath)
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     context.startActivity(intent)
-                    LogHelper.i("FILE", "启动 ${fm.first} 成功，路径: $targetPath")
+                    LogHelper.i("FILE", "已打开文件管理器")
                     return true
                 }
             } catch (e: Exception) {
@@ -619,14 +617,7 @@ object DownloadHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
-            if (chooser.resolveActivity(context.packageManager) != null) {
-                context.startActivity(chooser)
-                LogHelper.i("FILE", "分享文件成功: $fileUri")
-                true
-            } else {
-                LogHelper.w("FILE", "无法分享文件")
-                false
-            }
+            tryStart(context, chooser)
         } catch (e: Exception) {
             LogHelper.e("FILE", "分享文件失败: ${e.message}", e)
             false
@@ -645,14 +636,7 @@ object DownloadHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                LogHelper.i("FILE", "打开已保存文件成功: $fileUri")
-                true
-            } else {
-                LogHelper.w("FILE", "没有可打开该文件的应用: $fileUri")
-                false
-            }
+            tryStart(context, intent)
         } catch (e: Exception) {
             LogHelper.e("FILE", "打开已保存文件失败: ${e.message}", e)
             false
@@ -688,14 +672,7 @@ object DownloadHelper {
             val chooser = Intent.createChooser(intent, "分享报销材料").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (chooser.resolveActivity(context.packageManager) != null) {
-                context.startActivity(chooser)
-                LogHelper.i("FILE", "批量分享文件成功: ${uris.size} 个")
-                true
-            } else {
-                LogHelper.w("FILE", "无法批量分享文件")
-                false
-            }
+            tryStart(context, chooser)
         } catch (e: Exception) {
             LogHelper.e("FILE", "批量分享文件失败: ${e.message}", e)
             false
