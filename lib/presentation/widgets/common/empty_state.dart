@@ -174,8 +174,8 @@ class EmptySearchResults extends StatelessWidget {
     return EmptyState(
       icon: Icons.search_off,
       title: '无匹配结果',
-      subtitle: '请调整搜索条件',
       actionLabel: '清除搜索',
+      actionIcon: Icons.clear_rounded,
       onAction: onClear,
     );
   }
@@ -194,6 +194,7 @@ class EmptyError extends StatelessWidget {
       icon: Icons.error_outline,
       title: '加载失败',
       subtitle: message,
+      actionIcon: Icons.refresh_rounded,
       actionLabel: onRetry != null ? '重试' : null,
       onAction: onRetry,
     );
@@ -210,8 +211,9 @@ class EmptyNetwork extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmptyState(
       icon: Icons.cloud_off,
-      title: '网络连接失败',
-      subtitle: '请检查网络设置后重试',
+      title: onRetry == null ? '网络连接失败，请检查网络设置' : '网络连接失败',
+      actionIcon: Icons.refresh_rounded,
+      actionHint: '检查网络设置后重试',
       actionLabel: '重试',
       onAction: onRetry,
     );

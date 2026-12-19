@@ -38,7 +38,7 @@ extension on _ReimbursementExportBasis {
     _ReimbursementExportBasis.invoices => '按发票导出',
   };
 
-  String get subtitle => switch (this) {
+  String get selectionRule => switch (this) {
     _ReimbursementExportBasis.orders => '同票订单一并选中',
     _ReimbursementExportBasis.invoices => '关联订单自动带入',
   };
@@ -358,6 +358,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                       bottomClearance: contentPadding.bottom,
                       state: orderState,
                       onRefresh: _refresh,
+                      onClearDate: _clearDateRange,
                       onToggle: _toggleOrder,
                     )
                   : _InvoiceSelectionLedger(
@@ -365,6 +366,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                       bottomClearance: contentPadding.bottom,
                       state: invoiceState,
                       onRefresh: _refresh,
+                      onClearDate: _clearDateRange,
                       onToggle: _toggleInvoice,
                     ),
             ),
@@ -400,7 +402,9 @@ class _ReimbursementTitleBar extends StatelessWidget {
             alignment: Alignment.topCenter,
             child: Padding(
               padding: EdgeInsets.only(top: pickerTop),
-              child: _BasisPickerCard(current: basis),
+              child: SingleChildScrollView(
+                child: _BasisPickerCard(current: basis),
+              ),
             ),
           ),
         );
@@ -506,8 +510,8 @@ class _BasisPickerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = (MediaQuery.sizeOf(context).width - 48)
-        .clamp(220.0, 252.0)
+    final width = (MediaQuery.sizeOf(context).width - 32)
+        .clamp(220.0, 340.0)
         .toDouble();
 
     return Material(
@@ -580,26 +584,23 @@ class _BasisMenuOption extends StatelessWidget {
             child: Row(
               children: [
                 Icon(option.icon, size: 20, color: foreground),
-                const SizedBox(width: 11),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 4,
                     children: [
                       Text(
                         option.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: foreground,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 1),
                       Text(
-                        option.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        option.selectionRule,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: selected
                               ? primary.withValues(alpha: 0.78)
@@ -904,12 +905,14 @@ class _OrderSelectionLedger extends StatelessWidget {
     required this.bottomClearance,
     required this.state,
     required this.onRefresh,
+    required this.onClearDate,
     required this.onToggle,
   });
 
   final ExportState state;
   final double bottomClearance;
   final Future<void> Function() onRefresh;
+  final VoidCallback onClearDate;
   final ValueChanged<int> onToggle;
 
   @override
@@ -938,10 +941,15 @@ class _OrderSelectionLedger extends StatelessWidget {
       return _ScrollableStatus(
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
-        child: const EmptyState(
+        child: EmptyState(
           icon: Icons.receipt_long_outlined,
-          title: '暂无订单',
-          subtitle: '添加订单并关联发票后即可导出',
+          title: state.hasDateRange ? '所选日期内无订单' : '暂无订单',
+          actionLabel: state.hasDateRange ? '查看全部日期' : '添加订单',
+          actionIcon: state.hasDateRange ? Icons.date_range_rounded : Icons.add,
+          actionHint: state.hasDateRange ? null : '订单关联发票后即可导出',
+          onAction: state.hasDateRange
+              ? onClearDate
+              : () => context.push('/orders/new'),
         ),
       );
     }
@@ -1035,12 +1043,14 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     required this.bottomClearance,
     required this.state,
     required this.onRefresh,
+    required this.onClearDate,
     required this.onToggle,
   });
 
   final InvoiceExportState state;
   final double bottomClearance;
   final Future<void> Function() onRefresh;
+  final VoidCallback onClearDate;
   final ValueChanged<int> onToggle;
 
   @override
@@ -1069,10 +1079,15 @@ class _InvoiceSelectionLedger extends StatelessWidget {
       return _ScrollableStatus(
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
-        child: const EmptyState(
+        child: EmptyState(
           icon: Icons.description_outlined,
-          title: '暂无发票',
-          subtitle: '添加发票并关联订单后即可导出',
+          title: state.hasDateRange ? '所选日期内无发票' : '暂无发票',
+          actionLabel: state.hasDateRange ? '查看全部日期' : '添加发票',
+          actionIcon: state.hasDateRange ? Icons.date_range_rounded : Icons.add,
+          actionHint: state.hasDateRange ? null : '发票关联订单后即可导出',
+          onAction: state.hasDateRange
+              ? onClearDate
+              : () => context.push('/invoices/new'),
         ),
       );
     }

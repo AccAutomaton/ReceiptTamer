@@ -235,11 +235,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     // Empty state (no releases)
     if (_releases.isEmpty && !_isLoading && !_isRefreshing) {
       return Center(
-        child: EmptyState(
-          icon: Icons.history_outlined,
-          title: '暂无发布记录',
-          subtitle: 'GitHub 仓库暂无版本发布',
-        ),
+        child: EmptyState(icon: Icons.history_outlined, title: 'GitHub 暂无发布记录'),
       );
     }
 

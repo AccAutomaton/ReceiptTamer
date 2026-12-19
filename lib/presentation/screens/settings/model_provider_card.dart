@@ -326,12 +326,36 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               _usage(theme, _month ? account.month : account.today),
               const SizedBox(height: 14),
               const Divider(),
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 17,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        [
+                          '云端识别将替代本地模型，默认只发送本机提取的文字。',
+                          if (account.supportsImages) '图片需另行授权，PDF 只发送文字。',
+                        ].join(),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 value: widget.recognition,
                 onChanged: _enabled ? widget.onRecognitionChanged : null,
                 title: const Text('用于订单和发票识别'),
-                subtitle: const Text('启用后替代本地模型。默认只发送本机提取的文字。'),
               ),
               if (widget.recognition && account.supportsImages)
                 SwitchListTile.adaptive(
@@ -339,7 +363,6 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                   value: widget.sendImages,
                   onChanged: _enabled ? widget.onImagesChanged : null,
                   title: const Text('直接发送图片'),
-                  subtitle: const Text('上传图片需单独授权。PDF 只发送提取的文字。'),
                 ),
               Align(
                 alignment: Alignment.centerLeft,

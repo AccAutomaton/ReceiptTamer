@@ -272,6 +272,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 icon: Icons.tune_outlined,
                 color: FeatureIcon.indigo,
                 title: '模型管理',
+                hint: '本地识别、模型供应商和用量',
                 onTap: () => context.push('/settings/model-management'),
               ),
               _buildListTile(
@@ -279,6 +280,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 icon: Icons.storage_outlined,
                 color: FeatureIcon.blue,
                 title: '存储管理',
+                hint: '存储占用、缓存与数据',
                 onTap: () => context.push('/settings/storage'),
               ),
               _buildListTile(
@@ -286,6 +288,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 icon: Icons.backup_outlined,
                 color: FeatureIcon.jade,
                 title: '备份与还原',
+                hint: '备份或恢复应用数据',
                 onTap: () => showBackupDialog(context),
               ),
               _buildListTile(
@@ -293,6 +296,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 icon: Icons.cleaning_services_outlined,
                 color: FeatureIcon.orange,
                 title: '数据清理',
+                hint: '清理订单或发票',
                 onTap: () => context.push('/settings/cleanup'),
               ),
             ]),
@@ -487,13 +491,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     required IconData icon,
     required Color color,
     required String title,
+    String? hint,
     Widget? trailing,
     VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return ListTile(
+    final tile = ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       minLeadingWidth: 34,
       horizontalTitleGap: 14,
@@ -510,5 +515,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               : null),
       onTap: onTap,
     );
+    return hint == null ? tile : Tooltip(message: hint, child: tile);
   }
 }

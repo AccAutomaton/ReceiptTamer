@@ -10,6 +10,7 @@ import '../../../data/services/model_asset_service.dart';
 import '../../../data/services/deepseek_adapter.dart';
 import '../../providers/ocr_provider.dart';
 import '../../widgets/common/app_notice.dart';
+import '../../widgets/common/feature_icon.dart';
 import 'model_provider_card.dart';
 import '../../widgets/common/scroll_edge_fog.dart';
 
@@ -494,32 +495,41 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
                   : (value) => _toggleBackend(LlmBackendType.localMnn, value),
             ),
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_isLoading)
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  _buildStatusBadge(status),
-                const SizedBox(width: 10),
-                Expanded(child: Text(_statusDescription(status))),
-              ],
-            ),
-            const SizedBox(height: 14),
             _buildInfoRow('模型名称', _llmConfig.local.modelName),
-            const SizedBox(height: 8),
-            _buildInfoRow('安装状态', _statusLabel(status)),
-            const SizedBox(height: 8),
+            if (_isLoading)
+              const LinearProgressIndicator(semanticsLabel: '正在检查本地模型状态')
+            else
+              _buildInfoRow(
+                '安装状态',
+                switch (status?.state) {
+                  ModelAssetState.installed => '已安装 · 文件完整',
+                  ModelAssetState.downloading => '下载中',
+                  ModelAssetState.missing => '未安装',
+                  ModelAssetState.invalid => '需修复',
+                  null => '无法读取',
+                },
+                color: switch (status?.state) {
+                  ModelAssetState.installed => AppPalette.successMuted,
+                  ModelAssetState.invalid ||
+                  null => Theme.of(context).colorScheme.error,
+                  _ => null,
+                },
+              ),
+            if (!_isLoading && status?.state == ModelAssetState.invalid)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  status!.errorMessage ?? '模型文件不完整，请重新安装。',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             _buildInfoRow(
               '占用空间',
-              (status?.sizeBytes ?? 0) > 0
-                  ? _fileService.formatFileSize(status!.sizeBytes)
-                  : '0 B',
+              status == null
+                  ? '—'
+                  : _fileService.formatFileSize(status.sizeBytes),
             ),
+            if (!installed) _buildInfoRow('安装方式', '在线下载或导入 ZIP'),
             const SizedBox(height: 16),
             if (!installed)
               SizedBox(
@@ -601,10 +611,9 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     required ValueChanged<bool>? onEnabledChanged,
   }) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     return Row(
       children: [
-        Icon(icon, color: colorScheme.primary),
+        FeatureIcon(icon, color: FeatureIcon.indigo, size: 38),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
@@ -619,70 +628,31 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value) {
+  Widget _buildInfoRow(String label, String value, {Color? color}) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 72,
-          child: Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-        ),
-        Expanded(child: Text(value, style: theme.textTheme.bodySmall)),
-      ],
-    );
-  }
-
-  Widget _buildStatusBadge(ModelAssetStatus? status) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final label = _statusLabel(status);
-    final color = switch (status?.state) {
-      ModelAssetState.installed => Colors.green,
-      ModelAssetState.invalid => colorScheme.error,
-      ModelAssetState.downloading => colorScheme.primary,
-      _ => colorScheme.onSurfaceVariant,
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+            Text(
+              value,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            ),
+          ],
         ),
       ),
     );
-  }
-
-  String _statusLabel(ModelAssetStatus? status) {
-    return switch (status?.state) {
-      ModelAssetState.installed => '已安装',
-      ModelAssetState.invalid => '需修复',
-      ModelAssetState.downloading => '下载中',
-      _ => '未安装',
-    };
-  }
-
-  String _statusDescription(ModelAssetStatus? status) {
-    if (_isLoading) return '正在检查本地模型状态...';
-    if (status == null) return '无法读取本地模型状态。';
-    return switch (status.state) {
-      ModelAssetState.installed => '模型文件完整，可用于本地 AI 分析。',
-      ModelAssetState.invalid => status.errorMessage ?? '模型文件不完整，请重新安装。',
-      ModelAssetState.downloading => '模型正在下载中。',
-      ModelAssetState.missing => '尚未安装本地模型，可在线下载或导入本地 ZIP。',
-    };
   }
 }

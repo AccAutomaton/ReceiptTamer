@@ -21,6 +21,8 @@ import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart
 import 'package:receipt_tamer/presentation/screens/export/export_options_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_check_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_screen.dart';
+import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
+import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 import 'package:receipt_tamer/router/app_router.dart';
@@ -192,26 +194,7 @@ void main() {
       DateTime(2026, 6, 1),
       DateTime(2026, 6, 30),
     );
-    final router = fixture.container.read(routerProvider);
-
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-      router.dispose();
-      fixture.dispose();
-    });
-
-    router.go('/export');
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: fixture.container,
-        child: MaterialApp.router(
-          theme: AppTheme.lightTheme,
-          routerConfig: router,
-        ),
-      ),
-    );
-    await _pumpRoute(tester);
+    final router = await _openReimbursement(tester, fixture);
 
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(ReimbursementScreen), findsOneWidget);
@@ -438,6 +421,86 @@ void main() {
     expect(
       fixture.container.read(invoiceExportProvider).selectedInvoiceIds,
       isEmpty,
+    );
+  });
+
+  testWidgets('报销空列表可直接进入对应手动表单，返回后仍在原导出依据', (tester) async {
+    _usePhoneViewport(tester);
+    final router = await _openReimbursement(tester, _Fixture());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加订单'));
+    await _pumpRoute(tester);
+    expect(find.byType(OrderEditScreen), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('按订单导出'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('reimbursement-basis-invoices')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加发票'));
+    await _pumpRoute(tester);
+    expect(find.byType(InvoiceEditScreen), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('按发票导出'), findsOneWidget);
+  });
+
+  testWidgets('报销日期范围无记录时可以恢复全部日期且保留原选择', (tester) async {
+    _usePhoneViewport(tester);
+    final fixture = _Fixture(
+      orders: [_order(1, '2026-07-12')],
+      invoices: [_invoice(101, '2026-07-13')],
+      invoiceIdsByOrder: const {
+        1: {101},
+      },
+      orderIdsByInvoice: const {
+        101: {1},
+      },
+    );
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      _screenApp(fixture.container, const ReimbursementScreen()),
+    );
+    await tester.pumpAndSettle();
+    final start = DateTime(2026, 5, 1);
+    final end = DateTime(2026, 5, 31);
+
+    final orders = fixture.container.read(exportProvider.notifier);
+    await orders.toggleSelection(1);
+    await orders.setDateRange(start, end);
+    await tester.pumpAndSettle();
+    expect(find.text('所选日期内无订单'), findsOneWidget);
+    expect(find.text('添加订单'), findsNothing);
+    await tester.tap(find.text('查看全部日期'));
+    await tester.pumpAndSettle();
+    expect(fixture.container.read(exportProvider).hasDateRange, isFalse);
+    expect(fixture.container.read(exportProvider).isSelected(1), isTrue);
+    expect(find.byKey(const ValueKey('reimbursement-order-1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reimbursement-export-basis')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('reimbursement-basis-invoices')),
+    );
+    await tester.pumpAndSettle();
+    final invoices = fixture.container.read(invoiceExportProvider.notifier);
+    invoices.toggleSelection(101);
+    await invoices.setDateRange(start, end);
+    await tester.pumpAndSettle();
+    expect(find.text('所选日期内无发票'), findsOneWidget);
+    expect(find.text('添加发票'), findsNothing);
+    await tester.tap(find.text('查看全部日期'));
+    await tester.pumpAndSettle();
+    final state = fixture.container.read(invoiceExportProvider);
+    expect(state.hasDateRange, isFalse);
+    expect(state.selectedInvoiceIds, {101});
+    expect(
+      find.byKey(const ValueKey('reimbursement-invoice-101')),
+      findsOneWidget,
     );
   });
 
@@ -747,6 +810,33 @@ void main() {
       isTrue,
     );
   });
+}
+
+Future<GoRouter> _openReimbursement(
+  WidgetTester tester,
+  _Fixture fixture,
+) async {
+  final router = fixture.container.read(routerProvider);
+
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    router.dispose();
+    fixture.dispose();
+  });
+
+  router.go('/export');
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: fixture.container,
+      child: MaterialApp.router(
+        theme: AppTheme.lightTheme,
+        routerConfig: router,
+      ),
+    ),
+  );
+  await _pumpRoute(tester);
+  return router;
 }
 
 Future<void> _pumpRoute(WidgetTester tester) async {
