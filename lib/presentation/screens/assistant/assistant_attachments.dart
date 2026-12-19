@@ -10,6 +10,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
@@ -186,7 +187,7 @@ class AssistantAttachments extends StatelessWidget {
                     indent: 52,
                     color: AppEntityTokens.borderFor(context),
                   ),
-                Tooltip(
+                HyperTooltip(
                   message: '预览原件或手工录入',
                   child: HyperPreference(
                     contentPadding: const EdgeInsets.only(left: 16, right: 6),

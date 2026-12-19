@@ -9,6 +9,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 /// Edits a copy. A dismissed sheet cannot mutate the attachment or the ledger.
 class IntakeEditor extends StatefulWidget {
@@ -164,7 +165,7 @@ class _IntakeEditorState extends State<IntakeEditor> {
           Row(
             children: [
               Expanded(child: Text('核对单据', style: theme.textTheme.titleLarge)),
-              Tooltip(
+              HyperTooltip(
                 message: '空缺可以稍后补充。修改仅保留在草稿中。',
                 triggerMode: TooltipTriggerMode.tap,
                 child: const SizedBox.square(

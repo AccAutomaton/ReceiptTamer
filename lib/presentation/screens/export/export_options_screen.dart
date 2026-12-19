@@ -18,6 +18,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
@@ -230,7 +231,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       hint: contents,
       onTap: toggle,
       excludeSemantics: true,
-      child: Tooltip(
+      child: HyperTooltip(
         message: contents,
         child: HyperPress(
           onTap: toggle,

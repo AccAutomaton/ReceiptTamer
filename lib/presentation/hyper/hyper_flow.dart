@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
 import 'hyper_theme.dart';
+import 'hyper_tooltip.dart';
 
 /// A large-title page with an edge-to-edge scrollable below the floating bar.
 /// Pass [top] to the *first* sliver only. Changing the list padding as the
@@ -204,7 +205,7 @@ class HyperTool extends StatelessWidget {
       enabled: onPressed != null,
       onTap: onPressed,
       excludeSemantics: true,
-      child: Tooltip(
+      child: HyperTooltip(
         message: tooltip,
         child: MiuixGlassIconButton(
           onPressed: onPressed,

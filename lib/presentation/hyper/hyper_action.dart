@@ -2,6 +2,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_design_tokens.dart';
+import 'hyper_tooltip.dart';
 
 enum HyperTone { primary, secondary, tertiary, text }
 
@@ -266,7 +267,7 @@ class HyperIconAction extends StatelessWidget {
         excludeSemantics: true,
         onTap: onPressed,
         onLongPress: enabled ? onLongPress : null,
-        child: Tooltip(message: tooltip!, child: result),
+        child: HyperTooltip(message: tooltip!, child: result),
       );
     }
     return result;

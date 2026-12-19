@@ -9,6 +9,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
@@ -385,7 +386,7 @@ class _PendingDial extends StatelessWidget {
       onTap: onTap,
       hint: hint,
       excludeSemantics: true,
-      child: Tooltip(
+      child: HyperTooltip(
         message: hint,
         child: HyperPress(
           onTap: onTap,
@@ -570,7 +571,7 @@ class _ExportTool extends StatelessWidget {
       hint: hint,
       excludeSemantics: true,
       onTap: onTap,
-      child: Tooltip(
+      child: HyperTooltip(
         message: hint,
         child: HyperPress(
           borderRadius: BorderRadius.circular(21),

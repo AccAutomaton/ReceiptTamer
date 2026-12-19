@@ -7,8 +7,54 @@ import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 void main() {
+  testWidgets('读屏和触摸提示共用文案，长按不触发主操作，帮助可点按', (tester) async {
+    int pressed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HyperIconAction(
+                  tooltip: '编辑订单',
+                  onPressed: () => pressed++,
+                  icon: const HyperIcon(Icons.edit),
+                ),
+                const HyperTooltip(
+                  message: '修改仅保留在草稿中',
+                  triggerMode: TooltipTriggerMode.tap,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(child: Text('说明')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final edit = find.byTooltip('编辑订单');
+    await tester.longPress(edit);
+    await tester.pumpAndSettle();
+    expect(find.byType(MiuixPlainTooltip), findsOneWidget);
+    expect(find.text('编辑订单'), findsOneWidget);
+    expect(pressed, 0);
+    await tester.tap(find.text('说明'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改仅保留在草稿中'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(MiuixPlainTooltip), findsNothing);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(pressed, 1);
+  });
+
   testWidgets('窄屏和大字的分段选项均可阅读和切换', (tester) async {
     for (final scale in [1.0, 2.0]) {
       var selection = 1;

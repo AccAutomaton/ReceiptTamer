@@ -6,11 +6,48 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 void main() {
   tearDown(AppNotice.dismiss);
 
-  testWidgets('通知使用报销联动纸签样式并固定显示在顶部', (tester) async {
+  testWidgets('小屏大字长通知能滚动到动作，并只触发一次', (tester) async {
+    tester.view.physicalSize = const Size(320, 470);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const Scaffold(body: Text('页面')),
+      ),
+    );
+    int count = 0;
+    const message = '未导出订单原件、发票和用餐证明。可保留当前选择后重试。';
+    AppNotice.warning(
+      tester.element(find.text('页面')),
+      message,
+      actionLabel: '重新导出',
+      onAction: () => count++,
+    );
+    await tester.pumpAndSettle();
+    final action = find.text('重新导出');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    await tester.tap(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(count, 1);
+    expect(find.text(message), findsNothing);
+  });
+
+  testWidgets('通知使用局部玻璃面板并固定显示在顶部', (tester) async {
     late BuildContext noticeContext;
     await tester.pumpWidget(
       MaterialApp(
@@ -46,15 +83,16 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
     expect(tester.getTopLeft(notice).dy, 6);
 
-    final material = tester.widget<Material>(notice);
-    expect(material.elevation, 0);
-    expect(material.color, isNot(AppPalette.actionPrimary));
-    final shape = material.shape! as RoundedRectangleBorder;
-    expect(shape.borderRadius, BorderRadius.circular(AppRadii.control));
-    expect(shape.side, isNot(BorderSide.none));
+    final panel = tester.widget<GlassSurface>(notice);
+    expect(panel.preset, GlassSurfacePreset.floating);
+    expect(panel.fillColor!.a, greaterThanOrEqualTo(.85));
+    expect(
+      find.descendant(of: notice, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('成功错误和联动通知共享纸签且新消息替换旧消息', (tester) async {
+  testWidgets('成功错误和联动通知共享玻璃面板且新消息替换旧消息', (tester) async {
     late BuildContext noticeContext;
     await tester.pumpWidget(
       MaterialApp(
@@ -71,7 +109,7 @@ void main() {
     AppNotice.success(noticeContext, '保存成功');
     await tester.pump();
     await tester.pump(AppMotion.standard);
-    final successMaterial = tester.widget<Material>(
+    final successMaterial = tester.widget<GlassSurface>(
       find.byKey(const ValueKey('app-notice')),
     );
     expect(
@@ -93,11 +131,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    final errorMaterial = tester.widget<Material>(
+    final errorMaterial = tester.widget<GlassSurface>(
       find.byKey(const ValueKey('app-notice')),
     );
-    expect(errorMaterial.color, successMaterial.color);
-    expect(errorMaterial.shape, successMaterial.shape);
+    expect(errorMaterial.fillColor, successMaterial.fillColor);
+    expect(errorMaterial.borderRadius, successMaterial.borderRadius);
   });
 
   testWidgets('带操作的顶部通知可点击并在执行后收起', (tester) async {

@@ -27,6 +27,7 @@ import 'package:receipt_tamer/presentation/screens/export/reimbursement_screen.d
 import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/main_shell.dart';
 import 'package:receipt_tamer/router/app_router.dart';
 
@@ -311,9 +312,9 @@ void main() {
       tester.getTopLeft(cascadeNotice).dy,
       lessThan(tester.getTopLeft(basisControl).dy),
     );
-    final noticeMaterial = tester.widget<Material>(cascadeNotice);
-    expect(noticeMaterial.elevation, 0);
-    expect(noticeMaterial.color, isNot(AppPalette.actionPrimary));
+    final noticeMaterial = tester.widget<GlassSurface>(cascadeNotice);
+    expect(noticeMaterial.preset, GlassSurfacePreset.floating);
+    expect(noticeMaterial.fillColor, isNot(AppPalette.actionPrimary));
 
     expect(find.text('同票带入'), findsOneWidget);
     expect(find.text('2 笔订单 · 1 张发票'), findsOneWidget);

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 /// Empty state component with icon and message
 class EmptyState extends StatelessWidget {
@@ -128,7 +129,7 @@ class EmptyState extends StatelessWidget {
           );
     return actionHint == null
         ? button
-        : Tooltip(message: actionHint!, child: button);
+        : HyperTooltip(message: actionHint!, child: button);
   }
 }
 

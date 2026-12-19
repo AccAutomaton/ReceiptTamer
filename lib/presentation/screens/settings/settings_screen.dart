@@ -16,6 +16,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -444,7 +445,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
-    return Tooltip(
+    return HyperTooltip(
       message: hint,
       child: AppCard(
         padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
@@ -500,6 +501,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
       onClick: onTap,
     );
-    return hint == null ? row : Tooltip(message: hint, child: row);
+    return hint == null ? row : HyperTooltip(message: hint, child: row);
   }
 }

@@ -1,13 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
+import 'glass_surface.dart';
 
-/// Visual semantics for the shared top-of-screen notice paper slip.
+/// Visual semantics for the shared top-of-screen notice.
 enum AppNoticeTone { info, success, warning, error, linkage }
 
 /// A handle that only dismisses the notice created by the corresponding call.
@@ -305,84 +307,116 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final paperColor = Color.alphaBlend(
-      AppPalette.textSecondaryFor(context).withValues(alpha: 0.035),
-      AppEntityTokens.fillFor(context),
+    final media = MediaQuery.of(context);
+    final viewPadding = media.viewPadding;
+    final accent = _accentColor(context, widget.tone);
+    final action = widget.actionLabel;
+    final style = Theme.of(context).textTheme.bodyMedium!.copyWith(
+      color: AppPalette.textPrimaryFor(context),
+      fontWeight: FontWeight.w500,
     );
-    final accentColor = _accentColor(context, widget.tone);
-    final actionLabel = widget.actionLabel;
-    final viewPadding = MediaQuery.viewPaddingOf(context);
-
+    final badge = MiuixSurface(
+      color: accent.withValues(alpha: .12),
+      cornerRadius: 18,
+      child: SizedBox.square(
+        dimension: 32,
+        child: Center(
+          child: HyperIcon(_iconFor(widget.tone), size: 19, color: accent),
+        ),
+      ),
+    );
+    final label = MiuixText(widget.message, style: style, color: style.color);
+    final button = action == null
+        ? null
+        : HyperAction(
+            tone: HyperTone.text,
+            onPressed: _runAction,
+            foregroundColor: accent,
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(action),
+          );
     return Positioned(
       top: viewPadding.top + 6,
       left: viewPadding.left + AppSpacing.page,
       right: viewPadding.right + AppSpacing.page,
-      child: IgnorePointer(
-        ignoring: actionLabel == null,
-        child: FadeTransition(
-          opacity: _opacity,
-          child: SlideTransition(
-            position: _offset,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Semantics(
-                  liveRegion: true,
-                  container: true,
-                  child: Material(
-                    key: widget.noticeKey ?? const ValueKey('app-notice'),
-                    color: paperColor,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadii.control),
-                      side: BorderSide(
-                        color: AppEntityTokens.strongBorderFor(context),
+      child: FadeTransition(
+        opacity: _opacity,
+        child: SlideTransition(
+          position: _offset,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 360,
+                maxHeight: media.size.height * .54,
+              ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // Most notices let taps through. Let long messages receive
+                  // drags when the available screen height requires scrolling.
+                  final measure =
+                      TextPainter(
+                        text: TextSpan(text: widget.message, style: style),
+                        textDirection: Directionality.of(context),
+                        textScaler: media.textScaler,
+                      )..layout(
+                        maxWidth: (box.maxWidth - 72).clamp(1, double.infinity),
+                      );
+                  final scroll = measure.height + 26 >= box.maxHeight;
+                  measure.dispose();
+                  final stack =
+                      button != null &&
+                      (media.textScaler.scale(15) > 19 ||
+                          box.maxWidth < 320 ||
+                          action!.length > 4);
+                  final message = Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      badge,
+                      const SizedBox(width: 10),
+                      Flexible(child: label),
+                      if (button != null && !stack) ...[
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: box.maxWidth * .34,
+                          ),
+                          child: button,
+                        ),
+                      ],
+                    ],
+                  );
+                  return IgnorePointer(
+                    ignoring: button == null && !scroll,
+                    child: Semantics(
+                      liveRegion: true,
+                      container: true,
+                      child: GlassSurface(
+                        key: widget.noticeKey ?? const ValueKey('app-notice'),
+                        preset: GlassSurfacePreset.floating,
+                        fillColor: AppGlassTokens.sheetFillFor(context),
+                        borderRadius: BorderRadius.circular(27),
+                        blurSigma: 10,
+                        child: SingleChildScrollView(
+                          primary: false,
+                          padding: EdgeInsets.fromLTRB(
+                            11,
+                            button == null ? 11 : 6,
+                            button == null ? 18 : 10,
+                            button == null ? 11 : 6,
+                          ),
+                          child: stack
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [message, button],
+                                )
+                              : message,
+                        ),
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HyperIcon(
-                            _iconFor(widget.tone),
-                            size: 18,
-                            color: accentColor,
-                          ),
-                          const SizedBox(width: 9),
-                          Flexible(
-                            child: Text(
-                              widget.message,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
-                                    color: AppPalette.textPrimaryFor(context),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
-                          if (actionLabel != null) ...[
-                            const SizedBox(width: 8),
-                            HyperAction(
-                              tone: HyperTone.text,
-                              onPressed: _runAction,
-                              foregroundColor: accentColor,
-                              minimumSize: const Size(48, 48),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Text(actionLabel),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
