@@ -8,6 +8,7 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/presentation/providers/invoice_assistant_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/home/home_screen.dart';
@@ -16,6 +17,54 @@ import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
+  testWidgets('跨店改选需确认，收起原店仍可核对并从清单查看详情', (tester) async {
+    final container = ProviderContainer.test(
+      overrides: [orderRepositoryProvider.overrideWithValue(_ShopOrders())],
+    );
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const InvoiceAssistantScreen()),
+        GoRoute(
+          path: '/orders/:id',
+          builder: (_, state) =>
+              Scaffold(body: Text('查看订单 ${state.pathParameters['id']}')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('甲店');
+    await tap('全选');
+    await tap('乙店');
+    await tap('全选');
+    expect(find.text('切换店铺？'), findsOneWidget);
+    await tap('保留原选择');
+    expect(container.read(invoiceAssistantProvider).selectedOrderIds, {1, 2});
+    await tap('合计 ¥31.50');
+    await tap('原单002');
+    expect(find.text('查看订单 2'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(container.read(invoiceAssistantProvider).selectedOrderIds, {1, 2});
+    await tap('全选');
+    await tap('切换店铺');
+    expect(container.read(invoiceAssistantProvider).selectedOrderIds, {3});
+    await tester.tap(find.byTooltip('清空选择'));
+    await tester.pumpAndSettle();
+    expect(container.read(invoiceAssistantProvider).hasSelection, isFalse);
+  });
+
   testWidgets('home quick access opens the shop-based invoice assistant', (
     tester,
   ) async {
@@ -147,4 +196,37 @@ class _FakeInvoiceRepository extends InvoiceRepository {
   @override
   Future<List<Map<String, dynamic>>> getSellerNamesWithCount() async =>
       const [];
+}
+
+class _ShopOrders extends _FakeOrderRepository {
+  @override
+  Future<List<UninvoicedShopSummary>> getUninvoicedShopSummaries({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async => const [
+    UninvoicedShopSummary(
+      shopKey: 'a',
+      displayName: '甲店',
+      orderCount: 2,
+      totalAmount: 31.5,
+    ),
+    UninvoicedShopSummary(
+      shopKey: 'b',
+      displayName: '乙店',
+      orderCount: 1,
+      totalAmount: 14,
+    ),
+  ];
+
+  @override
+  Future<List<Order>> getUninvoicedOrdersForShop(
+    String shopKey, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async => shopKey == 'a'
+      ? const [
+          Order(id: 1, amount: 20.5, orderNumber: '原单001'),
+          Order(id: 2, amount: 11, orderNumber: '原单002'),
+        ]
+      : const [Order(id: 3, amount: 14, orderNumber: '新单003')];
 }

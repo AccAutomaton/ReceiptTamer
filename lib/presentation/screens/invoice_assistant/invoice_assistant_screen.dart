@@ -14,6 +14,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_assistant_provider.dart';
@@ -22,6 +23,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_selection_row.dart';
 
@@ -99,6 +101,8 @@ class _InvoiceAssistantScreenState
     final count = shops.fold<int>(0, (n, shop) => n + shop.orderCount);
     final amount = shops.fold<double>(0, (n, shop) => n + shop.totalAmount);
 
+    final short = MediaQuery.sizeOf(context).height < 440;
+    final showBar = shops.isNotEmpty && (!short || state.hasSelection);
     return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('待关联发票订单'),
@@ -112,7 +116,10 @@ class _InvoiceAssistantScreenState
       ),
       body: FloatingOverlayLayout(
         fadeTop: false,
-        bottom: shops.isEmpty ? null : _buildBottomBar(context, state),
+        overlayPadding: short
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+            : const EdgeInsets.all(12),
+        bottom: showBar ? _buildBottomBar(context, state, short) : null,
         bodyBuilder: (context, padding) => HyperRefresh(
           onRefresh: actions.loadSummaries,
           child: CustomScrollView(
@@ -192,7 +199,14 @@ class _InvoiceAssistantScreenState
                 )
               else
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, padding.bottom),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    showBar
+                        ? padding.bottom
+                        : MediaQuery.paddingOf(context).bottom + 12,
+                  ),
                   sliver: SliverList.builder(
                     itemCount: shops.length,
                     itemBuilder: (context, index) {
@@ -207,11 +221,17 @@ class _InvoiceAssistantScreenState
                             ? state.selectedOrderIds
                             : const {},
                         onTap: () => actions.loadOrdersForShop(key),
-                        onSelectAll: () => actions.selectAllForShop(key),
+                        onSelectAll: () => _select(
+                          summary,
+                          () => actions.selectAllForShop(key),
+                        ),
                         onClearSelection: actions.clearSelection,
-                        onToggleOrder: (order) => actions.toggleOrderSelection(
-                          shopKey: key,
-                          order: order,
+                        onToggleOrder: (order) => _select(
+                          summary,
+                          () => actions.toggleOrderSelection(
+                            shopKey: key,
+                            order: order,
+                          ),
                         ),
                         onOpenOrder: _openOrder,
                       );
@@ -231,39 +251,214 @@ class _InvoiceAssistantScreenState
     return '$first — ${DateFormatter.formatDisplay(end)}';
   }
 
-  Widget _buildBottomBar(BuildContext context, InvoiceAssistantState state) {
+  Future<void> _select(
+    UninvoicedShopSummary target,
+    VoidCallback select,
+  ) async {
+    final before = ref.read(invoiceAssistantProvider);
+    if (before.hasSelection && before.selectedShopKey != target.shopKey) {
+      final change = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => GlassAlertDialog(
+          title: const Text('切换店铺？'),
+          content: Text(
+            '将清空已选的 ${before.selectedOrderIds.length} 笔订单，改选“${target.displayName}”的订单。',
+          ),
+          actions: [
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('保留原选择'),
+            ),
+            HyperAction(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('切换店铺'),
+            ),
+          ],
+        ),
+      );
+      if (change != true ||
+          !mounted ||
+          ref.read(invoiceAssistantProvider) != before) {
+        return;
+      }
+    }
+    select();
+  }
+
+  Future<void> _reviewSelection(
+    InvoiceAssistantState state,
+    String shop,
+  ) async {
+    final orders =
+        (state.ordersByShop[state.selectedShopKey] ?? const <Order>[])
+            .where((order) => state.selectedOrderIds.contains(order.id))
+            .toList();
+    final order = await showGlassContentBottomSheet<Order>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final theme = Theme.of(sheet);
+        return ListView.builder(
+          shrinkWrap: true,
+          itemCount: orders.length + 1,
+          itemBuilder: (_, i) {
+            if (i == 0) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(shop, style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 10,
+                      children: [
+                        Text(
+                          '已选 ${orders.length} 笔',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        Text(
+                          '合计 ${DateFormatter.formatAmount(state.selectedTotalAmount)}',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+            final item = orders[i - 1];
+            return Column(
+              children: [
+                const HyperDivider(height: 1),
+                HyperPreference(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  onTap: () => Navigator.pop(sheet, item),
+                  title: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        Text(_dateAndMeal(sheet, item)),
+                        Text(
+                          DateFormatter.formatAmount(item.amount),
+                          style: AppTypography.amount(sheet, fontSize: 16),
+                        ),
+                      ],
+                    ),
+                  ),
+                  detail: item.orderNumber.isEmpty
+                      ? null
+                      : Text(item.orderNumber),
+                  trailing: const HyperIcon(Icons.chevron_right),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (order != null && mounted) await _openOrder(order);
+  }
+
+  Widget _buildBottomBar(
+    BuildContext context,
+    InvoiceAssistantState state,
+    bool short,
+  ) {
     final theme = Theme.of(context);
     final amount = DateFormatter.formatAmount(state.selectedTotalAmount);
     final selected = state.summaries
         .where((s) => s.shopKey == state.selectedShopKey)
         .firstOrNull;
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final count = '已选 ${state.selectedOrderIds.length} 笔';
+    final narrow =
+        !short &&
+        MediaQuery.sizeOf(context).width <
+            165 + MediaQuery.textScalerOf(context).scale(16) * 12;
+    final compact = short || narrow;
+    final countText = Text(count, style: theme.textTheme.bodySmall);
+    final total = Text('合计 $amount', style: theme.textTheme.titleMedium);
+    final review = selected == null
+        ? null
+        : () => _reviewSelection(state, selected.displayName);
+    final summary = Semantics(
+      container: true,
+      button: review != null,
+      onTap: review,
+      excludeSemantics: true,
+      label: [
+        if (selected != null) selected.displayName,
+        count,
+        '合计 $amount',
+      ].join('，'),
+      hint: review == null ? null : '查看已选订单',
+      child: HyperPress(
+        onTap: review,
+        borderRadius: BorderRadius.circular(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
             children: [
-              if (selected != null &&
-                  state.expandedShopKey != state.selectedShopKey)
-                Text(
-                  selected.displayName,
-                  style: theme.textTheme.bodySmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: compact
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              countText,
+                              const SizedBox(width: 12),
+                              total,
+                            ],
+                          ),
+                        ),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (selected != null &&
+                              state.expandedShopKey != state.selectedShopKey)
+                            Text(
+                              selected.displayName,
+                              style: theme.textTheme.bodySmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          countText,
+                          const SizedBox(height: 2),
+                          FittedBox(fit: BoxFit.scaleDown, child: total),
+                        ],
+                      ),
+              ),
+              if (review != null) ...[
+                const SizedBox(width: 6),
+                HyperIcon(
+                  Icons.expand_less,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-              Text(
-                '已选 ${state.selectedOrderIds.length} 笔',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text('合计 $amount', style: theme.textTheme.titleMedium),
-              ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+    final submit = AppButton(
+      text: '关联发票',
+      isDense: true,
+      isFullWidth: !short,
+      onPressed: state.hasSelection ? _openInvoiceEditor : null,
+    );
+    final row = Row(
+      children: [
+        Expanded(child: summary),
         if (state.hasSelection)
           HyperIconAction(
             tooltip: '清空选择',
@@ -272,16 +467,16 @@ class _InvoiceAssistantScreenState
                 .read(invoiceAssistantProvider.notifier)
                 .clearSelection,
           ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: AppButton(
-            text: '关联发票',
-            isDense: true,
-            isFullWidth: true,
-            onPressed: state.hasSelection ? _openInvoiceEditor : null,
-          ),
-        ),
+        if (!narrow) ...[
+          const SizedBox(width: 6),
+          if (short) submit else Flexible(child: submit),
+        ],
       ],
+    );
+    if (!narrow) return row;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [row, const SizedBox(height: 4), submit],
     );
   }
 }
@@ -422,7 +617,7 @@ class _ShopSummaryCard extends StatelessWidget {
                 for (final order in orders) ...[
                   const HyperDivider(height: 1, indent: 48, endIndent: 16),
                   ReceiptSelectionRow(
-                    name: _dateAndMeal(order),
+                    name: _dateAndMeal(context, order, selectionRow: true),
                     number: order.orderNumber,
                     amount: order.amount,
                     selected: selectedOrderIds.contains(order.id),
@@ -438,15 +633,25 @@ class _ShopSummaryCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  String _dateAndMeal(Order order) {
-    final date = DateTime.tryParse(order.orderDate ?? '');
-    final label = date == null
-        ? order.orderDate ?? '-'
-        : DateFormatter.formatDisplay(date);
-    final meal = DateFormatter.mealTimeToDisplayName(
-      DateFormatter.mealTimeFromString(order.mealTime),
-    );
-    return '$label $meal'.trim();
-  }
+String _dateAndMeal(
+  BuildContext context,
+  Order order, {
+  bool selectionRow = false,
+}) {
+  final narrow =
+      MediaQuery.sizeOf(context).width <
+      130 + MediaQuery.textScalerOf(context).scale(16) * 10;
+  final date = DateTime.tryParse(order.orderDate ?? '');
+  final label = date == null
+      ? order.orderDate ?? '-'
+      : narrow
+      ? DateFormatter.formatInput(date)
+      : DateFormatter.formatDisplay(date);
+  final meal = DateFormatter.mealTimeToDisplayName(
+    DateFormatter.mealTimeFromString(order.mealTime),
+  );
+  if (narrow && selectionRow) return '$label\n$meal'.trim();
+  return '$label $meal'.trim();
 }
