@@ -221,19 +221,40 @@ class DateFormatter {
     }
   }
 
-  /// Parse datetime string and extract date and meal time
-  /// Returns (date string in yyyy-MM-dd format, MealTime)
+  /// Reject invalid dates instead of normalizing them into the next month.
+  static const receiptTimestampPattern =
+      r'(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[\sT]*(\d{1,2})[：:](\d{2})(?:[：:](\d{2}))?)?';
+
+  static DateTime? parseReceiptTimestamp(String value) {
+    final m = RegExp('^$receiptTimestampPattern\$').firstMatch(value.trim());
+    if (m == null) return null;
+    int n(int index) => int.parse(m[index] ?? '0');
+    final parsed = DateTime(n(1), n(2), n(3), n(4), n(5), n(6));
+    final actual = [
+      parsed.year,
+      parsed.month,
+      parsed.day,
+      parsed.hour,
+      parsed.minute,
+      parsed.second,
+    ];
+    for (var i = 0; i < actual.length; i++) {
+      if (actual[i] != n(i + 1)) return null;
+    }
+    return parsed.year > 0 ? parsed : null;
+  }
+
+  /// The date alone is insufficient evidence for a meal.
   static (String?, MealTime?) parseDateTimeToOrderDateAndMealTime(
     String? dateTimeStr,
   ) {
     if (dateTimeStr == null || dateTimeStr.isEmpty) return (null, null);
-
-    final dateTime = parseStorage(dateTimeStr);
+    final dateTime = parseReceiptTimestamp(dateTimeStr);
     if (dateTime == null) return (null, null);
-
-    final dateString = formatStorage(dateTime);
-    final mealTime = fromHourToMealTime(dateTime.hour);
-
-    return (dateString, mealTime);
+    final hasTime = dateTimeStr.contains(RegExp('[:：]'));
+    return (
+      formatStorage(dateTime),
+      hasTime ? fromHourToMealTime(dateTime.hour) : null,
+    );
   }
 }

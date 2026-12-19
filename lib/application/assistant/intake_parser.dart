@@ -18,27 +18,10 @@ class IntakeParser {
         (parts.length == 1 ? 0 : int.parse(parts.last.padRight(2, '0')));
   }
 
-  static const _stamp =
-      r'(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[\sT]*(\d{1,2})[：:](\d{2})(?:[：:](\d{2}))?)?';
+  static const _stamp = DateFormatter.receiptTimestampPattern;
 
-  static DateTime? date(String value) {
-    final m = RegExp('^$_stamp\$').firstMatch(value.trim());
-    if (m == null) return null;
-    int n(int index) => int.parse(m[index] ?? '0');
-    final parsed = DateTime(n(1), n(2), n(3), n(4), n(5), n(6));
-    final actual = [
-      parsed.year,
-      parsed.month,
-      parsed.day,
-      parsed.hour,
-      parsed.minute,
-      parsed.second,
-    ];
-    for (var i = 0; i < actual.length; i++) {
-      if (actual[i] != n(i + 1)) return null;
-    }
-    return parsed.year > 0 ? parsed : null;
-  }
+  static DateTime? date(String value) =>
+      DateFormatter.parseReceiptTimestamp(value);
 
   IntakeDraft parse({
     required String path,

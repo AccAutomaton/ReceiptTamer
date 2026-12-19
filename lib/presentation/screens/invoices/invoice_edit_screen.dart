@@ -29,6 +29,7 @@ import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition_review.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/relation_transfer_dialog.dart';
 
@@ -221,25 +222,28 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         isPdf: _isPdf,
       );
       if (!mounted || !current() || ocrResult == null) return;
+      final suggestions = await reviewRecognition(
+        context,
+        ocrResult,
+        amount: _amountController.text,
+        date: _invoiceDate,
+        name: _sellerNameController.text,
+        number: _invoiceNumberController.text,
+      );
+      if (!mounted || !current() || suggestions == null) return;
       setState(() {
         _hasOcrResult = true;
-        if (ocrResult.invoiceNumber != null &&
-            ocrResult.invoiceNumber!.isNotEmpty) {
-          _invoiceNumberController.text = ocrResult.invoiceNumber!;
+        if (suggestions.amount case final value?) {
+          _amountController.text = value;
         }
-        if (ocrResult.totalAmount != null && ocrResult.totalAmount! > 0) {
-          _amountController.text = ocrResult.totalAmount!.toStringAsFixed(2);
+        if (suggestions.name case final value?) {
+          _sellerNameController.text = value;
         }
-        if (ocrResult.invoiceDate != null &&
-            ocrResult.invoiceDate!.isNotEmpty) {
-          _invoiceDate =
-              DateTime.tryParse(ocrResult.invoiceDate!) ?? _invoiceDate;
+        if (suggestions.number case final value?) {
+          _invoiceNumberController.text = value;
         }
-        if (ocrResult.sellerName != null && ocrResult.sellerName!.isNotEmpty) {
-          _sellerNameController.text = ocrResult.sellerName!;
-        }
+        _invoiceDate = suggestions.date ?? _invoiceDate;
       });
-
       AppNotice.success(context, '识别完成');
     } finally {
       if (mounted) setState(() => _preparing = false);

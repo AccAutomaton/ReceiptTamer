@@ -162,7 +162,7 @@ class ReceiptEditor extends StatelessWidget {
                         label: checking && !ocr.isLoading
                             ? '准备识别…'
                             : ocr.isLoading
-                            ? 'OCR 识别中…'
+                            ? '识别中…'
                             : ocr.isModelLoading
                             ? '模型加载中…'
                             : AppConstants.btnOCR,
@@ -249,13 +249,13 @@ class ReceiptEditor extends StatelessWidget {
                           HyperIcon(
                             Icons.info_outline,
                             size: 20,
-                            color: scheme.error,
+                            color: scheme.tertiary,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '识别结果可能有误，请核对后保存',
-                              style: TextStyle(color: scheme.error),
+                              style: TextStyle(color: scheme.tertiary),
                             ),
                           ),
                         ],
@@ -515,7 +515,7 @@ class ReceiptRecognitionStatus extends StatelessWidget {
                   ocr.stage == OcrStage.ocrRecognizing,
                   progress > .21 || parsing,
                 ),
-                step('LLM 解析', parsing, progress >= 1),
+                step('模型解析', parsing, progress >= 1),
               ],
             ],
           ),

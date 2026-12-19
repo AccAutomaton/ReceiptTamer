@@ -27,6 +27,7 @@ import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_recognition_review.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
 
 /// Order edit/add screen
@@ -182,33 +183,30 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         current: current,
       );
       if (!mounted || !current() || ocrResult == null) return;
+      final suggestions = await reviewRecognition(
+        context,
+        ocrResult,
+        amount: _amountController.text,
+        date: _orderDate,
+        meal: _mealTime,
+        name: _shopNameController.text,
+        number: _orderNumberController.text,
+      );
+      if (!mounted || !current() || suggestions == null) return;
       setState(() {
         _hasOcrResult = true;
-        if (ocrResult.shopName != null && ocrResult.shopName!.isNotEmpty) {
-          _shopNameController.text = ocrResult.shopName!;
+        if (suggestions.amount case final value?) {
+          _amountController.text = value;
         }
-        if (ocrResult.amount != null && ocrResult.amount! > 0) {
-          _amountController.text = ocrResult.amount!.toStringAsFixed(2);
+        if (suggestions.name case final value?) {
+          _shopNameController.text = value;
         }
-        if (ocrResult.orderNumber != null &&
-            ocrResult.orderNumber!.isNotEmpty) {
-          _orderNumberController.text = ocrResult.orderNumber!;
+        if (suggestions.number case final value?) {
+          _orderNumberController.text = value;
         }
-        // Parse orderTime from OCR result into orderDate and mealTime
-        if (ocrResult.orderTime != null && ocrResult.orderTime!.isNotEmpty) {
-          final (
-            dateStr,
-            mealTime,
-          ) = DateFormatter.parseDateTimeToOrderDateAndMealTime(
-            ocrResult.orderTime,
-          );
-          if (dateStr != null) {
-            _orderDate = DateTime.tryParse(dateStr) ?? _orderDate;
-          }
-          _mealTime = mealTime ?? _mealTime;
-        }
+        _orderDate = suggestions.date ?? _orderDate;
+        _mealTime = suggestions.meal ?? _mealTime;
       });
-
       AppNotice.success(context, '识别完成');
     } finally {
       if (mounted) setState(() => _preparing = false);

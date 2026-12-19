@@ -24,7 +24,6 @@ class HyperIcon extends StatelessWidget {
       Icons.clear || Icons.clear_rounded => os.clear,
       Icons.chevron_right || Icons.chevron_right_rounded => os.chevronForward,
       Icons.chevron_left => os.chevronBackward,
-      Icons.arrow_forward_rounded => os.forward,
       Icons.edit || Icons.edit_square => os.edit,
       Icons.edit_note || Icons.edit_note_rounded => os.edit,
       Icons.search || Icons.search_rounded => os.search,
@@ -117,7 +116,7 @@ class HyperIcon extends StatelessWidget {
       Icons.compare_arrows => os.replace,
       Icons.edit_calendar => os.months,
       Icons.arrow_back || Icons.arrow_back_rounded => os.back,
-      Icons.arrow_forward => os.forward,
+      Icons.arrow_forward || Icons.arrow_forward_rounded => os.back,
       Icons.hourglass_bottom => os.stopwatch,
       Icons.open_in_new || Icons.open_in_new_rounded => os.forward,
       Icons.rule_folder_outlined => os.tasks,
@@ -179,6 +178,7 @@ class HyperIcon extends StatelessWidget {
     }
     final rotation = switch (icon) {
       Icons.arrow_upward => 1,
+      Icons.arrow_forward || Icons.arrow_forward_rounded => 2,
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||
