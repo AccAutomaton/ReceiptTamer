@@ -55,6 +55,7 @@ class GlassAlertDialog extends StatelessWidget {
     final body = content == null
         ? null
         : Padding(
+            key: const ValueKey('dialog-content'),
             padding:
                 contentPadding ??
                 EdgeInsets.fromLTRB(22, title == null ? 20 : 14, 22, 12),
@@ -96,33 +97,30 @@ class GlassAlertDialog extends StatelessWidget {
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context).scale(16);
                 final short = constraints.maxHeight < scale * 9 + 116;
-                if (short) {
-                  return SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [?caption, ?body, ?footer],
-                    ),
-                  );
-                }
+                // The keyboard can cross the short-height threshold while
+                // opening. Keep the input in the same scrollable so the
+                // editable element, focus and composing range all survive.
+                final scrollTitle = short || scrollable;
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!scrollable && caption != null) caption,
+                    if (!scrollTitle && caption != null) caption,
                     Flexible(
+                      key: const ValueKey('dialog-viewport'),
                       child: SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (scrollable && caption != null) caption,
+                            if (scrollTitle && caption != null) caption,
                             ?body,
+                            if (short && footer != null) footer,
                           ],
                         ),
                       ),
                     ),
-                    ?footer,
+                    if (!short && footer != null) footer,
                   ],
                 );
               },

@@ -5,6 +5,36 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dar
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 void main() {
+  testWidgets('弹窗随输入法切换高度时保留当前编辑连接和光标', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    showDialog<void>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (context) => GlassAlertDialog(
+        title: const Text('搜索订单'),
+        content: const TextField(autofocus: true),
+        actions: [TextButton(onPressed: () {}, child: const Text('搜索'))],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final editor = find.byType(EditableText);
+    await tester.enterText(editor, 'QA051');
+    final state = tester.state<EditableTextState>(editor);
+    for (final height in [425.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: height);
+      await tester.pumpAndSettle();
+      expect(tester.state<EditableTextState>(editor), same(state));
+      expect(state.widget.focusNode.hasFocus, isTrue);
+      expect(state.widget.controller.selection.baseOffset, 5);
+      expect(find.text('QA051'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('bottom sheet keeps blur local and uses a high-opacity fill', (
     tester,
   ) async {
