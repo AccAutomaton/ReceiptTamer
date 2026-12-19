@@ -12,6 +12,7 @@ import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/orders_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_card.dart';
 import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_card.dart';
@@ -271,7 +272,13 @@ Widget _largeTextApp({required Widget home}) {
 }
 
 void _expectFastScrollLayout(WidgetTester tester) {
-  final scrollBarRect = tester.getRect(find.byType(MonthFastScrollBar));
+  final rail = find.byType(MonthFastScrollBar);
+  // The first year and last month must stay legible as rows fade at the edges.
+  expect(
+    find.ancestor(of: rail, matching: find.byType(ScrollEdgeFog)),
+    findsNothing,
+  );
+  final scrollBarRect = tester.getRect(rail);
   final layoutRect = tester.getRect(find.byType(MonthFastScrollLayout));
   final headerRect = tester.getRect(
     find.byKey(LedgerMonthSheetSliver.headerSurfaceKey).first,

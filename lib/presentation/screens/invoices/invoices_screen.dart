@@ -316,13 +316,16 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
       listRightInset: _monthGroups.length > 1
           ? monthFastScrollBarListRightInset
           : 0,
-      child: widget.filterOrderId == null
-          ? LedgerViewportClip(child: groupedList)
-          : groupedList,
+      child: _buildScrollableBody(
+        context,
+        widget.filterOrderId == null
+            ? LedgerViewportClip(child: groupedList)
+            : groupedList,
+      ),
     );
 
     if (widget.filterOrderId != null) {
-      return _buildScrollableBody(context, ledger);
+      return ledger;
     }
 
     return Column(
@@ -334,28 +337,16 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
             child: _buildFilterStrip(),
           ),
         ),
-        Expanded(
-          child: _buildScrollableBody(
-            context,
-            ledger,
-            fadeTopToTransparent: true,
-          ),
-        ),
+        Expanded(child: ledger),
       ],
     );
   }
 
-  Widget _buildScrollableBody(
-    BuildContext context,
-    Widget child, {
-    bool showTop = true,
-    bool fadeTopToTransparent = true,
-  }) {
+  Widget _buildScrollableBody(BuildContext context, Widget child) {
     return RefreshIndicator(
       onRefresh: _refreshCurrentView,
       child: ScrollEdgeFog(
-        showTop: showTop,
-        fadeTopToTransparent: fadeTopToTransparent,
+        fadeTopToTransparent: true,
         topHeight: ledgerMonthFadeSafeTop,
         bottomHeight: 36,
         bottomInset: GlassNavigationBar.contentFadeInset(context),

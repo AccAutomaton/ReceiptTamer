@@ -367,10 +367,10 @@ void main() {
       final entriesContainer = tester.widget<Container>(
         find.descendant(of: entries, matching: find.byType(Container)).first,
       );
-      final entriesForeground = entriesContainer.decoration! as BoxDecoration;
-      expect(entriesForeground.border, isNull);
+      final entriesDecoration = entriesContainer.decoration! as BoxDecoration;
+      expect(entriesDecoration.border, isNull);
       expect(entriesContainer.clipBehavior, Clip.antiAlias);
-      final entriesRadius = entriesForeground.borderRadius! as BorderRadius;
+      final entriesRadius = entriesDecoration.borderRadius! as BorderRadius;
       expect(
         entriesRadius.bottomLeft,
         const Radius.circular(ledgerMonthSheetRadius),

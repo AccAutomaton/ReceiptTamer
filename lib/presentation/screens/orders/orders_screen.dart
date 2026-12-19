@@ -205,19 +205,19 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: _refreshCurrentView,
-            child: ScrollEdgeFog(
-              fadeTopToTransparent: true,
-              topHeight: ledgerMonthFadeSafeTop,
-              bottomHeight: 36,
-              bottomInset: GlassNavigationBar.contentFadeInset(context),
-              child: MonthFastScrollLayout(
-                items: _monthGroups
-                    .map((g) => MonthScrollItem(year: g.year, month: g.month))
-                    .toList(),
-                onJumpToIndex: _scrollToGroup,
-                listRightInset: _monthGroups.length > 1
-                    ? monthFastScrollBarListRightInset
-                    : 0,
+            child: MonthFastScrollLayout(
+              items: _monthGroups
+                  .map((g) => MonthScrollItem(year: g.year, month: g.month))
+                  .toList(),
+              onJumpToIndex: _scrollToGroup,
+              listRightInset: _monthGroups.length > 1
+                  ? monthFastScrollBarListRightInset
+                  : 0,
+              child: ScrollEdgeFog(
+                fadeTopToTransparent: true,
+                topHeight: ledgerMonthFadeSafeTop,
+                bottomHeight: 36,
+                bottomInset: GlassNavigationBar.contentFadeInset(context),
                 child: LedgerViewportClip(child: _buildGroupedList()),
               ),
             ),

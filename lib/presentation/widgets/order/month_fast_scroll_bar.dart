@@ -355,7 +355,7 @@ class _ScrollBarPainter extends CustomPainter {
     final normalStyle = TextStyle(
       fontSize: 8,
       fontWeight: FontWeight.w400,
-      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
+      color: colorScheme.onSurfaceVariant,
     );
 
     final yearMarkerStyle = TextStyle(

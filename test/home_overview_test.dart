@@ -120,7 +120,7 @@ void main() {
   );
 
   testWidgets(
-    'home keeps one scroll, aligned assistant columns, ten orders, and both edge fogs',
+    'home keeps one scroll, evenly spaced statistics, ten orders, and both edge fogs',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
