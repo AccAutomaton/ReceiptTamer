@@ -62,7 +62,7 @@ class HomeScreen extends ConsumerWidget {
                       icon: Icons.move_to_inbox_outlined,
                       color: FeatureIcon.jade,
                       title: '待处理文件',
-                      subtitle: '图片 $images · PDF $pdfs',
+                      value: '图片 $images · PDF $pdfs',
                       onTap: () => Navigator.pop(context, '/share'),
                     ),
                   );
@@ -71,7 +71,7 @@ class HomeScreen extends ConsumerWidget {
               GlassActionTile(
                 icon: Icons.receipt_long,
                 title: '添加订单',
-                subtitle: '导入订单截图',
+                value: '订单截图',
                 onTap: () => Navigator.pop(context, '/orders/new'),
               ),
               const SizedBox(height: 6),
@@ -79,7 +79,7 @@ class HomeScreen extends ConsumerWidget {
                 icon: Icons.description,
                 color: FeatureIcon.orange,
                 title: '添加发票',
-                subtitle: '导入图片或 PDF',
+                value: '图片或 PDF',
                 onTap: () => Navigator.pop(context, '/invoices/new'),
               ),
             ],

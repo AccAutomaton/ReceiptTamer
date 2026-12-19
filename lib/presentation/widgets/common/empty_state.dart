@@ -6,6 +6,7 @@ class EmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? actionLabel;
+  final String? actionHint;
   final IconData? actionIcon;
   final VoidCallback? onAction;
   final Widget? customWidget;
@@ -18,6 +19,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.actionLabel,
+    this.actionHint,
     this.actionIcon = Icons.add,
     this.onAction,
     this.customWidget,
@@ -105,19 +107,25 @@ class EmptyState extends StatelessWidget {
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 24),
-              if (actionIcon == null)
-                ElevatedButton(onPressed: onAction, child: Text(actionLabel!))
-              else
-                ElevatedButton.icon(
-                  onPressed: onAction,
-                  icon: Icon(actionIcon),
-                  label: Text(actionLabel!),
-                ),
+              _action(),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _action() {
+    final button = actionIcon == null
+        ? ElevatedButton(onPressed: onAction, child: Text(actionLabel!))
+        : ElevatedButton.icon(
+            onPressed: onAction,
+            icon: Icon(actionIcon),
+            label: Text(actionLabel!),
+          );
+    return actionHint == null
+        ? button
+        : Tooltip(message: actionHint!, child: button);
   }
 }
 

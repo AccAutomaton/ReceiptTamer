@@ -682,7 +682,6 @@ class _MealProofOrderSelectScreenState
 
   Widget _buildBottomBar(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     // Calculate total amount of selected orders
     final totalAmount = _selection.sum((order) => order.amount);
@@ -700,16 +699,14 @@ class _MealProofOrderSelectScreenState
                 hasSelection ? '已选择 ${_selection.length} 个订单' : '未选择订单',
                 style: theme.textTheme.titleMedium,
               ),
-              Text(
-                hasSelection
-                    ? '合计: ${DateFormatter.formatAmount(totalAmount)}'
-                    : '请选择订单后导出',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: hasSelection
-                      ? AppPalette.amountFor(context)
-                      : colorScheme.onSurfaceVariant,
+              if (hasSelection)
+                Text(
+                  '合计 ${DateFormatter.formatAmount(totalAmount)}',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppPalette.amountFor(context),
+                    fontFeatures: AppTypography.tabularFigures,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

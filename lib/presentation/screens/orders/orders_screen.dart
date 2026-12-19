@@ -253,11 +253,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         if (_monthGroups.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyState(
-              icon: Icons.filter_alt_off,
-              title: '无匹配订单',
-              subtitle: '请调整筛选条件',
-            ),
+            child: EmptyState(icon: Icons.filter_alt_off, title: '无匹配订单'),
           ),
         SliverPadding(
           padding: EdgeInsets.only(

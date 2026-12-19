@@ -769,7 +769,6 @@ class _InvoiceQuickSelectScreenState
 
   Widget _buildBottomBar(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     // Calculate total amount of selected invoices
     final totalAmount = _selection.sum((invoice) => invoice.totalAmount);
@@ -787,16 +786,14 @@ class _InvoiceQuickSelectScreenState
                 hasSelection ? '已选择 ${_selection.length} 张发票' : '未选择发票',
                 style: theme.textTheme.titleMedium,
               ),
-              Text(
-                hasSelection
-                    ? '合计: ${DateFormatter.formatAmount(totalAmount)}'
-                    : '请选择发票后导出',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: hasSelection
-                      ? AppPalette.amountFor(context)
-                      : colorScheme.onSurfaceVariant,
+              if (hasSelection)
+                Text(
+                  '合计 ${DateFormatter.formatAmount(totalAmount)}',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppPalette.amountFor(context),
+                    fontFeatures: AppTypography.tabularFigures,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

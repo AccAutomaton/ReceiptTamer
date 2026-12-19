@@ -52,7 +52,7 @@ Future<bool> openAssistantAttachment(
               icon: Icons.visibility_outlined,
               color: FeatureIcon.jade,
               title: '预览原件',
-              subtitle: '仅在本机打开',
+              value: '仅本机',
               onTap: () => Navigator.pop(sheet, _FileAction.preview),
             ),
             if (!attachment.isPdf) ...[
@@ -60,7 +60,7 @@ Future<bool> openAssistantAttachment(
               GlassActionTile(
                 icon: Icons.receipt_long_outlined,
                 title: '添加订单',
-                subtitle: '带上这张图片，核对后手工保存',
+                value: '核对后手动保存',
                 onTap: () => Navigator.pop(sheet, _FileAction.order),
               ),
             ],
@@ -69,7 +69,7 @@ Future<bool> openAssistantAttachment(
               icon: Icons.description_outlined,
               color: FeatureIcon.orange,
               title: '添加发票',
-              subtitle: '带上这个文件，选择要关联的订单',
+              value: '选择关联订单',
               onTap: () => Navigator.pop(sheet, _FileAction.invoice),
             ),
           ],

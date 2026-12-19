@@ -928,7 +928,6 @@ class _OrderSelectionLedger extends StatelessWidget {
         child: EmptyState(
           icon: Icons.error_outline_rounded,
           title: '订单加载失败',
-          subtitle: '请稍后重试',
           actionLabel: '重试',
           actionIcon: Icons.refresh_rounded,
           onAction: onRefresh,
@@ -1060,7 +1059,6 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         child: EmptyState(
           icon: Icons.error_outline_rounded,
           title: '发票加载失败',
-          subtitle: '请稍后重试',
           actionLabel: '重试',
           actionIcon: Icons.refresh_rounded,
           onAction: onRefresh,

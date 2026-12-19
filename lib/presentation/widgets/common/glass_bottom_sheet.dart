@@ -96,14 +96,14 @@ class GlassActionTile extends StatelessWidget {
     required this.icon,
     this.color = FeatureIcon.blue,
     required this.title,
-    required this.subtitle,
+    this.value,
     required this.onTap,
   });
 
   final IconData icon;
   final Color color;
   final String title;
-  final String subtitle;
+  final String? value;
   final VoidCallback onTap;
 
   @override
@@ -121,22 +121,19 @@ class GlassActionTile extends StatelessWidget {
             children: [
               FeatureIcon(icon, color: color, size: 38),
               const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title, style: theme.textTheme.bodyLarge),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textSecondaryFor(context),
-                      ),
+              Expanded(child: Text(title, style: theme.textTheme.bodyLarge)),
+              if (value != null) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    value!,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppPalette.textSecondaryFor(context),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(width: 8),
               Icon(
                 Icons.chevron_right_rounded,

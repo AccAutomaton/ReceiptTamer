@@ -150,8 +150,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.add),
-              title: const Text('新增发票'),
-              subtitle: const Text('创建一张新发票并关联'),
+              title: const Text('新增并关联发票'),
               onTap: () async {
                 Navigator.pop(sheetContext);
                 final result = await context.push<bool>(
@@ -167,8 +166,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.list_alt),
-              title: const Text('选择已有发票'),
-              subtitle: const Text('从已有发票中选择一张关联'),
+              title: const Text('关联已有发票'),
               onTap: () async {
                 Navigator.pop(sheetContext);
                 final result = await context.push<InvoiceSelectorResult>(
@@ -207,8 +205,8 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         body: EmptyState(
           icon: Icons.receipt_long_outlined,
           title: _loadError ?? '订单不存在或已被删除',
-          subtitle: '你可以重新加载，或返回订单列表刷新数据。',
           actionLabel: '重新加载',
+          actionHint: '也可返回订单列表下拉刷新',
           actionIcon: Icons.refresh,
           onAction: _loadOrder,
         ),

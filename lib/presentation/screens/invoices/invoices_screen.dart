@@ -383,11 +383,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
         if (_monthGroups.isEmpty && widget.filterOrderId == null)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyState(
-              icon: Icons.filter_alt_off,
-              title: '无匹配发票',
-              subtitle: '请调整筛选条件',
-            ),
+            child: EmptyState(icon: Icons.filter_alt_off, title: '无匹配发票'),
           ),
         SliverPadding(
           padding: EdgeInsets.only(

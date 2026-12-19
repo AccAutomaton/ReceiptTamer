@@ -182,8 +182,8 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         body: EmptyState(
           icon: Icons.description_outlined,
           title: _loadError ?? '发票不存在或已被删除',
-          subtitle: '你可以重新加载，或返回发票列表刷新数据。',
           actionLabel: '重新加载',
+          actionHint: '也可返回发票列表下拉刷新',
           actionIcon: Icons.refresh,
           onAction: _loadInvoice,
         ),

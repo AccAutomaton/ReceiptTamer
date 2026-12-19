@@ -17,6 +17,7 @@ import 'package:receipt_tamer/presentation/screens/export/export_completion_scre
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,106 +94,162 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                 contentPadding.bottom + 16,
               ),
               children: [
-                // Summary card
-                AppCard(
-                  margin: EdgeInsets.zero,
-                  padding: const EdgeInsets.all(16),
-                  child: Padding(
-                    padding: EdgeInsets.zero,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.description_outlined,
-                          color: colorScheme.primary,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 16),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      Text('报销材料', style: theme.textTheme.titleMedium),
+                      Text(
+                        '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontFeatures: AppTypography.tabularFigures,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('报销材料', style: theme.textTheme.titleMedium),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-
-                const SizedBox(height: 24),
-
-                // Export options
-                Text(
-                  '选择导出内容',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
+                _optionGroup([
+                  _materialChoice(
+                    title: '用餐证明',
+                    contents: '订单截图汇总文档',
+                    icon: Icons.restaurant_rounded,
+                    color: FeatureIcon.jade,
+                    value: _exportMealProof,
+                    formatLabel: 'PDF',
+                    onToggle: (v) => setState(() => _exportMealProof = v),
                   ),
-                ),
-                const SizedBox(height: 12),
-
-                // Meal proof option
-                _buildExportOptionCard(
-                  title: '用餐证明',
-                  subtitle: '订单截图汇总文档',
-                  icon: Icons.restaurant_menu,
-                  value: _exportMealProof,
-                  formatLabel: 'PDF',
-                  onToggle: (v) => setState(() => _exportMealProof = v),
-                ),
-
-                const SizedBox(height: 12),
-
-                // Invoice option
-                _buildExportOptionCard(
-                  title: '发票',
-                  subtitle: '发票信息汇总文档',
-                  icon: Icons.receipt_long,
-                  value: _exportInvoice,
-                  formatLabel: 'PDF',
-                  onToggle: (v) => setState(() => _exportInvoice = v),
-                ),
-
-                const SizedBox(height: 12),
-
-                // Meal details option
-                _buildExportOptionCard(
-                  title: '用餐明细',
-                  subtitle: '订单和发票明细表格',
-                  icon: Icons.table_chart,
-                  value: _exportMealDetails,
-                  formatLabel: 'XLSX',
-                  onToggle: (v) => setState(() => _exportMealDetails = v),
-                ),
+                  _materialChoice(
+                    title: '发票',
+                    contents: '发票信息汇总文档',
+                    icon: Icons.article_rounded,
+                    color: FeatureIcon.orange,
+                    value: _exportInvoice,
+                    formatLabel: 'PDF',
+                    onToggle: (v) => setState(() => _exportInvoice = v),
+                  ),
+                  _materialChoice(
+                    title: '用餐明细',
+                    contents: '订单和发票明细表格',
+                    icon: Icons.table_chart_rounded,
+                    color: FeatureIcon.blue,
+                    value: _exportMealDetails,
+                    formatLabel: 'XLSX',
+                    onToggle: (v) => setState(() => _exportMealDetails = v),
+                  ),
+                ]),
+                if (_canExport()) ...[
+                  const SizedBox(height: 18),
+                  _optionGroup([
+                    if (_exportMealProof)
+                      _option(
+                        label: '添加用餐证明备注',
+                        value: _addMealProofRemark,
+                        onTap: _showMealProofRemarkDialog,
+                        isRemark: true,
+                        remark: _mealProofRemarkContent,
+                      ),
+                    if (_exportInvoice) ...[
+                      _option(
+                        label: '在发票上标注订单时间',
+                        value: _showInvoiceTimeLabel,
+                        onTap: () => setState(
+                          () => _showInvoiceTimeLabel = !_showInvoiceTimeLabel,
+                        ),
+                      ),
+                      _option(
+                        label: '添加发票备注',
+                        value: _addInvoiceRemark,
+                        onTap: _showInvoiceRemarkDialog,
+                        isRemark: true,
+                        remark: _invoiceRemarkContent,
+                      ),
+                    ],
+                    if (_exportMealDetails)
+                      _option(
+                        label: '明细表跳过无用餐记录的日期',
+                        value: _skipEmptyDays,
+                        onTap: () =>
+                            setState(() => _skipEmptyDays = !_skipEmptyDays),
+                      ),
+                  ]),
+                ],
               ],
             ),
-            bottom: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            bottom: AppButton(
+              text: _isExporting ? '正在生成报销材料' : '开始导出',
+              onPressed: _canExport() ? _handleExport : null,
+              isLoading: _isExporting,
+              isFullWidth: true,
+              type: AppButtonType.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _canExport() => _exportMealProof || _exportInvoice || _exportMealDetails;
+
+  Widget _optionGroup(List<Widget> rows) {
+    return AppCard(
+      semanticContainer: false,
+      margin: EdgeInsets.zero,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        children: [
+          for (var index = 0; index < rows.length; index++) ...[
+            if (index > 0) const Divider(indent: 16, endIndent: 16, height: 1),
+            rows[index],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _materialChoice({
+    required String title,
+    required String contents,
+    required IconData icon,
+    required Color color,
+    required bool value,
+    required String formatLabel,
+    required ValueChanged<bool> onToggle,
+  }) {
+    final theme = Theme.of(context);
+    void toggle() => onToggle(!value);
+    return Semantics(
+      checked: value,
+      label: '$title $formatLabel',
+      hint: contents,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: contents,
+        child: InkWell(
+          onTap: toggle,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
+            child: Row(
               children: [
-                // Meal proof export options group (新增)
-                _buildMealProofExportOptions(context),
-
-                // Invoice export options group (only visible when invoice export is enabled)
-                _buildInvoiceExportOptions(context),
-
-                // Meal details export options group
-                _buildMealDetailsExportOptions(context),
-
-                // Export button
-                AppButton(
-                  text: _isExporting ? '正在生成报销材料' : '开始导出',
-                  onPressed: _canExport() ? _handleExport : null,
-                  isLoading: _isExporting,
-                  isFullWidth: true,
-                  type: AppButtonType.primary,
+                FeatureIcon(icon, color: color),
+                const SizedBox(width: 12),
+                Expanded(child: Text(title, style: theme.textTheme.bodyLarge)),
+                const SizedBox(width: 6),
+                Text(
+                  formatLabel,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Checkbox(
+                  value: value,
+                  onChanged: (next) => onToggle(next ?? false),
+                  shape: const CircleBorder(),
                 ),
               ],
             ),
@@ -202,111 +259,60 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     );
   }
 
-  bool _canExport() {
-    return _exportMealProof || _exportInvoice || _exportMealDetails;
-  }
-
-  Widget _buildExportOptionCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
+  Widget _option({
+    required String label,
     required bool value,
-    String formatLabel = 'XLSX',
-    required ValueChanged<bool> onToggle,
+    required VoidCallback onTap,
+    bool isRemark = false,
+    String? remark,
   }) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.all(12),
-      backgroundColor: value
-          ? AppPalette.selectedFillFor(context)
-          : AppPalette.cardFillFor(context),
-      borderSide: BorderSide(
-        color: value
-            ? AppPalette.actionPrimaryFor(context)
-            : colorScheme.outlineVariant.withValues(alpha: 0.44),
-        width: value ? 1.4 : 1,
-      ),
-      child: Padding(
-        padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            Row(
+    return Semantics(
+      button: true,
+      checked: value,
+      label: label,
+      onTap: onTap,
+      value: isRemark && value ? remark : null,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 58),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+            child: Row(
               children: [
-                Checkbox(
-                  value: value,
-                  onChanged: (v) => onToggle(v ?? false),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: value
-                        ? AppPalette.selectedFillFor(context)
-                        : colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 20,
-                    color: value
-                        ? AppPalette.actionPrimaryFor(context)
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
+                      Text(label, style: theme.textTheme.bodyLarge),
+                      if (isRemark && value && remark != null)
+                        Text(
+                          remark,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
                         ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
                     ],
                   ),
                 ),
-                if (value)
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppPalette.actionPrimaryFor(context),
-                        borderRadius: BorderRadius.circular(AppRadii.chip),
-                      ),
-                      child: Text(
-                        formatLabel,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
+                const SizedBox(width: 12),
+                if (isRemark)
+                  Icon(
+                    Icons.edit_note_rounded,
+                    color: value
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  )
+                else
+                  Switch(value: value, onChanged: (_) => onTap()),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -402,310 +408,6 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         }
       });
     }
-  }
-
-  /// Build meal proof export options group
-  Widget _buildMealProofExportOptions(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    if (!_exportMealProof) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '用餐证明导出选项',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildMealProofRemarkOptionRow(context),
-        ],
-      ),
-    );
-  }
-
-  /// Build meal proof remark option row (with clickable remark content)
-  Widget _buildMealProofRemarkOptionRow(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: _addMealProofRemark,
-      label: '添加用餐证明备注',
-      onTap: _showMealProofRemarkDialog,
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: () {
-            // 点击时弹出对话框，由对话框决定最终勾选状态
-            _showMealProofRemarkDialog();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _addMealProofRemark
-                      ? colorScheme.primary
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: _addMealProofRemark
-                        ? colorScheme.primary
-                        : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: _addMealProofRemark
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '添加备注',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_addMealProofRemark && _mealProofRemarkContent != null) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer.withValues(
-                        alpha: 0.5,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _mealProofRemarkContent!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Build invoice export options group
-  Widget _buildInvoiceExportOptions(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    if (!_exportInvoice) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '发票导出选项',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildInvoiceOptionRow(
-            context: context,
-            label: '标注订单时间',
-            value: _showInvoiceTimeLabel,
-            onToggle: (v) => setState(() => _showInvoiceTimeLabel = v),
-          ),
-          const SizedBox(height: 8),
-          _buildInvoiceRemarkOptionRow(context),
-        ],
-      ),
-    );
-  }
-
-  /// Build meal details export options group
-  Widget _buildMealDetailsExportOptions(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    if (!_exportMealDetails) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '用餐明细导出选项',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildInvoiceOptionRow(
-            context: context,
-            label: '忽略无用餐记录的日期',
-            value: _skipEmptyDays,
-            onToggle: (v) => setState(() => _skipEmptyDays = v),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Build single invoice option row
-  Widget _buildInvoiceOptionRow({
-    required BuildContext context,
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onToggle,
-  }) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: value,
-      label: label,
-      onTap: () => onToggle(!value),
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: () => onToggle(!value),
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: value ? colorScheme.primary : Colors.transparent,
-                  border: Border.all(
-                    color: value ? colorScheme.primary : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: value
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Build invoice remark option row (with clickable remark content)
-  Widget _buildInvoiceRemarkOptionRow(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      checked: _addInvoiceRemark,
-      label: '添加发票备注',
-      onTap: _showInvoiceRemarkDialog,
-      child: ExcludeSemantics(
-        child: InkWell(
-          onTap: () {
-            // 点击时弹出对话框，由对话框决定最终勾选状态
-            _showInvoiceRemarkDialog();
-          },
-          borderRadius: BorderRadius.circular(20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _addInvoiceRemark
-                      ? colorScheme.primary
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: _addInvoiceRemark
-                        ? colorScheme.primary
-                        : colorScheme.outline,
-                    width: 2,
-                  ),
-                ),
-                child: _addInvoiceRemark
-                    ? Icon(Icons.check, size: 14, color: colorScheme.onPrimary)
-                    : null,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '添加备注',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (_addInvoiceRemark && _invoiceRemarkContent != null) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer.withValues(
-                        alpha: 0.5,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _invoiceRemarkContent!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _handleExport() async {
