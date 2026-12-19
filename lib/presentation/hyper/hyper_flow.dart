@@ -170,11 +170,26 @@ class _HyperFlowState extends State<HyperFlow> {
               containerColor: Colors.transparent,
               topBar: bar,
               content: (insets) {
-                final content = MiuixScrollBehaviorListener(
-                  behavior: _behavior,
-                  child: widget.content(
-                    context,
-                    widget.pinContent && insets.top > 0 ? insets.top : top,
+                final content = NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (event) {
+                    // A shorter list may clamp the position to the top during
+                    // layout without sending another drag to the Miuix bar.
+                    if (!widget.pinContent &&
+                        event.depth == 0 &&
+                        event.metrics.axis == Axis.vertical &&
+                        event.metrics.extentBefore == 0) {
+                      _behavior.state
+                        ..contentOffset = 0
+                        ..heightOffset = 0;
+                    }
+                    return false;
+                  },
+                  child: MiuixScrollBehaviorListener(
+                    behavior: _behavior,
+                    child: widget.content(
+                      context,
+                      widget.pinContent && insets.top > 0 ? insets.top : top,
+                    ),
                   ),
                 );
                 if (widget.onRefresh == null) return content;
