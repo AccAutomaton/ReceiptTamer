@@ -36,6 +36,39 @@ class EmptyState extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
+    final size = MediaQuery.sizeOf(context);
+    if (size.height < 480 &&
+        size.width > size.height &&
+        customWidget == null &&
+        subtitle == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              HyperIcon(
+                icon,
+                size: 32,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: .48),
+              ),
+              Text(
+                title,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (actionLabel != null && onAction != null) _action(),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (isCompact) {
       return Center(
         child: Padding(

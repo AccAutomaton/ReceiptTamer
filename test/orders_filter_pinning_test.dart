@@ -58,6 +58,23 @@ void main() {
     expect(find.text('2026 年 7 月'), findsOneWidget);
   });
 
+  testWidgets('横屏空账本和无结果搜索在首屏即能看到状态与操作', (tester) async {
+    _setViewport(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    await _pumpOrdersScreen(tester, _SearchOrderRepository(_orders));
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(MiuixTextField), '不存在的订单');
+    await tester.tap(find.widgetWithText(AppButton, '搜索'));
+    await tester.pumpAndSettle();
+    final noMatch = find.text('无匹配订单');
+    expect(tester.getBottomLeft(noMatch).dy, lessThan(240));
+    await tester.pumpWidget(const SizedBox());
+    await _pumpOrdersScreen(tester, _OrderRepository(const []));
+    expect(tester.getBottomLeft(find.text('添加订单')).dy, lessThan(240));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('订单筛选条固定在滚动账页之外', (tester) async {
     _setViewport(tester);
     await _pumpOrdersScreen(tester, _OrderRepository(_manyOrders));

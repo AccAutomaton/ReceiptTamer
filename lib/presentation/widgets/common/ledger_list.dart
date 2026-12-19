@@ -226,10 +226,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     // In a short landscape window leave enough room between the top bar
     // and the floating navigation to actually inspect a ledger row.
     final media = MediaQuery.of(context);
-    final inline =
-        media.size.height - media.padding.vertical < 400 &&
-        !_failed &&
-        (!_loading || _groups.isNotEmpty);
+    final inline = media.size.height - media.padding.vertical < 400;
     return LedgerPage(
       title: widget.title,
       invoice: widget.invoice,
@@ -245,8 +242,9 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     );
   }
 
-  Widget _body(Widget? inlineFilters) {
+  Widget _empty() {
     final type = widget.invoice ? '发票' : '订单';
+    if (_loading) return const Center(child: HyperProgress());
     if (_failed) {
       return EmptyState(
         icon: Icons.error_outline,
@@ -255,14 +253,15 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
         onAction: _reload,
       );
     }
-    if (_groups.isEmpty) {
-      if (_loading) return const Center(child: HyperProgress());
-      if (_filter.kind == LedgerFilterKind.all) {
-        return widget.invoice
-            ? EmptyInvoices(onAdd: widget.onAdd)
-            : EmptyOrders(onAdd: widget.onAdd);
-      }
+    if (_filter.kind != LedgerFilterKind.all) {
+      return EmptyState(icon: Icons.filter_alt_off, title: '无匹配$type');
     }
+    return widget.invoice
+        ? EmptyInvoices(onAdd: widget.onAdd)
+        : EmptyOrders(onAdd: widget.onAdd);
+  }
+
+  Widget _body(Widget? inlineFilters) {
     final clearance = GlassNavigationBar.scrollClearance(context);
     final months = _groups.keys.whereType<DateTime>().toList();
     final list = CustomScrollView(
@@ -272,16 +271,20 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       ),
       slivers: [
         if (inlineFilters != null) SliverToBoxAdapter(child: inlineFilters),
-        if (widget.scoped)
+        if (widget.scoped && _groups.isNotEmpty)
           const SliverPadding(padding: EdgeInsets.only(top: 28)),
         for (final group in _groups.entries)
           _month(group.key, group.value, clearance),
         if (_groups.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyState(icon: Icons.filter_alt_off, title: '无匹配$type'),
-          ),
-        SliverPadding(padding: EdgeInsets.only(bottom: clearance)),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: clearance),
+              child: _empty(),
+            ),
+          )
+        else
+          SliverPadding(padding: EdgeInsets.only(bottom: clearance)),
       ],
     );
     return HyperRefresh(
