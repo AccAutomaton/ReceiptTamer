@@ -16,11 +16,40 @@ void main() {
         AppGlassTokens.lightModalFill,
         AppGlassTokens.darkModalFill,
       ]) {
-        expect(fill.a, inInclusiveRange(0.90, 0.95));
+        expect(fill.a, inInclusiveRange(0.8, 0.95));
       }
       expect(AppGlassTokens.blurSigma, lessThanOrEqualTo(12));
     },
   );
+
+  testWidgets('高对比模式提供不透明悬浮层并关闭背景模糊', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(highContrast: true),
+          child: GlassSurface(
+            preset: GlassSurfacePreset.navigation,
+            child: Text('导航'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(BackdropFilter), findsNothing);
+    final surfaces = tester.widgetList<DecoratedBox>(
+      find.descendant(
+        of: find.byType(GlassSurface),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    expect(
+      surfaces.map((w) => (w.decoration as BoxDecoration).color),
+      contains(AppEntityTokens.lightFill),
+    );
+    expect(
+      AppGlassTokens.lightFill.a,
+      lessThan(AppGlassTokens.lightModalFill.a),
+    );
+  });
 
   testWidgets('panel surface renders without blur and keeps rounded clipping', (
     tester,
@@ -72,7 +101,7 @@ void main() {
     expect(decoration.color, AppEntityTokens.lightFill);
     expect(decoration.color!.a, 1);
     expect(decoration.borderRadius, BorderRadius.circular(AppRadii.glassLarge));
-    expect(decoration.border, isNotNull);
+    expect(decoration.border, isNull);
     expect(decoration.gradient, isNull);
     expect(decoration.boxShadow, isNull);
     expect(
@@ -152,7 +181,7 @@ void main() {
           .map((widget) => widget.decoration)
           .whereType<BoxDecoration>()
           .firstWhere((value) => value.color == fillColor);
-      expect(decoration.color!.a, inInclusiveRange(0.90, 0.95));
+      expect(decoration.color!.a, inInclusiveRange(0.8, 0.95));
       expect(decoration.boxShadow, isNull);
     }
 

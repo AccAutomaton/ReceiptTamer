@@ -70,8 +70,8 @@ void main() {
     expect(inputTheme.enabledBorder, isA<OutlineInputBorder>());
     expect(inputTheme.enabledBorder, isNot(isA<AppReliefInputBorder>()));
     expect(
-      (inputTheme.enabledBorder! as OutlineInputBorder).borderSide.width,
-      1,
+      (inputTheme.enabledBorder! as OutlineInputBorder).borderSide,
+      BorderSide.none,
     );
     expect(
       (inputTheme.focusedBorder! as OutlineInputBorder).borderSide,
@@ -120,7 +120,7 @@ void main() {
     expect(AppEntityTokens.darkControlShadow, isEmpty);
     expect(AppEntityTokens.darkHighlight, Colors.transparent);
     expect(AppEntityTokens.darkRidge, Colors.transparent);
-    expect(AppShadows.glass, isEmpty);
+    expect(AppShadows.glass, isNotEmpty);
   });
 
   testWidgets('custom app controls default to visible enabled action colors', (
@@ -154,7 +154,7 @@ void main() {
     final secondaryStyle = secondaryButton.style!;
     expect(
       secondaryStyle.backgroundColor!.resolve(<WidgetState>{}),
-      AppEntityTokens.lightFill,
+      AppEntityTokens.lightSubtleFill,
     );
     expect(
       secondaryStyle.foregroundColor!.resolve(<WidgetState>{}),
@@ -167,10 +167,7 @@ void main() {
       iconStyle.backgroundColor!.resolve(<WidgetState>{}),
       Colors.transparent,
     );
-    expect(
-      iconStyle.foregroundColor!.resolve(<WidgetState>{}),
-      AppPalette.actionPrimary,
-    );
+    expect(iconStyle.foregroundColor!.resolve(<WidgetState>{}), AppPalette.ink);
 
     final assistant = find.byKey(const ValueKey('glass_nav_assistant'));
     final material = tester.widget<Material>(
@@ -181,7 +178,12 @@ void main() {
       find.descendant(of: assistant, matching: find.byType(AnimatedContainer)),
     );
     final fill = button.decoration! as BoxDecoration;
-    expect(fill.color, AppTheme.lightTheme.colorScheme.primary);
+    expect(fill.color, isNull);
+    expect(find.byType(AssistantSymbol), findsOneWidget);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('navigation-selection'))),
+      tester.getCenter(assistant),
+    );
     expect(
       find.descendant(of: assistant, matching: find.byType(GlassSurface)),
       findsNothing,

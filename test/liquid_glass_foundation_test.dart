@@ -6,7 +6,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/liquid_glass_background.dart';
 
 void main() {
-  testWidgets('AppCard uses an opaque flat surface with one outline', (
+  testWidgets('AppCard uses an opaque flat surface without a default outline', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -33,7 +33,7 @@ void main() {
     expect(decoration.color!.a, 1);
     expect(decoration.gradient, isNull);
     expect(decoration.borderRadius, BorderRadius.circular(AppRadii.card));
-    expect(decoration.border, isNotNull);
+    expect(decoration.border, isNull);
     expect(decoration.boxShadow, isNull);
     expect(find.byType(BackdropFilter), findsNothing);
   });
@@ -117,7 +117,7 @@ void main() {
     }
   });
 
-  testWidgets('LiquidGlassBackground paints a non-flat morning backdrop', (
+  testWidgets('LiquidGlassBackground paints a quiet continuous backdrop', (
     tester,
   ) async {
     await tester.pumpWidget(

@@ -49,16 +49,16 @@ class GlassSurface extends StatelessWidget {
           GlassSurfacePreset.sheet ||
           GlassSurfacePreset.dialog => AppGlassTokens.sheetFillFor(context),
         };
-    // Frozen ce04b3c content widgets can still pass legacy translucent fills
-    // to the panel preset. Pre-composite those colors onto entity paper so
-    // ordinary rows stay fully opaque without changing business widgets.
+    // Keep legacy translucent panel colors opaque underneath scrolling text.
     final effectiveFill =
         preset == GlassSurfacePreset.panel && requestedFill.a < 1
         ? Color.alphaBlend(requestedFill, AppEntityTokens.fillFor(context))
         : requestedFill;
     final content = Padding(padding: padding ?? EdgeInsets.zero, child: child);
 
-    final fallback = _GlassSurfaceFallback(
+    final floating = preset != GlassSurfacePreset.panel;
+    final surface = _GlassMaterial(
+      edge: showHighlights ? edgeIntensity : 0,
       borderRadius: effectiveRadius,
       fillColor: effectiveFill,
       borderColor: borderColor,
@@ -67,12 +67,24 @@ class GlassSurface extends StatelessWidget {
       child: content,
     );
 
-    return Padding(padding: margin ?? EdgeInsets.zero, child: fallback);
+    return Padding(
+      padding: margin ?? EdgeInsets.zero,
+      child: floating
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: effectiveRadius,
+                boxShadow: boxShadow ?? AppShadows.glass,
+              ),
+              child: surface,
+            )
+          : surface,
+    );
   }
 }
 
-class _GlassSurfaceFallback extends StatelessWidget {
-  const _GlassSurfaceFallback({
+class _GlassMaterial extends StatelessWidget {
+  const _GlassMaterial({
+    required this.edge,
     required this.borderRadius,
     required this.fillColor,
     required this.child,
@@ -81,6 +93,7 @@ class _GlassSurfaceFallback extends StatelessWidget {
     this.preset = GlassSurfacePreset.panel,
   });
 
+  final double edge;
   final BorderRadius borderRadius;
   final Color fillColor;
   final Color? borderColor;
@@ -92,22 +105,47 @@ class _GlassSurfaceFallback extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isFloating = preset != GlassSurfacePreset.panel;
-    final effectiveBorder =
+    final rim =
         borderColor ??
-        (isFloating
-            ? (isDark ? AppGlassTokens.darkBorder : AppGlassTokens.lightBorder)
-            : AppEntityTokens.borderFor(context));
+        (isDark ? AppGlassTokens.darkBorder : AppGlassTokens.lightBorder);
+    final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
     final surfaceBody = DecoratedBox(
       decoration: BoxDecoration(
-        color: fillColor,
+        color: highContrast && isFloating
+            ? AppEntityTokens.fillFor(context)
+            : fillColor,
         borderRadius: borderRadius,
-        border: Border.all(color: effectiveBorder),
+        border: isFloating || borderColor != null
+            ? Border.all(color: rim, width: 0.8)
+            : null,
+        gradient: isFloating && edge > 0 && !highContrast
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(
+                    Colors.white.withValues(
+                      alpha: (isDark ? 0.07 : 0.42) * edge,
+                    ),
+                    fillColor,
+                  ),
+                  fillColor,
+                  Color.alphaBlend(
+                    Colors.white.withValues(
+                      alpha: (isDark ? 0.02 : 0.14) * edge,
+                    ),
+                    fillColor,
+                  ),
+                ],
+                stops: const [0, 0.6, 1],
+              )
+            : null,
       ),
       // Keep ink from tiles and actions above the glass fill.
       child: Material(type: MaterialType.transparency, child: child),
     );
     final effectiveBlurSigma = blurSigma.clamp(0.0, 12.0).toDouble();
-    final clippedBody = !isFloating || effectiveBlurSigma <= 0
+    final clippedBody = !isFloating || highContrast || effectiveBlurSigma <= 0
         ? surfaceBody
         : BackdropFilter.grouped(
             filter: ImageFilter.blur(

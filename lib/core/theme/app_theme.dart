@@ -37,12 +37,12 @@ class AppTheme {
   static const Color onSurfaceVariantColor = AppPalette.textSecondary;
 
   // Outline colors.
-  static const Color outlineColor = Color(0xFF707D94);
+  static const Color outlineColor = Color(0xFF818189);
   static const Color outlineVariantColor = AppPalette.outlineMuted;
 
   // Inverse colors.
   static const Color inverseSurfaceColor = AppPalette.darkSurface;
-  static const Color inversePrimaryColor = Color(0xFF91BAFF);
+  static const Color inversePrimaryColor = Color(0xFF87B7FF);
 
   static const _lightScheme = ColorScheme.light(
     primary: primaryColor,
@@ -65,27 +65,27 @@ class AppTheme {
     onSurface: onSurfaceColor,
     surfaceContainerLowest: Color(0xFFFFFFFF),
     surfaceContainerLow: AppEntityTokens.lightFill,
-    surfaceContainer: Color(0xFFF0F5FF),
+    surfaceContainer: Color(0xFFF0F0F3),
     surfaceContainerHigh: AppEntityTokens.lightSubtleFill,
     surfaceContainerHighest: surfaceContainerHighestColor,
     onSurfaceVariant: onSurfaceVariantColor,
     outline: outlineColor,
     outlineVariant: outlineVariantColor,
     inverseSurface: inverseSurfaceColor,
-    onInverseSurface: Color(0xFFF1F4FC),
+    onInverseSurface: Color(0xFFF5F5F7),
     inversePrimary: inversePrimaryColor,
     shadow: Colors.transparent,
     scrim: Color(0xFF121827),
   );
 
   static const _darkScheme = ColorScheme.dark(
-    primary: Color(0xFF91BAFF),
+    primary: Color(0xFF87B7FF),
     onPrimary: Color(0xFF07285C),
-    primaryContainer: Color(0xFF193762),
+    primaryContainer: Color(0xFF172E55),
     onPrimaryContainer: Color(0xFFDBEAFF),
     secondary: Color(0xFFAEC9FF),
     onSecondary: Color(0xFF14305D),
-    secondaryContainer: Color(0xFF293650),
+    secondaryContainer: Color(0xFF282E3A),
     onSecondaryContainer: Color(0xFFDCE6FF),
     tertiary: Color(0xFFE3BD72),
     onTertiary: Color(0xFF3E2E08),
@@ -95,17 +95,17 @@ class AppTheme {
     onError: Color(0xFF5B1510),
     errorContainer: Color(0xFF482D2B),
     onErrorContainer: Color(0xFFFFDAD3),
-    surface: Color(0xFF101216),
-    onSurface: Color(0xFFF1F4FC),
-    surfaceContainerLowest: Color(0xFF0D0F12),
+    surface: Color(0xFF070708),
+    onSurface: Color(0xFFF5F5F7),
+    surfaceContainerLowest: Color(0xFF000000),
     surfaceContainerLow: AppEntityTokens.darkFill,
-    surfaceContainer: Color(0xFF22262F),
+    surfaceContainer: Color(0xFF252528),
     surfaceContainerHigh: AppEntityTokens.darkSubtleFill,
-    surfaceContainerHighest: Color(0xFF333946),
-    onSurfaceVariant: Color(0xFFB7C1D4),
-    outline: Color(0xFF8895AB),
+    surfaceContainerHighest: Color(0xFF38383C),
+    onSurfaceVariant: Color(0xFFB3B3BB),
+    outline: Color(0xFF98989F),
     outlineVariant: AppEntityTokens.darkBorder,
-    inverseSurface: Color(0xFFF1F4FC),
+    inverseSurface: Color(0xFFF5F5F7),
     onInverseSurface: Color(0xFF182234),
     inversePrimary: Color(0xFF1654AE),
     shadow: Colors.transparent,
@@ -133,20 +133,15 @@ class AppTheme {
     final raisedSurface = isDark
         ? AppEntityTokens.darkFill
         : AppEntityTokens.lightFill;
-    final quietSurface = isDark
-        ? scheme.surfaceContainer
-        : AppPalette.actionSoftFill;
+    final quietSurface = scheme.surfaceContainerHigh;
     final lineColor = isDark
         ? AppEntityTokens.darkBorder
         : AppEntityTokens.lightBorder;
-    final strongLineColor = isDark
-        ? AppEntityTokens.darkStrongBorder
-        : AppEntityTokens.lightStrongBorder;
     final actionOutline = isDark
         ? scheme.primary.withValues(alpha: 0.48)
         : AppPalette.actionOutline.withValues(alpha: 0.72);
     final controlShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadii.control),
+      borderRadius: BorderRadius.circular(AppRadii.button),
     );
     final flatControlShape = WidgetStatePropertyAll<OutlinedBorder?>(
       controlShape,
@@ -157,7 +152,7 @@ class AppTheme {
     );
     final fieldBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
-      borderSide: BorderSide(color: strongLineColor),
+      borderSide: BorderSide.none,
     );
     final focusedFieldBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
@@ -199,10 +194,13 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.card),
-          side: BorderSide(color: lineColor),
         ),
       ),
-      dividerTheme: DividerThemeData(color: lineColor, thickness: 1, space: 1),
+      dividerTheme: DividerThemeData(
+        color: lineColor,
+        thickness: 0.5,
+        space: 1,
+      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style:
             ElevatedButton.styleFrom(
@@ -218,7 +216,7 @@ class AppTheme {
               surfaceTintColor: Colors.transparent,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               shape: controlShape,
-              side: BorderSide(color: actionOutline),
+              side: BorderSide.none,
               textStyle: textTheme.labelLarge,
               animationDuration: AppMotion.standard,
             ).copyWith(
@@ -242,11 +240,7 @@ class AppTheme {
               surfaceTintColor: Colors.transparent,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               shape: controlShape,
-              side: BorderSide(
-                color: isDark
-                    ? scheme.primary.withValues(alpha: 0.52)
-                    : const Color(0xFF0649B7),
-              ),
+              side: BorderSide.none,
               textStyle: textTheme.labelLarge,
               animationDuration: AppMotion.standard,
             ).copyWith(
@@ -294,7 +288,7 @@ class AppTheme {
         style: IconButton.styleFrom(
           minimumSize: const Size(48, 48),
           backgroundColor: Colors.transparent,
-          foregroundColor: scheme.primary,
+          foregroundColor: scheme.onSurface,
           disabledBackgroundColor: Colors.transparent,
           disabledForegroundColor: scheme.onSurfaceVariant.withValues(
             alpha: 0.62,
@@ -305,7 +299,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: raisedSurface,
+        fillColor: quietSurface,
         labelStyle: textTheme.bodyMedium?.copyWith(
           color: scheme.onSurfaceVariant,
         ),
@@ -359,8 +353,7 @@ class AppTheme {
           if (states.contains(WidgetState.disabled)) {
             return scheme.onSurfaceVariant.withValues(alpha: 0.55);
           }
-          if (states.contains(WidgetState.selected)) return scheme.onPrimary;
-          return scheme.onSurfaceVariant;
+          return Colors.white;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
@@ -369,7 +362,7 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) return scheme.primary;
           return quietSurface;
         }),
-        trackOutlineColor: WidgetStatePropertyAll(lineColor),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
@@ -398,14 +391,14 @@ class AppTheme {
           color: scheme.primary,
         ),
         checkmarkColor: scheme.primary,
-        side: BorderSide(color: lineColor),
+        side: BorderSide.none,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.chip),
         ),
       ),
       listTileTheme: ListTileThemeData(
         minTileHeight: 56,
-        iconColor: scheme.primary,
+        iconColor: scheme.onSurfaceVariant,
         textColor: scheme.onSurface,
         selectedColor: scheme.primary,
         selectedTileColor: scheme.primaryContainer,
@@ -465,7 +458,6 @@ class AppTheme {
         contentTextStyle: textTheme.bodyMedium,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.glassLarge),
-          side: BorderSide(color: lineColor),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -500,7 +492,6 @@ class AppTheme {
         dividerColor: lineColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.glassLarge),
-          side: BorderSide(color: lineColor),
         ),
         dayShape: WidgetStatePropertyAll(
           RoundedRectangleBorder(

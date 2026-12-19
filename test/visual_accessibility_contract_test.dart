@@ -87,8 +87,8 @@ void main() {
       final textField = tester.widget<TextField>(find.byType(TextField));
       final textHintColor = textField.decoration!.hintStyle!.color!;
       final textFieldBackground = theme.brightness == Brightness.dark
-          ? theme.colorScheme.surfaceContainerLow
-          : AppPalette.raisedWhite;
+          ? theme.colorScheme.surfaceContainerHigh
+          : AppEntityTokens.lightSubtleFill;
       expect(textHintColor.a, 1);
       expect(
         _contrast(textHintColor, textFieldBackground),
@@ -102,8 +102,8 @@ void main() {
         _contrast(
           selectHintColor,
           theme.brightness == Brightness.dark
-              ? AppEntityTokens.darkFill
-              : AppEntityTokens.lightFill,
+              ? AppEntityTokens.darkSubtleFill
+              : AppEntityTokens.lightSubtleFill,
         ),
         greaterThanOrEqualTo(4.5),
       );

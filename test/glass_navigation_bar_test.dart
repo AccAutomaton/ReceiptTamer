@@ -57,6 +57,13 @@ void main() {
     expect(island.preset, GlassSurfacePreset.navigation);
     expect(island.boxShadow, isNull);
 
+    final selection = find.byKey(const ValueKey('navigation-selection'));
+    expect(selection, findsOneWidget);
+    expect(
+      tester.getCenter(selection).dx,
+      tester.getCenter(find.text('首页')).dx,
+    );
+    expect(find.byType(AssistantSymbol), findsOneWidget);
     for (final label in ['首页', '订单', '助手', '发票', '报销']) {
       await tester.tap(find.text(label));
     }

@@ -5,7 +5,7 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
 void main() {
-  testWidgets('AppSelectField uses an opaque flat outline without blur', (
+  testWidgets('AppSelectField uses an filled surface without blur', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -34,17 +34,17 @@ void main() {
       find.byType(DropdownButton<String>),
     );
 
-    expect(inputDecorator.decoration.fillColor, AppEntityTokens.lightFill);
+    expect(
+      inputDecorator.decoration.fillColor,
+      AppEntityTokens.lightSubtleFill,
+    );
     expect(inputDecorator.decoration.fillColor?.a, 1);
     expect(dropdown.elevation, 0);
     final border = inputDecorator.decoration.border;
     expect(border, isA<AppReliefInputBorder>());
     final flatBorder = border! as AppReliefInputBorder;
     expect(flatBorder.borderRadius, BorderRadius.circular(AppRadii.control));
-    expect(
-      flatBorder.borderSide,
-      const BorderSide(color: AppEntityTokens.lightStrongBorder),
-    );
+    expect(flatBorder.borderSide, BorderSide.none);
     expect(flatBorder.highlightColor, Colors.transparent);
     expect(flatBorder.ridgeColor, Colors.transparent);
     expect(flatBorder.ridgeWidth, 0);

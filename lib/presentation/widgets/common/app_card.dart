@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
-/// Opaque flat filing surface with a uniform outline.
+/// Opaque grouped content, with outlines reserved for explicit states.
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -46,8 +46,7 @@ class AppCard extends StatelessWidget {
         margin ?? const EdgeInsets.symmetric(horizontal: 8, vertical: 6);
     final effectiveBorderRadius =
         borderRadius ?? BorderRadius.circular(AppRadii.card);
-    final effectiveBorderSide =
-        borderSide ?? BorderSide(color: AppEntityTokens.borderFor(context));
+    final effectiveBorderSide = borderSide ?? BorderSide.none;
 
     Widget content = Padding(padding: effectivePadding, child: child);
     if (foregroundColor != null) {

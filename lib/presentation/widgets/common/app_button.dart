@@ -40,7 +40,7 @@ class AppButton extends StatelessWidget {
     this.backgroundColor,
     this.foregroundColor,
     this.borderSide,
-    this.borderRadius = AppRadii.control,
+    this.borderRadius = AppRadii.button,
     this.onPressedWhileLoading,
   });
 
@@ -176,13 +176,7 @@ class AppButton extends StatelessWidget {
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side:
-          borderSide ??
-          BorderSide(
-            color: AppPalette.isDark(context)
-                ? colorScheme.primary.withValues(alpha: 0.54)
-                : const Color(0xFF1E5955),
-          ),
+      side: borderSide ?? BorderSide.none,
       padding: EdgeInsets.symmetric(
         horizontal: isDense ? 16 : 24,
         vertical: isDense ? 8 : 12,
@@ -199,7 +193,7 @@ class AppButton extends StatelessWidget {
 
   ButtonStyle _secondaryStyle(BuildContext context, ColorScheme colorScheme) {
     return ElevatedButton.styleFrom(
-      backgroundColor: backgroundColor ?? AppEntityTokens.fillFor(context),
+      backgroundColor: backgroundColor ?? colorScheme.surfaceContainerHigh,
       foregroundColor: foregroundColor ?? colorScheme.primary,
       disabledBackgroundColor: colorScheme.surfaceContainerHigh,
       disabledForegroundColor: colorScheme.onSurfaceVariant,
@@ -207,12 +201,7 @@ class AppButton extends StatelessWidget {
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side:
-          borderSide ??
-          BorderSide(
-            color: AppPalette.actionOutlineFor(context, alpha: 0.62),
-            width: 1,
-          ),
+      side: borderSide ?? BorderSide.none,
       padding: EdgeInsets.symmetric(
         horizontal: isDense ? 16 : 24,
         vertical: isDense ? 8 : 12,
@@ -237,12 +226,7 @@ class AppButton extends StatelessWidget {
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       animationDuration: AppMotion.adaptive(context, AppMotion.fast),
-      side:
-          borderSide ??
-          BorderSide(
-            color: colorScheme.primary.withValues(alpha: 0.2),
-            width: 1,
-          ),
+      side: borderSide ?? BorderSide.none,
       padding: EdgeInsets.symmetric(
         horizontal: isDense ? 16 : 24,
         vertical: isDense ? 8 : 12,
@@ -266,7 +250,7 @@ class AppButton extends StatelessWidget {
             color: AppPalette.actionOutlineFor(context, alpha: 0.72),
             width: 1,
           ),
-      backgroundColor: backgroundColor ?? AppEntityTokens.fillFor(context),
+      backgroundColor: backgroundColor ?? colorScheme.surfaceContainerHigh,
       disabledBackgroundColor: colorScheme.surfaceContainerHigh,
       disabledForegroundColor: colorScheme.onSurfaceVariant,
       surfaceTintColor: Colors.transparent,
@@ -360,7 +344,7 @@ class AppIconButton extends StatelessWidget {
       style: IconButton.styleFrom(
         backgroundColor: backgroundColor ?? Colors.transparent,
         disabledBackgroundColor: backgroundColor ?? Colors.transparent,
-        foregroundColor: foregroundColor ?? colorScheme.primary,
+        foregroundColor: foregroundColor ?? colorScheme.onSurface,
         disabledForegroundColor: colorScheme.onSurfaceVariant,
         side: BorderSide.none,
         minimumSize: Size(size, size),

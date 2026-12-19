@@ -145,6 +145,8 @@ void main() {
     final enlarged = AppTypography.enlargeUiText(TextScaler.noScaling);
 
     expect(enlarged.scale(14), 15);
+    expect(enlarged.scale(16), 16.5);
+    expect(enlarged.scale(20), 20);
     expect(identical(AppTypography.enlargeUiText(enlarged), enlarged), isTrue);
   });
 

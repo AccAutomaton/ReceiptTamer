@@ -2,41 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
+part 'navigation_symbols.dart';
+
 /// Branch order is shared with the router. Adding a tab cannot silently change
 /// which page another tab opens.
 enum MainDestination {
-  home('/', '首页', Icons.home_outlined, Icons.home_rounded),
-  orders(
-    '/orders',
-    '订单',
-    Icons.receipt_long_outlined,
-    Icons.receipt_long_rounded,
-  ),
-  assistant(
-    '/assistant',
-    '助手',
-    Icons.auto_awesome_rounded,
-    Icons.auto_awesome_rounded,
-  ),
-  invoices(
-    '/invoices',
-    '发票',
-    Icons.description_outlined,
-    Icons.description_rounded,
-  ),
-  export(
-    '/export',
-    '报销',
-    Icons.inventory_2_outlined,
-    Icons.inventory_2_rounded,
-  );
+  home('/', '首页'),
+  orders('/orders', '订单'),
+  assistant('/assistant', '助手'),
+  invoices('/invoices', '发票'),
+  export('/export', '报销');
 
-  const MainDestination(this.path, this.label, this.icon, this.selectedIcon);
+  const MainDestination(this.path, this.label);
 
   final String path;
   final String label;
-  final IconData icon;
-  final IconData selectedIcon;
 }
 
 class GlassNavigationBar extends StatelessWidget {
@@ -51,8 +31,8 @@ class GlassNavigationBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
 
-  static const double islandHeight = 72;
-  static const double compactIslandHeight = 68;
+  static const double islandHeight = AppGlassTokens.navHeight;
+  static const double compactIslandHeight = 64;
   static const double contentFadeGap = 8;
 
   static bool _compact(BuildContext context) =>
@@ -85,23 +65,49 @@ class GlassNavigationBar extends StatelessWidget {
         child: RepaintBoundary(
           child: GlassSurface(
             key: const ValueKey('glass_nav_island'),
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(AppRadii.nav),
             fillColor: AppGlassTokens.panelFillFor(context),
-            blurSigma: 10,
+            blurSigma: AppGlassTokens.blurSigma,
             preset: GlassSurfacePreset.navigation,
             padding: const EdgeInsets.all(6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                for (final destination in MainDestination.values)
-                  Expanded(
-                    child: _NavButton(
-                      key: ValueKey('glass_nav_${destination.name}'),
-                      destination: destination,
-                      selected: destination.index == selectedIndex,
-                      onTap: () => onDestinationSelected(destination.index),
+                AnimatedAlign(
+                  alignment: AlignmentDirectional(
+                    2 * selectedIndex / (MainDestination.values.length - 1) - 1,
+                    0,
+                  ),
+                  duration: AppMotion.adaptive(context, AppMotion.emphasized),
+                  curve: AppMotion.curve,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / MainDestination.values.length,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      key: const ValueKey('navigation-selection'),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary.withValues(
+                          alpha: AppPalette.isDark(context) ? 0.18 : 0.095,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadii.nav),
+                      ),
                     ),
                   ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final destination in MainDestination.values)
+                      Expanded(
+                        child: _NavButton(
+                          key: ValueKey('glass_nav_${destination.name}'),
+                          destination: destination,
+                          selected: destination.index == selectedIndex,
+                          onTap: () => onDestinationSelected(destination.index),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -128,13 +134,8 @@ class _NavButton extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final assistant = destination == MainDestination.assistant;
-    final radius = BorderRadius.circular(22);
-    final foreground = selected
-        ? (assistant ? colors.onPrimary : colors.primary)
-        : colors.onSurfaceVariant;
-    final fill = selected
-        ? (assistant ? colors.primary : AppPalette.selectedFillFor(context))
-        : Colors.transparent;
+    final radius = BorderRadius.circular(AppRadii.nav);
+    final foreground = selected ? colors.primary : colors.onSurfaceVariant;
 
     return Semantics(
       button: true,
@@ -146,7 +147,13 @@ class _NavButton extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppMotion.adaptive(context, AppMotion.fast),
         curve: AppMotion.curve,
-        decoration: BoxDecoration(color: fill, borderRadius: radius),
+        decoration: BoxDecoration(borderRadius: radius),
+        transformAlignment: Alignment.center,
+        transform: Matrix4.diagonal3Values(
+          selected ? 1.035 : 1,
+          selected ? 1.035 : 1,
+          1,
+        ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -155,28 +162,18 @@ class _NavButton extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (assistant)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: SizedBox(
-                      width: 52,
-                      height: 28,
-                      child: Icon(
-                        destination.icon,
-                        color: colors.onPrimary,
-                        size: 22,
-                      ),
-                    ),
-                  )
-                else
-                  Icon(
-                    selected ? destination.selectedIcon : destination.icon,
-                    size: 23,
-                    color: foreground,
-                  ),
+                SizedBox.square(
+                  dimension: assistant ? 27 : 24,
+                  child: assistant
+                      ? const AssistantSymbol()
+                      : CustomPaint(
+                          painter: _NavigationSymbol(
+                            destination,
+                            selected ? colors.primary : colors.onSurface,
+                            selected,
+                          ),
+                        ),
+                ),
                 const SizedBox(height: 2),
                 Flexible(
                   child: FittedBox(
@@ -187,8 +184,8 @@ class _NavButton extends StatelessWidget {
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: foreground,
                         fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                         height: 1.1,
                       ),
                     ),

@@ -130,9 +130,7 @@ class _AppTextFieldState extends State<AppTextField> {
         widget.contentPadding ??
         const EdgeInsets.symmetric(horizontal: 16, vertical: 14);
     final effectiveBorderRadius = widget.borderRadius ?? AppRadii.control;
-    final fieldFill = widget.enabled
-        ? AppEntityTokens.fillFor(context)
-        : AppEntityTokens.subtleFillFor(context);
+    final fieldFill = AppEntityTokens.subtleFillFor(context);
     final effectiveFieldBackground = fieldFill.a < 1
         ? Color.alphaBlend(fieldFill, colorScheme.surface)
         : fieldFill;
@@ -150,7 +148,7 @@ class _AppTextFieldState extends State<AppTextField> {
       ridgeColor: Colors.transparent,
       ridgeWidth: 0,
       borderRadius: fieldRadius,
-      borderSide: BorderSide(color: AppEntityTokens.strongBorderFor(context)),
+      borderSide: BorderSide.none,
     );
     final focusedFieldBorder = AppReliefInputBorder(
       highlightColor: Colors.transparent,
@@ -573,9 +571,7 @@ class AppSelectField<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final controlBorderRadius = BorderRadius.circular(AppRadii.control);
-    final fieldBackground = enabled
-        ? AppEntityTokens.fillFor(context)
-        : AppEntityTokens.subtleFillFor(context);
+    final fieldBackground = AppEntityTokens.subtleFillFor(context);
     final hintColor = _readableHintColor(
       colorScheme.onSurfaceVariant,
       fieldBackground,
@@ -586,7 +582,7 @@ class AppSelectField<T> extends StatelessWidget {
       ridgeColor: Colors.transparent,
       ridgeWidth: 0,
       borderRadius: controlBorderRadius,
-      borderSide: BorderSide(color: AppEntityTokens.strongBorderFor(context)),
+      borderSide: BorderSide.none,
     );
     final focusedReliefBorder = AppReliefInputBorder(
       highlightColor: Colors.transparent,

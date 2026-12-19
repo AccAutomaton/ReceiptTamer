@@ -10,16 +10,16 @@ enum AppSurfaceStyle { ledger, raised, glass, danger }
 class AppPalette {
   const AppPalette._();
 
-  static const pageBackground = Color(0xFFF3F5FA);
+  static const pageBackground = Color(0xFFF5F5F7);
   static const raisedWhite = Color(0xFFFFFFFF);
-  static const mistLayer = Color(0xFFEBEFF6);
-  static const ink = Color(0xFF151B27);
-  static const mutedInk = Color(0xFF535E72);
-  static const accentBlue = Color(0xFF0960DD);
-  static const accentOutline = Color(0xFF86B4F4);
-  static const accentSurface = Color(0xFFE1EDFF);
+  static const mistLayer = Color(0xFFECECEF);
+  static const ink = Color(0xFF171719);
+  static const mutedInk = Color(0xFF63636B);
+  static const accentBlue = Color(0xFF0861DF);
+  static const accentOutline = Color(0xFFA4C7FF);
+  static const accentSurface = Color(0xFFE8F1FF);
   static const skyAccent = Color(0xFF75B7FC);
-  static const skySoft = Color(0xFFE9EFFF);
+  static const skySoft = Color(0xFFEEF4FF);
   static const coralAccent = Color(0xFFB63837);
   static const coralSoft = Color(0xFFFFECEA);
   static const sunAccent = Color(0xFFF4C76C);
@@ -28,16 +28,16 @@ class AppPalette {
   static const coldBackground = pageBackground;
   static const mistBlue = mistLayer;
   static const primaryMuted = accentOutline;
-  static const amountMuted = accentBlue;
+  static const amountMuted = ink;
   static const actionPrimary = accentBlue;
   static const actionSecondary = Color(0xFF3F598A);
   static const actionTertiary = Color(0xFF4364B6);
   static const actionOutline = accentOutline;
   static const actionContainer = accentSurface;
-  static const actionSoftFill = Color(0xFFF0F5FF);
+  static const actionSoftFill = Color(0xFFEFF4FE);
   static const textPrimary = ink;
   static const textSecondary = mutedInk;
-  static const outlineMuted = Color(0xFFE4E9F2);
+  static const outlineMuted = Color(0xFFE9E9EC);
   static const cardFill = raisedWhite;
   static const elevatedFill = mistLayer;
   static const selectedFill = actionContainer;
@@ -49,8 +49,8 @@ class AppPalette {
   static const shadowMuted = Colors.transparent;
   static const shadowDeep = Colors.transparent;
   static const frostHighlight = Colors.transparent;
-  static const frostLine = Color(0x66C4CDDD);
-  static const darkSurface = Color(0xFF101216);
+  static const frostLine = Color(0x66D6D6DB);
+  static const darkSurface = Color(0xFF070708);
 
   // Compatibility aliases retained for widgets created during the previous
   // visual-system work. They intentionally point at the fresh palette.
@@ -71,7 +71,7 @@ class AppPalette {
       Theme.of(context).colorScheme.onSurfaceVariant;
 
   static Color amountFor(BuildContext context) =>
-      isDark(context) ? Theme.of(context).colorScheme.primary : amountMuted;
+      isDark(context) ? Theme.of(context).colorScheme.onSurface : amountMuted;
 
   static Color actionPrimaryFor(BuildContext context) =>
       isDark(context) ? Theme.of(context).colorScheme.primary : actionPrimary;
@@ -115,7 +115,7 @@ class AppPalette {
 class AppTypography {
   const AppTypography._();
 
-  /// The single logical-pixel step applied to application copy.
+  /// Support small labels at normal scale without enlarging headings.
   ///
   /// This is composed with the platform [TextScaler] rather than baked into
   /// individual styles so explicit widget font sizes and Material defaults
@@ -183,10 +183,10 @@ class AppTypography {
 
   static TextTheme textTheme(Brightness brightness) {
     final primary = brightness == Brightness.dark
-        ? const Color(0xFFF1F4FC)
+        ? const Color(0xFFF5F5F7)
         : AppPalette.textPrimary;
     final secondary = brightness == Brightness.dark
-        ? const Color(0xFFB7C1D4)
+        ? const Color(0xFFB3B3BB)
         : AppPalette.textSecondary;
 
     return TextTheme(
@@ -256,9 +256,9 @@ class AppTypography {
       titleMedium: TextStyle(
         fontFamily: displayFamily,
         fontFamilyFallback: fontFallback,
-        fontSize: 18,
+        fontSize: 17,
         height: 1.35,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         color: primary,
       ),
       titleSmall: TextStyle(
@@ -361,8 +361,10 @@ final class _UiTextStepScaler extends TextScaler {
   final TextScaler platformScaler;
 
   @override
-  double scale(double fontSize) =>
-      platformScaler.scale(fontSize + AppTypography.uiFontSizeStep);
+  double scale(double fontSize) => platformScaler.scale(
+    fontSize +
+        AppTypography.uiFontSizeStep * ((18 - fontSize) / 4).clamp(0.0, 1.0),
+  );
 
   @override
   double get textScaleFactor => platformScaler.scale(14) / 14;
@@ -376,8 +378,7 @@ final class _UiTextStepScaler extends TextScaler {
   int get hashCode => platformScaler.hashCode;
 
   @override
-  String toString() =>
-      '$platformScaler with +${AppTypography.uiFontSizeStep}px';
+  String toString() => '$platformScaler with small-text adjustment';
 }
 
 /// Uses the original platform size while retaining any maximum scale already
@@ -481,7 +482,7 @@ class AppMotion {
   static const fast = Duration(milliseconds: 120);
   static const standard = Duration(milliseconds: 190);
   static const emphasized = Duration(milliseconds: 260);
-  static const curve = Curves.easeOutCubic;
+  static const curve = Cubic(0.20, 0.82, 0.20, 1);
 
   static bool reduceMotion(BuildContext context) =>
       MediaQuery.maybeOf(context)?.disableAnimations ?? false;
@@ -501,8 +502,9 @@ class AppRadii {
   // Shared overlay shapes.
   static const chip = 999.0;
   static const glassLarge = 24.0;
-  static const nav = 26.0;
-  static const sheet = 28.0;
+  static const nav = 38.0;
+  static const button = 28.0;
+  static const sheet = 32.0;
 }
 
 /// Opaque content surfaces. These tokens never require a backdrop filter.
@@ -511,15 +513,15 @@ class AppEntityTokens {
 
   static const lightFill = AppPalette.raisedWhite;
   static const lightSubtleFill = AppPalette.mistLayer;
-  static const lightBorder = Color(0xFFE4E9F2);
-  static const lightStrongBorder = Color(0xFFC4CDDD);
+  static const lightBorder = Color(0xFFE9E9EC);
+  static const lightStrongBorder = Color(0xFFD6D6DB);
   static const lightRidge = Colors.transparent;
   static const lightHighlight = Colors.transparent;
 
-  static const darkFill = Color(0xFF1D2027);
-  static const darkSubtleFill = Color(0xFF282D38);
-  static const darkBorder = Color(0xFF313846);
-  static const darkStrongBorder = Color(0xFF454F64);
+  static const darkFill = Color(0xFF1C1C1E);
+  static const darkSubtleFill = Color(0xFF2B2B2E);
+  static const darkBorder = Color(0xFF303033);
+  static const darkStrongBorder = Color(0xFF444449);
   static const darkRidge = Colors.transparent;
   static const darkHighlight = Colors.transparent;
 
@@ -795,23 +797,27 @@ class AppGlassTokens {
   const AppGlassTokens._();
 
   static const blurSigma = 12.0;
-  // Floating controls stay legible: 92% in light mode, 94% in dark mode.
-  static const lightFill = Color(0xEBFFFFFF);
-  static const darkFill = Color(0xF01D2027);
+  // A translucent control layer, with more opacity for reading dialogs.
+  static const lightFill = Color(0xCFFFFFFF);
+  static const darkFill = Color(0xDB202023);
   static const lightModalFill = Color(0xF0FFFFFF);
-  static const darkModalFill = Color(0xF01D2027);
-  static const lightBorder = Color(0x330960DD);
-  static const darkBorder = Color(0x3891BAFF);
+  static const darkModalFill = Color(0xF0212124);
+  static const lightBorder = Color(0xCEFFFFFF);
+  static const darkBorder = Color(0x29FFFFFF);
   static const sheetFill = lightModalFill;
   static const contentFill = AppEntityTokens.lightFill;
-  static const refractionTint = Color(0x1486B4F4);
+  static const refractionTint = Color(0x14A4C7FF);
   static const innerHairline = Colors.transparent;
-  static const navHeight = 72.0;
+  static const navHeight = 68.0;
   static const navCenterSlotWidth = 68.0;
   static const navCenterButtonSize = 58.0;
 
   static Color panelFillFor(BuildContext context) =>
-      AppPalette.isDark(context) ? darkFill : lightFill;
+      MediaQuery.maybeOf(context)?.highContrast == true
+      ? AppEntityTokens.fillFor(context)
+      : AppPalette.isDark(context)
+      ? darkFill
+      : lightFill;
 
   static Color contentFillFor(BuildContext context) =>
       AppEntityTokens.fillFor(context);
@@ -824,5 +830,8 @@ class AppShadows {
   const AppShadows._();
 
   static const card = AppEntityTokens.lightShadow;
-  static const glass = <BoxShadow>[];
+  static const glass = <BoxShadow>[
+    BoxShadow(color: Color(0x120F1426), blurRadius: 24, offset: Offset(0, 5)),
+    BoxShadow(color: Color(0x080F1426), blurRadius: 5, offset: Offset(0, 1)),
+  ];
 }
