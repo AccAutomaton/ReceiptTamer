@@ -284,6 +284,58 @@ void main() {
     },
   );
 
+  testWidgets(
+    'filtered cleanup shows hidden linked records before confirmation and cancel preserves both',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const OrderCleanupScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final notifier = container.read(cleanup.cleanupProvider.notifier);
+      await notifier.setDateRange(DateTime(2026, 7, 1), DateTime(2026, 7, 31));
+      await notifier.toggleDeleteRelatedItems();
+      await notifier.toggleSelection(1);
+      await tester.pumpAndSettle();
+
+      final list = find.byType(Scrollable).first;
+      expect(container.read(cleanup.cleanupProvider).hiddenCascadeCount, 1);
+      await tester.scrollUntilVisible(
+        find.text('筛选范围外 · 1 条'),
+        180,
+        scrollable: list,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Shop 2'), findsOneWidget);
+      expect(find.text('¥20.00'), findsOneWidget);
+      final button = find.widgetWithText(HyperAction, '确认删除');
+      await tester.scrollUntilVisible(button, -120, scrollable: list);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('其中 1 条订单在筛选范围外。'), findsOneWidget);
+      expect(find.text('删除订单金额合计：¥30.00'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(orderRepository.orders.map((item) => item.id), [1, 2]);
+      expect(container.read(cleanup.cleanupProvider).allSelectedIds, {1, 2});
+    },
+  );
+
   testWidgets('deleting the final item keeps results until user confirms', (
     tester,
   ) async {

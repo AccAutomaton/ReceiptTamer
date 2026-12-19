@@ -15,6 +15,8 @@ class RelationCandidate extends StatelessWidget {
     required this.amount,
     required this.onTap,
     this.selected = false,
+    this.showChevron = true,
+    this.selectionColor,
     this.status,
     this.action,
   });
@@ -26,6 +28,8 @@ class RelationCandidate extends StatelessWidget {
   final double amount;
   final VoidCallback? onTap;
   final bool selected;
+  final bool showChevron;
+  final Color? selectionColor;
   final Widget? status;
   final Widget? action;
 
@@ -33,6 +37,7 @@ class RelationCandidate extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final accent = selectionColor ?? colors.primary;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final caption = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
@@ -44,7 +49,7 @@ class RelationCandidate extends StatelessWidget {
     final value = Text(
       DateFormatter.formatAmount(amount),
       style: theme.textTheme.titleMedium?.copyWith(
-        color: selected ? colors.primary : colors.onSurface,
+        color: selected ? accent : colors.onSurface,
         fontWeight: FontWeight.w600,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -53,9 +58,9 @@ class RelationCandidate extends StatelessWidget {
       onTap: onTap,
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(8, 14, 14, 14),
-      backgroundColor: selected ? colors.primary.withValues(alpha: .07) : null,
+      backgroundColor: selected ? accent.withValues(alpha: .07) : null,
       borderSide: selected
-          ? BorderSide(color: colors.primary.withValues(alpha: .35))
+          ? BorderSide(color: accent.withValues(alpha: .35))
           : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,7 +102,7 @@ class RelationCandidate extends StatelessWidget {
                   },
                 ),
               ),
-              if (onTap != null) ...[
+              if (showChevron && onTap != null) ...[
                 const SizedBox(width: 6),
                 HyperIcon(
                   Icons.chevron_right_rounded,
