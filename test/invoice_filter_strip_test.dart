@@ -66,7 +66,8 @@ void main() {
     );
     expect(find.byKey(ScrollEdgeFog.topFogKey), findsNothing);
     expect(find.byKey(ScrollEdgeFog.topGuardKey), findsNothing);
-    expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsOneWidget);
+    expect(find.byKey(ScrollEdgeFog.bottomGuardKey), findsNothing);
+    expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsNothing);
     final topMask = find.descendant(
       of: find.byType(ScrollEdgeFog),
       matching: find.byKey(ScrollEdgeFog.topTransparencyMaskKey),

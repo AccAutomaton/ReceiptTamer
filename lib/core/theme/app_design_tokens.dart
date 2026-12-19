@@ -808,9 +808,20 @@ class AppGlassTokens {
   static const contentFill = AppEntityTokens.lightFill;
   static const refractionTint = Color(0x14A4C7FF);
   static const innerHairline = Colors.transparent;
-  static const navHeight = 68.0;
+  // At the bottom of the feed, keep more of the moving backdrop visible.
+  static const lightNavigation = Color(0x66FFFFFF);
+  static const darkNavigation = Color(0x80232429);
+  static const navigationBlur = 7.0;
+  static const navHeight = 66.0;
   static const navCenterSlotWidth = 68.0;
   static const navCenterButtonSize = 58.0;
+
+  static Color navigationFillFor(BuildContext context) =>
+      MediaQuery.highContrastOf(context)
+      ? AppEntityTokens.fillFor(context)
+      : AppPalette.isDark(context)
+      ? darkNavigation
+      : lightNavigation;
 
   static Color panelFillFor(BuildContext context) =>
       MediaQuery.maybeOf(context)?.highContrast == true
@@ -830,6 +841,21 @@ class AppShadows {
   const AppShadows._();
 
   static const card = AppEntityTokens.lightShadow;
+  // Keep the shadow outside the transparent lens.
+  static const navigation = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x23132745),
+      blurRadius: 20,
+      offset: Offset(0, 6),
+      blurStyle: BlurStyle.outer,
+    ),
+    BoxShadow(
+      color: Color(0x16122140),
+      blurRadius: 4,
+      offset: Offset(0, 1),
+      blurStyle: BlurStyle.outer,
+    ),
+  ];
   static const glass = <BoxShadow>[
     BoxShadow(color: Color(0x120F1426), blurRadius: 24, offset: Offset(0, 5)),
     BoxShadow(color: Color(0x080F1426), blurRadius: 5, offset: Offset(0, 1)),

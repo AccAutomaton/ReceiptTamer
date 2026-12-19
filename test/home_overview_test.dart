@@ -120,7 +120,7 @@ void main() {
   );
 
   testWidgets(
-    'home keeps one scroll, evenly spaced statistics, ten orders, and both edge fogs',
+    'home keeps one scroll, even statistics and ten orders extending behind the dock',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -136,7 +136,8 @@ void main() {
 
       expect(find.byType(CustomScrollView), findsOneWidget);
       expect(find.byKey(ScrollEdgeFog.topFogKey), findsOneWidget);
-      expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsOneWidget);
+      expect(find.byKey(ScrollEdgeFog.bottomGuardKey), findsNothing);
+      expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsNothing);
       expect(find.text('用餐证明导出'), findsOneWidget);
       expect(find.text('待关联订单'), findsOneWidget);
       expect(find.text('发票导出'), findsOneWidget);

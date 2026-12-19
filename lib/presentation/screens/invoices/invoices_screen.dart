@@ -348,8 +348,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
       child: ScrollEdgeFog(
         fadeTopToTransparent: true,
         topHeight: ledgerMonthFadeSafeTop,
-        bottomHeight: 36,
-        bottomInset: GlassNavigationBar.contentFadeInset(context),
+        showBottom: false,
         child: child,
       ),
     );
@@ -390,7 +389,11 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
               subtitle: '请调整筛选条件',
             ),
           ),
-        const SliverPadding(padding: EdgeInsets.only(bottom: 112)),
+        SliverPadding(
+          padding: EdgeInsets.only(
+            bottom: GlassNavigationBar.scrollClearance(context),
+          ),
+        ),
       ],
     );
   }

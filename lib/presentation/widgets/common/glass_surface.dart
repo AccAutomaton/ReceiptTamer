@@ -1,7 +1,9 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+
+part 'soft_glass.dart';
 
 enum GlassSurfacePreset { panel, floating, navigation, sheet, dialog }
 
@@ -44,8 +46,10 @@ class GlassSurface extends StatelessWidget {
         fillColor ??
         switch (preset) {
           GlassSurfacePreset.panel => AppEntityTokens.fillFor(context),
-          GlassSurfacePreset.floating ||
-          GlassSurfacePreset.navigation => AppGlassTokens.panelFillFor(context),
+          GlassSurfacePreset.floating => AppGlassTokens.panelFillFor(context),
+          GlassSurfacePreset.navigation => AppGlassTokens.navigationFillFor(
+            context,
+          ),
           GlassSurfacePreset.sheet ||
           GlassSurfacePreset.dialog => AppGlassTokens.sheetFillFor(context),
         };
@@ -73,7 +77,11 @@ class GlassSurface extends StatelessWidget {
           ? DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: effectiveRadius,
-                boxShadow: boxShadow ?? AppShadows.glass,
+                boxShadow:
+                    boxShadow ??
+                    (preset == GlassSurfacePreset.navigation
+                        ? AppShadows.navigation
+                        : AppShadows.glass),
               ),
               child: surface,
             )
@@ -109,6 +117,16 @@ class _GlassMaterial extends StatelessWidget {
         borderColor ??
         (isDark ? AppGlassTokens.darkBorder : AppGlassTokens.lightBorder);
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
+    final effectiveBlurSigma = blurSigma.clamp(0.0, 12.0).toDouble();
+    if (preset == GlassSurfacePreset.navigation && !highContrast) {
+      return _SoftGlass(
+        radius: borderRadius,
+        fill: fillColor,
+        sigma: effectiveBlurSigma,
+        edge: edge,
+        child: child,
+      );
+    }
     final surfaceBody = DecoratedBox(
       decoration: BoxDecoration(
         color: highContrast && isFloating
@@ -144,11 +162,10 @@ class _GlassMaterial extends StatelessWidget {
       // Keep ink from tiles and actions above the glass fill.
       child: Material(type: MaterialType.transparency, child: child),
     );
-    final effectiveBlurSigma = blurSigma.clamp(0.0, 12.0).toDouble();
     final clippedBody = !isFloating || highContrast || effectiveBlurSigma <= 0
         ? surfaceBody
         : BackdropFilter.grouped(
-            filter: ImageFilter.blur(
+            filter: ui.ImageFilter.blur(
               sigmaX: effectiveBlurSigma,
               sigmaY: effectiveBlurSigma,
             ),

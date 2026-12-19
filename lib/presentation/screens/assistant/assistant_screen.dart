@@ -703,7 +703,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final inset = ime ? 8.0 : GlassNavigationBar.contentFadeInset(context) + 4;
+    final inset = ime ? 8.0 : GlassNavigationBar.scrollClearance(context) + 4;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
     return Scaffold(
       backgroundColor: Colors.transparent,

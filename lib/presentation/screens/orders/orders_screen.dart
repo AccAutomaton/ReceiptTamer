@@ -216,8 +216,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               child: ScrollEdgeFog(
                 fadeTopToTransparent: true,
                 topHeight: ledgerMonthFadeSafeTop,
-                bottomHeight: 36,
-                bottomInset: GlassNavigationBar.contentFadeInset(context),
+                showBottom: false,
                 child: LedgerViewportClip(child: _buildGroupedList()),
               ),
             ),
@@ -260,7 +259,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               subtitle: '请调整筛选条件',
             ),
           ),
-        const SliverPadding(padding: EdgeInsets.only(bottom: 112)),
+        SliverPadding(
+          padding: EdgeInsets.only(
+            bottom: GlassNavigationBar.scrollClearance(context),
+          ),
+        ),
       ],
     );
   }

@@ -140,8 +140,8 @@ void main() {
       await pumpNavigation(theme: theme, disableAnimations: false);
       final label = tester.widget<Text>(find.text('订单'));
       final panelFill = theme.brightness == Brightness.dark
-          ? AppGlassTokens.darkFill
-          : AppGlassTokens.lightFill;
+          ? AppGlassTokens.darkNavigation
+          : AppGlassTokens.lightNavigation;
       final effectivePanel = Color.alphaBlend(
         panelFill,
         theme.colorScheme.surface,

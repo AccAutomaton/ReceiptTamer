@@ -375,16 +375,8 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   }
 
   double _selectionBarBottomMargin(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width <= 360;
-    final dockHeight = compact
-        ? GlassNavigationBar.compactIslandHeight
-        : GlassNavigationBar.islandHeight;
-    final minimumBottomInset = compact ? 10.0 : 12.0;
-    final safeBottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final missingMinimumInset = safeBottomInset < minimumBottomInset
-        ? minimumBottomInset - safeBottomInset
-        : 0.0;
-    return dockHeight + GlassNavigationBar.contentFadeGap + missingMinimumInset;
+    return GlassNavigationBar.scrollClearance(context) -
+        MediaQuery.viewPaddingOf(context).bottom;
   }
 }
 

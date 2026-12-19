@@ -1,4 +1,6 @@
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show ImageByteFormat, SemanticsAction;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +45,83 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('滚动时导航透出真实背景颜色，高对比模式隔离背景', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final boundary = GlobalKey();
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    Future<void> pumpFeed({required bool highContrast}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MediaQuery(
+            data: MediaQueryData(size: size, highContrast: highContrast),
+            child: RepaintBoundary(
+              key: boundary,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ListView(
+                    controller: scroll,
+                    itemExtent: size.height,
+                    children: const [
+                      ColoredBox(color: Color(0xFFEC4030)),
+                      ColoredBox(color: Color(0xFF3060EC)),
+                    ],
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: GlassNavigationBar(
+                      selectedIndex: 0,
+                      onDestinationSelected: (_) {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Sample inside the lens, halfway between two icons, with no text on top.
+    Future<int> redMinusBlue() async {
+      final layer = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundary),
+      );
+      final tab = tester.getRect(
+        find.byKey(const ValueKey('glass_nav_invoices')),
+      );
+      final point = layer.globalToLocal(tab.centerLeft);
+      final delta = await tester.runAsync(() async {
+        final image = await layer.toImage();
+        try {
+          final pixels = await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          );
+          final at = 4 * (point.dy.floor() * image.width + point.dx.floor());
+          return pixels!.getUint8(at) - pixels.getUint8(at + 2);
+        } finally {
+          image.dispose();
+        }
+      });
+      return delta!;
+    }
+
+    await pumpFeed(highContrast: false);
+    expect(await redMinusBlue(), greaterThan(40));
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(await redMinusBlue(), lessThan(-40));
+
+    await pumpFeed(highContrast: true);
+    final first = await redMinusBlue();
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(await redMinusBlue(), first);
+  });
 
   testWidgets('底栏五个入口顺序固定，助手居中，点击可达所有标签', (tester) async {
     final selections = <int>[];
@@ -104,16 +183,17 @@ void main() {
 
   testWidgets('常规和小屏五个等宽触控区均至少 48dp，兼容手势区和大字', (tester) async {
     for (final (size, margin, bottom, safe) in [
-      (const Size(412, 915), 14.0, 12.0, 0.0),
-      (const Size(360, 800), 12.0, 10.0, 0.0),
-      (const Size(320, 720), 12.0, 34.0, 34.0),
+      (const Size(412, 915), 412 * 0.066, 14.0, 0.0),
+      (const Size(360, 800), 360 * 0.066, 12.0, 0.0),
+      (const Size(320, 720), 320 * 0.066, 34.0, 34.0),
+      (const Size(800, 900), 170.0, 34.0, 34.0),
     ]) {
       await pumpDock(tester, size: size, bottomInset: safe, textScale: 2);
       final dock = tester.getRect(
         find.byKey(const ValueKey('glass_nav_island')),
       );
-      expect(dock.left, margin);
-      expect(size.width - dock.right, margin);
+      expect(dock.left, closeTo(margin, 0.01));
+      expect(size.width - dock.right, closeTo(margin, 0.01));
       expect(size.height - dock.bottom, bottom);
       expect(
         dock.height,
@@ -122,10 +202,10 @@ void main() {
             : GlassNavigationBar.islandHeight,
       );
       expect(
-        GlassNavigationBar.contentFadeInset(
+        GlassNavigationBar.scrollClearance(
           tester.element(find.byType(GlassNavigationBar)),
         ),
-        dock.height + bottom + GlassNavigationBar.contentFadeGap,
+        dock.height + bottom + GlassNavigationBar.gap,
       );
       final tabs = [
         for (final tab in MainDestination.values)

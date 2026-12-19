@@ -16,9 +16,6 @@ import '../../widgets/common/scroll_edge_fog.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  static const _regularBottomClearance = 120.0;
-  static const _compactBottomClearance = 112.0;
-
   Future<void> _openAddSheet(BuildContext context) async {
     final target = await showGlassBottomSheet<String>(
       context: context,
@@ -129,8 +126,7 @@ class HomeScreen extends ConsumerWidget {
       ),
       body: ScrollEdgeFog(
         topHeight: textScale >= 1.7 ? 24 : 14,
-        bottomHeight: textScale >= 1.7 ? 44 : 28,
-        bottomInset: GlassNavigationBar.contentFadeInset(context),
+        showBottom: false,
         child: overview.when(
           skipLoadingOnRefresh: true,
           data: (data) =>
@@ -180,9 +176,6 @@ class _HomeScroll extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 380;
-    final bottomClearance = compact
-        ? HomeScreen._compactBottomClearance
-        : HomeScreen._regularBottomClearance;
 
     return RefreshIndicator(
       onRefresh: onRefresh,
@@ -195,7 +188,7 @@ class _HomeScroll extends StatelessWidget {
               compact ? 12 : 16,
               8,
               compact ? 12 : 16,
-              bottomClearance + MediaQuery.paddingOf(context).bottom,
+              GlassNavigationBar.scrollClearance(context),
             ),
             sliver: SliverList.list(
               children: [
