@@ -92,7 +92,7 @@ class _SoftGlassState extends State<_SoftGlass>
       child: ClipRRect(
         borderRadius: widget.radius,
         child: CustomPaint(
-          foregroundPainter: _GlassEdge(
+          foregroundPainter: _TouchHighlight(
             radius: widget.radius,
             dark: dark,
             intensity: widget.edge,
@@ -114,8 +114,8 @@ class _SoftGlassState extends State<_SoftGlass>
   }
 }
 
-class _GlassEdge extends CustomPainter {
-  _GlassEdge({
+class _TouchHighlight extends CustomPainter {
+  _TouchHighlight({
     required this.radius,
     required this.dark,
     required this.intensity,
@@ -131,58 +131,21 @@ class _GlassEdge extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (intensity <= 0 || size.isEmpty) return;
+    if (light.value == 0 || intensity <= 0 || size.isEmpty) return;
     final bounds = Offset.zero & size;
     final shape = radius.toRRect(bounds).scaleRadii();
-    // A wide, soft inner reflection is separate from the narrow polished rim.
-    final white = Colors.white.withValues(
-      alpha: (dark ? 0.43 : 0.98) * intensity,
-    );
-    final shade = (dark ? const Color(0xFF919BAC) : const Color(0xFF667792))
-        .withValues(alpha: 0.105 * intensity);
-    final pen = Paint()..style = PaintingStyle.stroke;
-    canvas.drawRRect(
-      shape.deflate(1.15),
-      pen
-        ..strokeWidth = 2.3
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            white.withValues(alpha: white.a * 0.48),
-            Colors.transparent,
-            shade,
-          ],
-          stops: const [0, 0.46, 1],
-        ).createShader(bounds),
-    );
-    canvas.drawRRect(
-      shape.deflate(0.5),
-      pen
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: const Alignment(-0.42, -1),
-          end: const Alignment(0.42, 1),
-          colors: [
-            white,
-            shade,
-            white.withValues(alpha: white.a * 0.74),
-            shade,
-            white,
-          ],
-          stops: const [0, 0.31, 0.53, 0.74, 1],
-        ).createShader(bounds),
-    );
-    if (light.value == 0) return;
     final point = contact.value;
-    final glow = white.withValues(alpha: white.a * light.value);
+    final glow = Colors.white.withValues(
+      alpha: (dark ? 0.43 : 0.98) * intensity * light.value,
+    );
     final brush = ui.Gradient.radial(point, size.height * 1.5, [
       glow,
       const Color(0x00FFFFFF),
     ]);
     canvas.drawRRect(
       shape.deflate(2),
-      pen
+      Paint()
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 4
         ..shader = brush,
     );
@@ -191,14 +154,14 @@ class _GlassEdge extends CustomPainter {
       size.height,
       Paint()
         ..shader = ui.Gradient.radial(point, size.height, [
-          white.withValues(alpha: 0.14 * light.value * intensity),
+          Colors.white.withValues(alpha: 0.14 * light.value * intensity),
           const Color(0x00FFFFFF),
         ]),
     );
   }
 
   @override
-  bool shouldRepaint(_GlassEdge oldDelegate) =>
+  bool shouldRepaint(_TouchHighlight oldDelegate) =>
       oldDelegate.radius != radius ||
       oldDelegate.dark != dark ||
       oldDelegate.intensity != intensity ||

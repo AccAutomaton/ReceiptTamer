@@ -108,6 +108,8 @@ class GlassNavigationBar extends StatelessWidget {
       selectedIndex: selectedIndex,
       onSelect: onDestinationSelected,
       alpha: AppGlassTokens.navigationFillFor(context).a,
+      // The enclosing glass supplies the reflection and high-contrast outline.
+      showStroke: false,
       shadow: null,
       selectedColor: active,
       unselectedColor: colors.onSurface,
