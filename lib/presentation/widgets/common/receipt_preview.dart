@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
 import 'package:share_plus/share_plus.dart';
 
+import 'package:receipt_tamer/core/services/pdfrx_font_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
@@ -175,12 +176,14 @@ class _PdfThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     const fallback = _PreviewMessage(
       icon: Icons.picture_as_pdf_outlined,
-      text: 'PDF 文档',
+      text: '无法预览 PDF',
     );
-    return pdfrx.PdfDocumentViewBuilder.file(
-      path,
+    return pdfrx.PdfDocumentViewBuilder(
+      documentRef: ReceiptPdfRef(path),
       loadingBuilder: (_) => const Center(child: HyperProgress()),
-      errorBuilder: (_, _, _) => fallback,
+      errorBuilder: (_, error, _) => error is pdfrx.PdfPasswordException
+          ? const _PreviewMessage(icon: Icons.lock_outline, text: 'PDF 已加密')
+          : fallback,
       builder: (context, document) {
         if (document == null || document.pages.isEmpty) return fallback;
         return Padding(
@@ -290,9 +293,9 @@ class ReceiptImageViewer extends StatelessWidget {
                   await SharePlus.instance.share(
                     ShareParams(files: [XFile(imagePath)], subject: subject),
                   );
-                } catch (e) {
+                } catch (_) {
                   if (context.mounted) {
-                    AppNotice.error(context, '分享失败: $e');
+                    AppNotice.error(context, '无法分享图片');
                   }
                 }
               },
@@ -300,14 +303,20 @@ class ReceiptImageViewer extends StatelessWidget {
           ],
         ),
         body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () {
-            Navigator.of(context).pop();
+            Navigator.of(context).maybePop();
           },
           child: Center(
             child: InteractiveViewer(
               minScale: 0.5,
               maxScale: 5.0,
-              child: Image.file(file, fit: BoxFit.contain),
+              child: Image.file(
+                file,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    const Text('无法预览图片', style: TextStyle(color: Colors.white)),
+              ),
             ),
           ),
         ),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
@@ -285,6 +286,44 @@ void main() {
       }
     },
   );
+
+  test(
+    'prepares unembedded Chinese faces before the first document open',
+    () async {
+      final resolver = _TrackingFontResolver();
+      final metrics = PdfFontDiagnostics();
+      final failure = StateError('open failed');
+      await expectLater(
+        PdfrxFontService.instance.openWithFonts(
+          pdfBytes: ascii.encode(
+            '7 0 obj <</Type/Font/Subtype/Type0/BaseFont/Heiti'
+            '/Encoding/UniGB-UTF16-H>> endobj',
+          ),
+          fontManager: pdfrx.PdfFontManager(resolvers: [resolver]),
+          diagnostics: metrics,
+          open: () async {
+            expect(resolver.resolvedFaces, ['Heiti']);
+            throw failure;
+          },
+        ),
+        throwsA(same(failure)),
+      );
+      expect(metrics.staticFallbackDocuments, 1);
+      expect(metrics.staticFallbackFonts, 1);
+    },
+  );
+
+  test('preview shares a prepared PDF until its source changes', () async {
+    final folder = await Directory.systemTemp.createTemp('receipt-pdf');
+    addTearDown(() => folder.delete(recursive: true));
+    final file = File('${folder.path}/invoice.pdf');
+    await file.writeAsString('first');
+    final prepared = ReceiptPdfRef(file.path);
+    expect(ReceiptPdfRef(file.path).key, prepared.key);
+    expect(pdfrx.PdfDocumentRefFile(file.path).key, isNot(prepared.key));
+    await file.writeAsString('changed');
+    expect(ReceiptPdfRef(file.path).key, isNot(prepared.key));
+  });
 
   test('pdfrx font service does not preload embedded declared fonts', () async {
     final resolver = _TrackingFontResolver();

@@ -10,6 +10,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_preview.dart';
 
 class InvoiceImagePreview extends StatelessWidget {
@@ -59,107 +60,133 @@ class FullScreenImagePreview extends ReceiptImageViewer {
 }
 
 /// Full screen PDF preview with PDFium-based rendering.
-class FullScreenPdfPreview extends StatelessWidget {
+class FullScreenPdfPreview extends StatefulWidget {
+  const FullScreenPdfPreview({super.key, required this.filePath, this.onShare});
   final String filePath;
-
   final VoidCallback? onShare;
 
-  const FullScreenPdfPreview({super.key, required this.filePath, this.onShare});
+  @override
+  State<FullScreenPdfPreview> createState() => _FullScreenPdfPreviewState();
+}
+
+class _FullScreenPdfPreviewState extends State<FullScreenPdfPreview> {
+  late ReceiptPdfRef _ref = ReceiptPdfRef(widget.filePath);
+  int _current = 1;
+  int _total = 0;
+
+  @override
+  void didUpdateWidget(covariant FullScreenPdfPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filePath != widget.filePath) {
+      _ref = ReceiptPdfRef(widget.filePath);
+      _current = 1;
+      _total = 0;
+    }
+  }
+
+  // 上下两页同时可见时，库默认会持续锁定仍有一半可见的上一页。
+  // 用视口中线判断翻页，并保证滑到底部能显示最后一页。
+  static int? _visiblePage(
+    Rect viewport,
+    List<Rect> pages,
+    pdfrx.PdfViewerController _,
+  ) {
+    if (pages.isEmpty) return null;
+    if (viewport.top <= pages.first.top) return 1;
+    if (viewport.bottom >= pages.last.bottom) return pages.length;
+    var low = 0;
+    var high = pages.length - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      final split = (pages[mid].bottom + pages[mid + 1].top) / 2;
+      if (viewport.center.dy < split) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    return low + 1;
+  }
+
+  Future<void> _share() async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(widget.filePath)], subject: '分享 PDF 文档'),
+      );
+    } catch (_) {
+      if (mounted) AppNotice.error(context, '无法分享 PDF 文件');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final file = File(filePath);
-    if (!file.existsSync()) {
-      return Scaffold(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        appBar: HyperBar(title: const Text('PDF 预览')),
-        body: const Center(child: Text('PDF文件不存在')),
-      );
-    }
-
+    final exists = File(widget.filePath).existsSync();
+    final background = Theme.of(context).colorScheme.surface;
     return Scaffold(
+      backgroundColor: background,
       appBar: HyperBar(
-        title: const Text('PDF 预览'),
+        title: Text(_total > 1 ? 'PDF 预览  $_current / $_total' : 'PDF 预览'),
         actions: [
-          HyperIconAction(
-            tooltip: '分享',
-            icon: const HyperIcon(Icons.share),
-            onPressed:
-                onShare ??
-                () async {
-                  try {
-                    await SharePlus.instance.share(
-                      ShareParams(files: [XFile(filePath)], subject: '分享PDF文档'),
-                    );
-                  } catch (e) {
-                    if (context.mounted) {
-                      AppNotice.error(context, '分享失败: $e');
-                    }
-                  }
-                },
-          ),
+          if (exists)
+            HyperIconAction(
+              tooltip: '分享',
+              icon: const HyperIcon(Icons.share),
+              onPressed: widget.onShare ?? _share,
+            ),
         ],
       ),
-      body: _PdfrxInvoicePdfViewer(file: file),
-    );
-  }
-}
-
-class _PdfrxInvoicePdfViewer extends StatefulWidget {
-  const _PdfrxInvoicePdfViewer({required this.file});
-
-  final File file;
-
-  @override
-  State<_PdfrxInvoicePdfViewer> createState() => _PdfrxInvoicePdfViewerState();
-}
-
-class _PdfrxInvoicePdfViewerState extends State<_PdfrxInvoicePdfViewer> {
-  late Future<pdfrx.PdfFontManager> _fontManagerFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _fontManagerFuture = _createFontManager();
-  }
-
-  @override
-  void didUpdateWidget(covariant _PdfrxInvoicePdfViewer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.file.path != widget.file.path) {
-      _fontManagerFuture = _createFontManager();
-    }
-  }
-
-  Future<pdfrx.PdfFontManager> _createFontManager() async {
-    final pdfBytes = await widget.file.readAsBytes();
-    return PdfrxFontService.instance.createPreparedFontManagerForPdfBytes(
-      pdfBytes,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<pdfrx.PdfFontManager>(
-      future: _fontManagerFuture,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(child: Text('PDF加载失败: ${snapshot.error}'));
-        }
-
-        if (!snapshot.hasData) {
-          return const Center(child: HyperProgress());
-        }
-
-        return pdfrx.PdfViewer.file(
-          widget.file.path,
-          fontManager: snapshot.data,
-          params: const pdfrx.PdfViewerParams(
-            annotationRenderingMode:
-                pdfrx.PdfAnnotationRenderingMode.annotationAndForms,
-          ),
-        );
-      },
+      body: !exists
+          ? const EmptyState(
+              icon: Icons.broken_image_outlined,
+              title: 'PDF 文件不存在',
+              isCompact: true,
+            )
+          : SafeArea(
+              top: false,
+              child: pdfrx.PdfViewer(
+                _ref,
+                fontManager: _ref.fontManager,
+                params: pdfrx.PdfViewerParams(
+                  backgroundColor: background,
+                  margin: 10,
+                  pageDropShadow: const BoxShadow(
+                    color: Color(0x18000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                  annotationRenderingMode:
+                      pdfrx.PdfAnnotationRenderingMode.annotationAndForms,
+                  calculateCurrentPageNumber: _visiblePage,
+                  onViewerReady: (document, controller) {
+                    if (mounted && document.pages.length != _total) {
+                      setState(() {
+                        _total = document.pages.length;
+                        _current = controller.pageNumber ?? 1;
+                      });
+                    }
+                  },
+                  onPageChanged: (page) {
+                    if (mounted && page != null && page != _current) {
+                      setState(() => _current = page);
+                    }
+                  },
+                  loadingBannerBuilder: (_, _, _) =>
+                      const Center(child: HyperProgress()),
+                  errorBannerBuilder: (_, error, _, _) =>
+                      error is pdfrx.PdfPasswordException
+                      ? const EmptyState(
+                          icon: Icons.lock_outline,
+                          title: 'PDF 已加密',
+                          isCompact: true,
+                        )
+                      : const EmptyState(
+                          icon: Icons.picture_as_pdf_outlined,
+                          title: '无法预览 PDF',
+                          isCompact: true,
+                        ),
+                ),
+              ),
+            ),
     );
   }
 }

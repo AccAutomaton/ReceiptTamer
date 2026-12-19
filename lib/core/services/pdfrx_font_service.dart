@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
+
+import 'log_config.dart';
+import 'log_service.dart';
 
 /// Provides bundled CJK font fallbacks for pdfrx/PDFium rendering.
 class PdfrxFontService {
@@ -29,14 +33,120 @@ class PdfrxFontService {
     return pdfrx.PdfFontManager(resolvers: [createFontResolver()]);
   }
 
-  Future<pdfrx.PdfFontManager> createPreparedFontManagerForPdfBytes(
-    List<int> pdfBytes,
-  ) async {
-    final fontManager = createFontManager();
-    await prepareFontManagerForPdfBytes(fontManager, pdfBytes);
-    return fontManager;
+  /// 注册静态字体后再首次打开，按首屏实际缺字情况决定是否重开文档。
+  Future<pdfrx.PdfDocument> openWithFonts({
+    required Future<pdfrx.PdfDocument> Function() open,
+    required pdfrx.PdfFontManager fontManager,
+    List<int>? pdfBytes,
+    PdfFontDiagnostics? diagnostics,
+  }) async {
+    final metrics = diagnostics ?? PdfFontDiagnostics();
+    if (pdfBytes != null) {
+      final count = await prepareFontManagerForPdfBytes(fontManager, pdfBytes);
+      if (count > 0) {
+        metrics.staticFallbackDocuments++;
+        metrics.staticFallbackFonts += count;
+      }
+    } else {
+      await fontManager.prepare();
+    }
+    final document = await open();
+    if (document.pages.isEmpty) return document;
+
+    final missingFonts = <pdfrx.PdfFontQuery>[];
+    final subscription = document.events.listen((event) {
+      if (event is pdfrx.PdfDocumentMissingFontsEvent) {
+        metrics.dynamicMissingEvents++;
+        missingFonts.addAll(event.missingFonts);
+      }
+    });
+
+    pdfrx.PdfDocument? resultDocument;
+    var subscriptionCancelled = false;
+    try {
+      await document.reloadPages(pageNumbersToReload: const [1]);
+      await _renderPdfPageWarmup(document.pages[0]);
+
+      // PdfPage.render starts missing-font collection on PDFium's worker but
+      // does not await it. A no-op queued on the same worker gives the event a
+      // deterministic completion barrier, so PDFs without missing fonts no
+      // longer pay a fixed timeout on every page.
+      await _waitForPdfWorkerEvents();
+
+      if (missingFonts.isEmpty) {
+        resultDocument = document;
+      } else {
+        metrics.dynamicMissingFonts += missingFonts.length;
+        final fontLoadStopwatch = Stopwatch()..start();
+        final result = await fontManager.loadMissingFonts(missingFonts);
+        fontLoadStopwatch.stop();
+        metrics.fontLoadMilliseconds += fontLoadStopwatch.elapsedMilliseconds;
+
+        resultDocument = result.hasLoadedFonts ? await open() : document;
+      }
+
+      await subscription.cancel();
+      subscriptionCancelled = true;
+      if (!identical(resultDocument, document)) {
+        await document.dispose();
+      }
+      return resultDocument;
+    } catch (error, stackTrace) {
+      if (!subscriptionCancelled) {
+        try {
+          await subscription.cancel();
+        } catch (cleanupError, cleanupStackTrace) {
+          logService.e(
+            LogConfig.moduleFile,
+            '取消 PDF 缺字事件订阅失败',
+            cleanupError,
+            cleanupStackTrace,
+          );
+        }
+      }
+
+      if (resultDocument != null && !identical(resultDocument, document)) {
+        await _disposePdfDocumentAfterFailure(resultDocument);
+      }
+      await _disposePdfDocumentAfterFailure(document);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
+  static Future<void> _disposePdfDocumentAfterFailure(
+    pdfrx.PdfDocument document,
+  ) async {
+    try {
+      await document.dispose();
+    } catch (cleanupError, cleanupStackTrace) {
+      logService.e(
+        LogConfig.moduleFile,
+        '释放 PDF 文档失败',
+        cleanupError,
+        cleanupStackTrace,
+      );
+    }
+  }
+
+  static Future<void> _waitForPdfWorkerEvents() async {
+    final entryFunctions = pdfrx.PdfrxEntryFunctions.instance;
+    if (entryFunctions.backendType == pdfrx.PdfrxBackendType.pdfium) {
+      await entryFunctions.compute<int, int>((value) => value, 0);
+    }
+    await Future<void>.delayed(Duration.zero);
+  }
+
+  static Future<void> _renderPdfPageWarmup(pdfrx.PdfPage page) async {
+    final pageImage = await page.render(
+      fullWidth: 8,
+      fullHeight: 8,
+      annotationRenderingMode:
+          pdfrx.PdfAnnotationRenderingMode.annotationAndForms,
+    );
+    pageImage?.dispose();
+  }
+
+  /// Draw time label at specified position
   Future<int> prepareFontManagerForPdfBytes(
     pdfrx.PdfFontManager fontManager,
     List<int> pdfBytes,
@@ -439,4 +549,48 @@ class _DeclaredFallbackFontQuery {
 
   final pdfrx.PdfFontQuery fontQuery;
   final String assetPath;
+}
+
+class PdfFontDiagnostics {
+  int staticFallbackDocuments = 0;
+  int staticFallbackFonts = 0;
+  int dynamicMissingEvents = 0;
+  int dynamicMissingFonts = 0;
+  int fontLoadMilliseconds = 0;
+}
+
+/// pdfrx 按引用键复用文档。缩略图和全屏都必须先准备字体，否则全屏
+/// 会继续显示缩略图首次打开时已经缺字的页面。
+class ReceiptPdfRef extends pdfrx.PdfDocumentRefFile {
+  ReceiptPdfRef(super.file)
+    : super(useProgressiveLoading: false, key: _keyFor(file));
+
+  static pdfrx.PdfDocumentRefKey _keyFor(String path) {
+    final stat = File(path).statSync();
+    return pdfrx.PdfDocumentRefKey(path, [
+      ReceiptPdfRef,
+      stat.size,
+      stat.modified,
+    ]);
+  }
+
+  final fontManager = PdfrxFontService.instance.createFontManager();
+
+  @override
+  Future<pdfrx.PdfDocument> loadDocument(
+    pdfrx.PdfDocumentLoaderProgressCallback progressCallback,
+  ) async {
+    await pdfrx.pdfrxFlutterInitialize();
+    final source = File(file);
+    // 大型扫描件不整份读到 Dart 堆再转成字符串，按实际缺字事件加载。
+    const maxScanBytes = 8 * 1024 * 1024;
+    final bytes = await source.length() <= maxScanBytes
+        ? await source.readAsBytes()
+        : null;
+    return PdfrxFontService.instance.openWithFonts(
+      open: () => super.loadDocument(progressCallback),
+      fontManager: fontManager,
+      pdfBytes: bytes,
+    );
+  }
 }
