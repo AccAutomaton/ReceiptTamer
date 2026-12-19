@@ -403,6 +403,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
       final anchor = _monthAnchors.putIfAbsent(group.key, GlobalKey.new);
 
       return LedgerMonthSheetSliver(
+        bottomClearance: GlassNavigationBar.scrollClearance(context),
         key: anchor,
         monthLabel: '${group.year} 年 ${group.month} 月',
         summary: '${group.count} 张',

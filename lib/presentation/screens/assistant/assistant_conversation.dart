@@ -9,10 +9,12 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome({
     super.key,
+    required this.bottomClearance,
     required this.onPick,
     required this.onPrompt,
   });
 
+  final double bottomClearance;
   final VoidCallback onPick;
   final ValueChanged<String> onPrompt;
 
@@ -42,8 +44,14 @@ class AssistantWelcome extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: bottomClearance),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - bottomClearance).clamp(
+              0,
+              double.infinity,
+            ),
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -74,15 +82,7 @@ class AssistantWelcome extends StatelessWidget {
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 8),
-              Text(
-                '单据留在本机，文字确认后发送。',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 24),
               Material(
                 color: AppEntityTokens.fillFor(context),
                 borderRadius: BorderRadius.circular(AppRadii.card),
@@ -130,7 +130,25 @@ class AssistantWelcome extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '单据留本机，文字确认后发送',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
             ],
           ),
         ),

@@ -18,6 +18,7 @@ class FloatingOverlayLayout extends StatefulWidget {
     this.overlayPadding = const EdgeInsets.all(12),
     this.topSpacing = 8,
     this.bottomSpacing = 8,
+    this.fadeTop = true,
     this.wrapTopInSurface = true,
     this.wrapBottomInSurface = true,
   });
@@ -30,6 +31,7 @@ class FloatingOverlayLayout extends StatefulWidget {
   final EdgeInsetsGeometry overlayPadding;
   final double topSpacing;
   final double bottomSpacing;
+  final bool fadeTop;
   final bool wrapTopInSurface;
   final bool wrapBottomInSurface;
 
@@ -62,12 +64,11 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
       children: [
         Positioned.fill(
           child: ScrollEdgeFog(
-            // 页面 body 已位于 AppBar 下方；即使没有额外的浮动顶控件，
-            // 滚动内容也应在视口顶部自然淡入。
-            showTop: true,
-            showBottom: widget.bottom != null,
+            showTop: widget.fadeTop,
             topInset: contentPadding.top,
-            bottomInset: contentPadding.bottom,
+            // Do not hide the moving feed behind a solid bottom guard.
+            // The body uses contentPadding.bottom on its final scroll item.
+            showBottom: false,
             child: widget.bodyBuilder(context, contentPadding),
           ),
         ),

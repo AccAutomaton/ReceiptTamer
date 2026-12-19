@@ -18,6 +18,7 @@ import '../../widgets/common/date_range_picker.dart';
 import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/floating_overlay_layout.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
+import '../../widgets/common/glass_surface.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
 import 'saved_files_screen.dart';
 
@@ -322,7 +323,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           14,
           0,
           14,
-          _selectionBarBottomMargin(context),
+          GlassNavigationBar.overlayMargin(context),
         ),
         top: _SelectionControls(
           basis: _basis,
@@ -348,21 +349,20 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         ),
         bodyBuilder: (context, contentPadding) {
           return Padding(
-            padding: EdgeInsets.only(
-              top: contentPadding.top,
-              bottom: contentPadding.bottom,
-            ),
+            padding: EdgeInsets.only(top: contentPadding.top),
             child: AnimatedSwitcher(
               duration: AppMotion.adaptive(context, AppMotion.standard),
               child: _basis == _ReimbursementExportBasis.orders
                   ? _OrderSelectionLedger(
                       key: const ValueKey('reimbursement-order-ledger'),
+                      bottomClearance: contentPadding.bottom,
                       state: orderState,
                       onRefresh: _refresh,
                       onToggle: _toggleOrder,
                     )
                   : _InvoiceSelectionLedger(
                       key: const ValueKey('reimbursement-invoice-ledger'),
+                      bottomClearance: contentPadding.bottom,
                       state: invoiceState,
                       onRefresh: _refresh,
                       onToggle: _toggleInvoice,
@@ -372,11 +372,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         },
       ),
     );
-  }
-
-  double _selectionBarBottomMargin(BuildContext context) {
-    return GlassNavigationBar.scrollClearance(context) -
-        MediaQuery.viewPaddingOf(context).bottom;
   }
 }
 
@@ -850,9 +845,11 @@ class _SelectionBar extends StatelessWidget {
         ? orderState.isLoading
         : invoiceState.isLoading;
 
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.fromLTRB(14, 10, 11, 10),
+    return GlassSurface(
+      preset: GlassSurfacePreset.floating,
+      blurSigma: 10,
+      borderRadius: BorderRadius.circular(26),
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
       child: Row(
         children: [
           Expanded(
@@ -864,18 +861,15 @@ class _SelectionBar extends StatelessWidget {
                   isOrderBasis
                       ? '$selectedPrimaryCount 笔订单 · $selectedRelatedCount 张发票'
                       : '$selectedPrimaryCount 张发票 · $selectedRelatedCount 笔订单',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w500,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppPalette.textSecondaryFor(context),
                     fontFeatures: AppTypography.tabularFigures,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   '合计 ${DateFormatter.formatAmount(total)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppPalette.textSecondaryFor(context),
+                  style: theme.textTheme.titleMedium?.copyWith(
                     fontFeatures: AppTypography.tabularFigures,
                   ),
                 ),
@@ -888,7 +882,9 @@ class _SelectionBar extends StatelessWidget {
             text: '下一步',
             width: 110,
             isDense: true,
-            trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
+            trailing: AppTypography.accessibilityScaleOf(context) > 1.4
+                ? null
+                : const Icon(Icons.arrow_forward_rounded, size: 18),
             onPressed:
                 !isLoading &&
                     selectedPrimaryCount > 0 &&
@@ -905,12 +901,14 @@ class _SelectionBar extends StatelessWidget {
 class _OrderSelectionLedger extends StatelessWidget {
   const _OrderSelectionLedger({
     super.key,
+    required this.bottomClearance,
     required this.state,
     required this.onRefresh,
     required this.onToggle,
   });
 
   final ExportState state;
+  final double bottomClearance;
   final Future<void> Function() onRefresh;
   final ValueChanged<int> onToggle;
 
@@ -918,12 +916,14 @@ class _OrderSelectionLedger extends StatelessWidget {
   Widget build(BuildContext context) {
     if (state.isLoading && state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const CircularProgressIndicator(),
       );
     }
     if (state.errorMessage != null && state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
           icon: Icons.error_outline_rounded,
@@ -937,6 +937,7 @@ class _OrderSelectionLedger extends StatelessWidget {
     }
     if (state.availableOrders.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const EmptyState(
           icon: Icons.receipt_long_outlined,
@@ -962,6 +963,7 @@ class _OrderSelectionLedger extends StatelessWidget {
         slivers: [
           for (final group in groups)
             LedgerMonthSheetSliver(
+              bottomClearance: bottomClearance,
               key: ValueKey('reimbursement-order-month-${group.key}'),
               monthLabel: group.monthLabel,
               summary: '按订单日期',
@@ -971,7 +973,7 @@ class _OrderSelectionLedger extends StatelessWidget {
                 for (final order in group.items) _buildOrderRow(context, order),
               ],
             ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 8)),
+          SliverPadding(padding: EdgeInsets.only(bottom: bottomClearance)),
         ],
       ),
     );
@@ -1031,12 +1033,14 @@ class _OrderSelectionLedger extends StatelessWidget {
 class _InvoiceSelectionLedger extends StatelessWidget {
   const _InvoiceSelectionLedger({
     super.key,
+    required this.bottomClearance,
     required this.state,
     required this.onRefresh,
     required this.onToggle,
   });
 
   final InvoiceExportState state;
+  final double bottomClearance;
   final Future<void> Function() onRefresh;
   final ValueChanged<int> onToggle;
 
@@ -1044,12 +1048,14 @@ class _InvoiceSelectionLedger extends StatelessWidget {
   Widget build(BuildContext context) {
     if (state.isLoading && state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const CircularProgressIndicator(),
       );
     }
     if (state.errorMessage != null && state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
           icon: Icons.error_outline_rounded,
@@ -1063,6 +1069,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     }
     if (state.availableInvoices.isEmpty) {
       return _ScrollableStatus(
+        bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: const EmptyState(
           icon: Icons.description_outlined,
@@ -1088,6 +1095,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         slivers: [
           for (final group in groups)
             LedgerMonthSheetSliver(
+              bottomClearance: bottomClearance,
               key: ValueKey('reimbursement-invoice-month-${group.key}'),
               monthLabel: group.monthLabel,
               summary: '按开票日期',
@@ -1097,7 +1105,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
                 for (final invoice in group.items) _buildInvoiceRow(invoice),
               ],
             ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 8)),
+          SliverPadding(padding: EdgeInsets.only(bottom: bottomClearance)),
         ],
       ),
     );
@@ -1187,8 +1195,13 @@ class _SelectionIndicator extends StatelessWidget {
 }
 
 class _ScrollableStatus extends StatelessWidget {
-  const _ScrollableStatus({required this.onRefresh, required this.child});
+  const _ScrollableStatus({
+    required this.bottomClearance,
+    required this.onRefresh,
+    required this.child,
+  });
 
+  final double bottomClearance;
   final Future<void> Function() onRefresh;
   final Widget child;
 
@@ -1201,7 +1214,10 @@ class _ScrollableStatus extends StatelessWidget {
         slivers: [
           SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: child),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: bottomClearance),
+              child: Center(child: child),
+            ),
           ),
         ],
       ),

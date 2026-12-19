@@ -46,10 +46,8 @@ void main() {
       tester.getSize(find.byKey(ScrollEdgeFog.topGuardKey)).height,
       latestPadding?.top,
     );
-    expect(
-      tester.getSize(find.byKey(ScrollEdgeFog.bottomGuardKey)).height,
-      latestPadding?.bottom,
-    );
+    expect(find.byKey(ScrollEdgeFog.bottomGuardKey), findsNothing);
+    expect(find.byKey(ScrollEdgeFog.bottomFogKey), findsNothing);
 
     for (final surface in tester.widgetList<GlassSurface>(
       find.byType(GlassSurface),

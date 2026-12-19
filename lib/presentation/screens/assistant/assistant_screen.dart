@@ -11,8 +11,10 @@ import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
@@ -424,7 +426,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest();
   }
 
-  Widget _conversation() {
+  Widget _conversation(double bottomClearance) {
     final turns = _session.turns;
     final pending = _session.pending != null;
     final problem = _session.problem;
@@ -435,6 +437,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         _files.isEmpty &&
         !hasTasks) {
       return AssistantWelcome(
+        bottomClearance: bottomClearance,
         onPick: _pick,
         onPrompt: (prompt) {
           final previous = _draft.text.trimRight();
@@ -453,7 +456,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       controller: _scroll,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: EdgeInsets.only(top: 12, bottom: bottomClearance),
       itemCount: turns.length + 1,
       itemBuilder: (context, index) {
         if (index > 0) {
@@ -483,8 +486,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 child: ListTile(
                   selected: _selectedId == batch.id,
                   leading: const Icon(Icons.link_rounded),
-                  title: Text('${batch.invoiceIds.length} 张发票待核对关联'),
-                  subtitle: const Text('已保存至账本，点按选择订单'),
+                  title: Text('${batch.invoiceIds.length} 张发票已入账，选择关联订单'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _review('核对已保存发票的关联', const [], links: batch),
                 ),
@@ -621,20 +623,21 @@ class _AssistantScreenState extends State<AssistantScreen> {
       builder: (context, child) => AnimatedContainer(
         duration: AppMotion.adaptive(context, AppMotion.standard),
         curve: AppMotion.curve,
-        decoration: BoxDecoration(
-          color: AppEntityTokens.fillFor(context),
+        foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: _inputFocus.hasFocus
                 ? colors.primary.withValues(alpha: 0.52)
                 : colors.onSurface.withValues(alpha: 0.04),
           ),
-          boxShadow: AppShadows.glass,
         ),
-        child: Material(type: MaterialType.transparency, child: child),
+        child: child,
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
+      child: GlassSurface(
+        preset: GlassSurfacePreset.floating,
+        blurSigma: 10,
+        borderRadius: BorderRadius.circular(30),
+        padding: const EdgeInsets.all(5),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -703,7 +706,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final inset = ime ? 8.0 : GlassNavigationBar.scrollClearance(context) + 4;
+    final inset = ime ? 8.0 : GlassNavigationBar.overlayMargin(context) + 2;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 12.0 : 16.0;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -713,15 +716,26 @@ class _AssistantScreenState extends State<AssistantScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, inset),
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
               child: LayoutBuilder(
                 builder: (context, constraints) => ListenableBuilder(
                   listenable: _updates,
                   builder: (_, _) => Column(
                     children: [
-                      if (constraints.maxHeight > 178) _header(),
-                      Expanded(child: _conversation()),
-                      _composer(constraints.maxHeight < 280),
+                      if (constraints.maxHeight - inset > 178) _header(),
+                      Expanded(
+                        child: FloatingOverlayLayout(
+                          fadeTop: false,
+                          wrapBottomInSurface: false,
+                          bottomSpacing: 12,
+                          bottomMargin: EdgeInsets.only(bottom: inset),
+                          bottom: _composer(
+                            constraints.maxHeight - inset < 280,
+                          ),
+                          bodyBuilder: (_, padding) =>
+                              _conversation(padding.bottom),
+                        ),
+                      ),
                     ],
                   ),
                 ),

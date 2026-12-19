@@ -226,6 +226,45 @@ void main() {
     expect(find.text('2 张发票 · 3 笔订单'), findsOneWidget);
   });
 
+  testWidgets('大字下账页穿过合计栏，最后一条能滚到合计栏上方并被选中', (tester) async {
+    _usePhoneViewport(tester);
+    tester.view.physicalSize = const Size(360, 780);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final fixture = _Fixture(
+      orders: [for (var i = 1; i <= 10; i++) _order(i, '2026-07-${25 - i}')],
+      invoices: [_invoice(101, '2026-07-26')],
+      invoiceIdsByOrder: const {
+        10: {101},
+      },
+      orderIdsByInvoice: const {
+        101: {10},
+      },
+    );
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      _screenApp(fixture.container, const ReimbursementScreen()),
+    );
+    await tester.pumpAndSettle();
+    final feed = find.byKey(const PageStorageKey('reimbursement-order-scroll'));
+    final next = find.byKey(const ValueKey('reimbursement-export-next'));
+    expect(tester.getBottomLeft(feed).dy, 780);
+    final scrollable = find
+        .descendant(of: feed, matching: find.byType(Scrollable))
+        .first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    for (var i = 0; i < 3 && position.extentAfter > 0; i++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    final last = find.byKey(const ValueKey('reimbursement-order-10'));
+    expect(tester.getBottomLeft(last).dy, lessThan(tester.getTopLeft(next).dy));
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('报销首页默认按订单选择，同票订单联动并可切换按发票导出', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture(

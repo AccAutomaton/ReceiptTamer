@@ -248,6 +248,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
   final String totalAmount;
   final List<Widget> entries;
   final EdgeInsetsGeometry padding;
+  final double bottomClearance;
 
   const LedgerMonthSheetSliver({
     super.key,
@@ -257,6 +258,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
     required this.totalAmount,
     required this.entries,
     this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 14),
+    this.bottomClearance = 0,
   });
 
   @override
@@ -270,17 +272,20 @@ class LedgerMonthSheetSliver extends StatelessWidget {
                 .clamp(0.0, double.infinity)
                 .toDouble();
 
+        final extent = ledgerMonthHeaderExtent(context, sheetWidth: sheetWidth);
+        // A stacked month summary can occupy a whole compact viewport once
+        // the keyboard or a floating selection bar takes its share. Let it
+        // scroll away when keeping it pinned would leave less room for rows.
+        final visibleHeight =
+            constraints.viewportMainAxisExtent - bottomClearance;
         return SliverPadding(
           padding: resolvedPadding,
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverPersistentHeader(
-                pinned: true,
+                pinned: extent * 2 <= visibleHeight,
                 delegate: _LedgerMonthHeaderDelegate(
-                  extent: ledgerMonthHeaderExtent(
-                    context,
-                    sheetWidth: sheetWidth,
-                  ),
+                  extent: extent,
                   monthLabel: monthLabel,
                   summary: summary,
                   totalLabel: totalLabel,
@@ -311,7 +316,9 @@ double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
   final scale = scaler.scale(14) / 14;
   final estimatedSheetWidth =
       sheetWidth ?? MediaQuery.sizeOf(context).width - 32;
-  final usesStackedLayout = estimatedSheetWidth < 280 || scaler.scale(14) >= 22;
+  // Match the inner width used by the header after its start/end padding.
+  final usesStackedLayout =
+      estimatedSheetWidth - 31 < 280 || scaler.scale(14) >= 22;
 
   if (usesStackedLayout) {
     // At compact widths the scaled year/month label wraps to a second line.

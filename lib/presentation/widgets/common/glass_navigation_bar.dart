@@ -50,6 +50,10 @@ class GlassNavigationBar extends StatelessWidget {
   static double scrollClearance(BuildContext context) =>
       _height(context) + _bottom(context) + gap;
 
+  /// FloatingOverlayLayout already adds the system inset to its margins.
+  static double overlayMargin(BuildContext context) =>
+      scrollClearance(context) - MediaQuery.viewPaddingOf(context).bottom;
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
