@@ -15,6 +15,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
 
 import 'export_remark_field.dart';
@@ -101,7 +102,14 @@ class QuickExportView extends StatelessWidget {
                 if (compact)
                   SliverToBoxAdapter(child: _selectionActions(context))
                 else
-                  PinnedHeaderSliver(child: _selectionActions(context)),
+                  SliverLayoutBuilder(
+                    builder: (context, geometry) => PinnedHeaderSliver(
+                      child: _selectionActions(
+                        context,
+                        pinned: geometry.scrollOffset > 0,
+                      ),
+                    ),
+                  ),
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
                     16,
@@ -161,45 +169,51 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
-  Widget _selectionActions(BuildContext context) {
+  Widget _selectionActions(BuildContext context, {bool pinned = false}) {
     final theme = Theme.of(context);
     final canSelect = !loading && itemCount > 0;
-    return ColoredBox(
-      color: theme.colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: canSelect ? onSelectAll : null,
-                  child: const Text('全选'),
-                ),
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: canSelect ? onInvert : null,
-                  child: const Text('反选'),
-                ),
-              ],
-            ),
-            Text(
-              itemCount == selection.total
-                  ? '共 $itemCount ${selection.unit}'
-                  : '当前 $itemCount / 共 ${selection.total} ${selection.unit}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontFeatures: AppTypography.tabularFigures,
+    final actions = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: canSelect ? onSelectAll : null,
+                child: const Text('全选'),
               ),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: canSelect ? onInvert : null,
+                child: const Text('反选'),
+              ),
+            ],
+          ),
+          Text(
+            itemCount == selection.total
+                ? '共 $itemCount ${selection.unit}'
+                : '当前 $itemCount / 共 ${selection.total} ${selection.unit}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontFeatures: AppTypography.tabularFigures,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+    if (!pinned) return actions;
+    return GlassSurface(
+      preset: GlassSurfacePreset.floating,
+      borderRadius: BorderRadius.zero,
+      boxShadow: const [],
+      showHighlights: false,
+      fillColor: AppGlassTokens.panelFillFor(context),
+      child: actions,
     );
   }
 

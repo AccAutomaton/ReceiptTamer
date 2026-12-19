@@ -317,14 +317,14 @@ class RelatedReceipt extends StatelessWidget {
   final String title;
   final String metadata;
   final String amount;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     return HyperPreference(
       onTap: onTap,
       leading: LedgerGlyph(mark),
-      trailing: const HyperIcon(Icons.chevron_right),
+      trailing: onTap == null ? null : const HyperIcon(Icons.chevron_right),
       title: LayoutBuilder(
         builder: (context, box) {
           final amountText = FittedBox(

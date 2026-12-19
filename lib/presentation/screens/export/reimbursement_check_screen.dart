@@ -2,6 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
@@ -9,16 +13,16 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
+import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
-import '../../../core/theme/app_design_tokens.dart';
-import '../../../core/utils/date_formatter.dart';
-import '../../providers/reimbursement_provider.dart';
-import '../../widgets/common/app_button.dart';
-import '../../widgets/common/app_card.dart';
-import '../../widgets/common/glass_page_scaffold.dart';
-import '../../widgets/common/scroll_edge_fog.dart';
-
-/// 完整报销的关联检查步骤。
+/// Checks coverage for the date-based export route. The same invoice may
+/// connect orders outside the chosen period, which require explicit consent.
 class ReimbursementCheckScreen extends ConsumerWidget {
   const ReimbursementCheckScreen({super.key});
 
@@ -26,342 +30,274 @@ class ReimbursementCheckScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(reimbursementProvider);
     final notifier = ref.read(reimbursementProvider.notifier);
-
+    final noRange =
+        !state.isLoading &&
+        (!state.hasRange ||
+            state.rangeOrders.isEmpty ||
+            state.errorMessage != null);
     return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('检查关联'),
         actions: [
           if (state.hasRange)
             HyperIconAction(
-              onPressed: state.isLoading ? null : notifier.refresh,
               tooltip: '重新检查',
+              onPressed: state.isLoading ? null : notifier.refresh,
               icon: const HyperIcon(Icons.refresh),
             ),
         ],
       ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: ScrollEdgeFog(
-              showTop: true,
-              showBottom: true,
-              bottomInset: 88,
-              child: _CheckContent(state: state, notifier: notifier),
-            ),
-          ),
-          Positioned(
-            right: 12,
-            bottom: 12,
-            left: 12,
-            child: SafeArea(
-              top: false,
-              child: AppCard(
-                margin: EdgeInsets.zero,
-                padding: const EdgeInsets.all(8),
-                child: AppButton(
-                  key: const ValueKey('continue_reimbursement_build'),
-                  text: _buttonLabel(state),
-                  icon: const HyperIcon(Icons.arrow_forward_rounded),
-                  isFullWidth: true,
-                  isLoading: state.isLoading,
-                  onPressed: state.canContinue
-                      ? () => context.push('/export/options')
-                      : null,
-                ),
+      body: FloatingOverlayLayout(
+        overlayPadding: const EdgeInsets.all(6),
+        bottom: noRange
+            ? AppButton(
+                text: '返回选择范围',
+                isFullWidth: true,
+                onPressed: () => context.go('/export'),
+              )
+            : AppButton(
+                key: const ValueKey('continue_reimbursement_build'),
+                text: state.isLoading ? '正在检查' : '下一步',
+                isFullWidth: true,
+                isLoading: state.isLoading,
+                onPressed: state.canContinue
+                    ? () => context.push('/export/options')
+                    : null,
               ),
-            ),
-          ),
-        ],
+        bodyBuilder: (context, padding) =>
+            _CheckContent(state: state, notifier: notifier, padding: padding),
       ),
     );
-  }
-
-  static String _buttonLabel(ReimbursementState state) {
-    if (state.isLoading) return '正在检查';
-    if (!state.hasRange) return '未选择日期范围';
-    if (state.rangeOrders.isEmpty) return '范围内没有订单';
-    if (state.unlinkedOrders.isNotEmpty) {
-      return '${state.unlinkedOrders.length} 笔订单未关联';
-    }
-    if (state.outOfRangeOrderIds.isNotEmpty && !state.closureAccepted) {
-      return '确认范围外订单';
-    }
-    return '下一步';
   }
 }
 
 class _CheckContent extends StatelessWidget {
-  const _CheckContent({required this.state, required this.notifier});
-
+  const _CheckContent({
+    required this.state,
+    required this.notifier,
+    required this.padding,
+  });
   final ReimbursementState state;
   final ReimbursementNotifier notifier;
+  final EdgeInsets padding;
+
+  Future<void> _open(BuildContext context, String path) async {
+    final revision = LedgerCoordinator.revision;
+    await context.push(path);
+    if (context.mounted && LedgerCoordinator.revision != revision) {
+      await notifier.refresh();
+    }
+  }
+
+  Widget _order(BuildContext context, Order order) {
+    final meal = DateFormatter.mealTimeFromString(order.mealTime);
+    return RelatedReceipt(
+      title: order.shopName.isEmpty ? '未知商家' : order.shopName,
+      mark: LedgerMark.forMeal(order.mealTime),
+      amount: DateFormatter.formatAmount(order.amount),
+      metadata: [
+        order.orderDate ?? '未填写日期',
+        if (meal != null) DateFormatter.mealTimeToDisplayName(meal),
+        if (order.orderNumber.isNotEmpty) '#${order.orderNumber}',
+      ].join('  '),
+      onTap: order.id == null
+          ? null
+          : () => _open(context, '/orders/${order.id}'),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (!state.hasRange) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const HyperIcon(Icons.date_range_outlined, size: 52),
-              const SizedBox(height: 14),
-              Text('未选择日期范围', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 14),
-              AppButton(text: '返回选择范围', onPressed: () => context.go('/export')),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (state.isLoading) {
-      return const Center(child: HyperProgress());
-    }
-
+    if (state.isLoading) return const Center(child: HyperProgress());
     final theme = Theme.of(context);
     final rangeAmount = state.rangeOrders.fold<double>(
       0,
       (total, order) => total + order.amount,
     );
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 116),
-      children: [
-        AppCard(
-          margin: EdgeInsets.zero,
-          padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+    final error = state.errorMessage != null;
+    final missing = state.unlinkedOrders;
+    final outside = state.closureOrders.where(
+      (order) => state.outOfRangeOrderIds.contains(order.id),
+    );
+    final count = state.outOfRangeOrderIds.length;
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          sliver: SliverList.list(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '日期范围',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+              if (state.hasRange) ...[
+                Semantics(
+                  label: '日期范围',
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      Text(
+                        '${DateFormatter.formatInput(state.startDate!)} —',
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      Text(
+                        DateFormatter.formatInput(state.endDate!),
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Semantics(
+                  label: '范围内实付',
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        DateFormatter.formatAmount(rangeAmount),
+                        style: AppTypography.amount(context, fontSize: 40),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  DefaultTextStyle(
-                    style: theme.textTheme.titleMedium!,
-                    child: Wrap(
-                      spacing: 4,
-                      children: [
-                        Text(
-                          '${DateFormatter.formatInput(state.startDate!)} —',
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${state.rangeOrders.length} 笔订单 · ${state.invoiceIds.length} 张发票',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 24),
+              ],
+              AppCard(
+                margin: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (error)
+                      const _Status(
+                        icon: Icons.error_outline,
+                        title: '加载失败',
+                        warning: true,
+                      )
+                    else if (!state.hasRange)
+                      const _Status(
+                        icon: Icons.date_range_outlined,
+                        title: '未选择日期范围',
+                      )
+                    else if (state.rangeOrders.isEmpty)
+                      const _Status(
+                        icon: Icons.inbox_outlined,
+                        title: '范围内没有订单',
+                      )
+                    else ...[
+                      if (missing.isEmpty)
+                        const _Status(
+                          icon: Icons.check_circle_outline,
+                          title: '订单均已关联',
+                        )
+                      else ...[
+                        _Status(
+                          icon: Icons.link_off,
+                          title: '${missing.length} 笔订单未关联发票',
+                          warning: true,
                         ),
-                        Text(DateFormatter.formatInput(state.endDate!)),
+                        HyperPreference(
+                          title: const Text('待关联发票订单'),
+                          trailing: const HyperIcon(Icons.chevron_right),
+                          onTap: () => _open(context, '/invoice-assistant'),
+                        ),
+                        HyperPreference(
+                          title: const Text('单独导出用餐证明'),
+                          trailing: const HyperIcon(Icons.chevron_right),
+                          onTap: () => context.push('/export/meal-proof'),
+                        ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${state.rangeOrders.length} 笔订单 · ${state.invoiceIds.length} 张发票',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+                      const HyperDivider(height: 1, indent: 16, endIndent: 16),
+                      if (count == 0)
+                        const _Status(icon: Icons.done_all, title: '无范围外订单')
+                      else ...[
+                        HyperDisclosure(
+                          title: Text('范围外关联订单 $count 笔'),
+                          children: [
+                            for (final order in outside) _order(context, order),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            '同票订单需一起导出，日期范围保持不变。',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                        HyperToggleRow.check(
+                          value: state.closureAccepted,
+                          onChanged: notifier.setClosureAccepted,
+                          title: const Text('包含范围外关联订单'),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
               ),
-              Text(
-                DateFormatter.formatAmount(rangeAmount),
-                style: AppTypography.amount(context, fontSize: 21),
-              ),
+              if (state.canContinue) ...[
+                const SizedBox(height: 12),
+                AppCard(
+                  margin: EdgeInsets.zero,
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (count > 0)
+                        ReceiptFact(
+                          '含范围外订单的实付合计',
+                          DateFormatter.formatAmount(state.totalAmount),
+                        ),
+                      const HyperPreference(
+                        leading: HyperIcon(Icons.folder_open),
+                        title: Text('默认导出用餐证明、发票和用餐明细。'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        Text('检查结果', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 9),
-        if (state.errorMessage != null)
-          _IssuePaper(
-            icon: Icons.error_outline,
-            title: '加载失败',
-            tone: theme.colorScheme.error,
-          )
-        else if (state.rangeOrders.isEmpty)
-          const _IssuePaper(
-            icon: Icons.inbox_outlined,
-            title: '范围内没有订单',
-            detail: '请重新选择日期范围。',
-          )
-        else ...[
-          _IssuePaper(
-            icon: state.unlinkedOrders.isEmpty
-                ? Icons.check_circle_outline
-                : Icons.link_off,
-            title: state.unlinkedOrders.isEmpty
-                ? '订单均已关联'
-                : '${state.unlinkedOrders.length} 笔订单未关联发票',
-            detail: state.unlinkedOrders.isEmpty
-                ? '可继续检查范围外订单。'
-                : '请先关联发票。用餐证明可单独导出。',
-            tone: state.unlinkedOrders.isEmpty
-                ? theme.colorScheme.primary
-                : theme.colorScheme.error,
-          ),
-          if (state.unlinkedOrders.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            AppCard(
-              margin: EdgeInsets.zero,
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (
-                    var index = 0;
-                    index < state.unlinkedOrders.take(5).length;
-                    index++
-                  ) ...[
-                    HyperPreference(
-                      title: Text(
-                        state.unlinkedOrders[index].shopName.isEmpty
-                            ? '未知商家'
-                            : state.unlinkedOrders[index].shopName,
-                      ),
-                      detail: Text(
-                        state.unlinkedOrders[index].orderDate ?? '未填写日期',
-                      ),
-                      trailing: Text(
-                        DateFormatter.formatAmount(
-                          state.unlinkedOrders[index].amount,
-                        ),
-                      ),
-                      onTap: state.unlinkedOrders[index].id == null
-                          ? null
-                          : () => context.push(
-                              '/orders/${state.unlinkedOrders[index].id}',
-                            ),
-                    ),
-                    if (index != state.unlinkedOrders.take(5).length - 1)
-                      const HyperDivider(height: 1, indent: 16, endIndent: 16),
-                  ],
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: AppButton(
-                      text: '待关联发票订单',
-                      type: AppButtonType.secondary,
-                      isFullWidth: true,
-                      onPressed: () => context.push('/invoice-assistant'),
-                    ),
-                  ),
-                ],
+        if (missing.isNotEmpty && !error)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            sliver: SliverList.builder(
+              itemCount: missing.length,
+              itemBuilder: (context, i) => AppCard(
+                padding: EdgeInsets.zero,
+                margin: const EdgeInsets.only(bottom: 8),
+                child: _order(context, missing[i]),
               ),
             ),
-          ],
-          const SizedBox(height: 10),
-          if (state.outOfRangeOrderIds.isEmpty)
-            _IssuePaper(
-              icon: Icons.done_all,
-              title: '无范围外订单',
-              detail: '无需追加订单。',
-              tone: theme.colorScheme.primary,
-            )
-          else
-            AppCard(
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '范围外关联订单 ${state.outOfRangeOrderIds.length} 笔',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '为保持发票关联完整，导出时将一并包含。日期范围不变。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  HyperToggleRow.check(
-                    contentPadding: EdgeInsets.zero,
-                    value: state.closureAccepted,
-                    onChanged: (value) => notifier.setClosureAccepted(value),
-                    title: const Text('包含范围外关联订单'),
-                  ),
-                ],
-              ),
-            ),
-        ],
-        if (_footerHint != null) ...[
-          const SizedBox(height: 14),
-          Text(
-            _footerHint!,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.5,
-            ),
           ),
-        ],
+        SliverToBoxAdapter(child: SizedBox(height: padding.bottom + 16)),
       ],
     );
   }
-
-  String? get _footerHint {
-    if (state.errorMessage != null || state.rangeOrders.isEmpty) return null;
-    if (state.unlinkedOrders.isNotEmpty) {
-      return '关联发票后，请重新检查。';
-    }
-    if (state.outOfRangeOrderIds.isNotEmpty && !state.closureAccepted) {
-      return '请确认是否包含范围外订单。';
-    }
-    if (state.canContinue) {
-      return '默认导出用餐证明、发票和用餐明细。';
-    }
-    return null;
-  }
 }
 
-class _IssuePaper extends StatelessWidget {
-  const _IssuePaper({
+class _Status extends StatelessWidget {
+  const _Status({
     required this.icon,
     required this.title,
-    this.detail,
-    this.tone,
+    this.warning = false,
   });
-
   final IconData icon;
   final String title;
-  final String? detail;
-  final Color? tone;
-
+  final bool warning;
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final resolvedTone = tone ?? theme.colorScheme.onSurfaceVariant;
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          HyperIcon(icon, color: resolvedTone),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: theme.textTheme.titleSmall),
-                if (detail != null && detail!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    detail!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+    final scheme = Theme.of(context).colorScheme;
+    return HyperPreference(
+      leading: HyperIcon(icon, color: warning ? scheme.error : scheme.primary),
+      title: Text(title),
     );
   }
 }

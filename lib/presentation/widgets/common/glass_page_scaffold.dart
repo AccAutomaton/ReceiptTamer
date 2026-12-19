@@ -1,12 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:receipt_tamer/core/theme/app_system_ui.dart';
-import 'package:receipt_tamer/presentation/widgets/common/liquid_glass_background.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 
 class GlassPageScaffold extends StatelessWidget {
   const GlassPageScaffold({
     super.key,
     this.appBar,
+    this.tint = const Color(0xFF7EBFF7),
+    this.light = const Color(0xFF99DFCC),
     required this.body,
     this.extendBody = false,
     this.floatingActionButton,
@@ -14,6 +17,8 @@ class GlassPageScaffold extends StatelessWidget {
     this.resizeToAvoidBottomInset,
   });
 
+  final Color tint;
+  final Color light;
   final PreferredSizeWidget? appBar;
   final Widget body;
   final bool extendBody;
@@ -29,15 +34,21 @@ class GlassPageScaffold extends StatelessWidget {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
-      child: LiquidGlassBackground(
-        child: Scaffold(
-          extendBody: extendBody,
-          backgroundColor: Colors.transparent,
-          appBar: appBar,
-          body: body,
-          floatingActionButton: floatingActionButton,
-          bottomNavigationBar: bottomNavigationBar,
-          resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+      child: BackdropGroup(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            HyperCanvas(grouped: true, tint: tint, light: light, height: 355),
+            Scaffold(
+              extendBody: extendBody,
+              backgroundColor: Colors.transparent,
+              appBar: appBar,
+              body: body,
+              floatingActionButton: floatingActionButton,
+              bottomNavigationBar: bottomNavigationBar,
+              resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+            ),
+          ],
         ),
       ),
     );

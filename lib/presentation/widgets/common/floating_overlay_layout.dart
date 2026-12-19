@@ -71,6 +71,7 @@ class _FloatingOverlayLayoutState extends State<FloatingOverlayLayout> {
         Positioned.fill(
           child: ScrollEdgeFog(
             showTop: widget.fadeTop,
+            fadeTopToTransparent: widget.top == null,
             topInset: contentPadding.top,
             // Do not hide the moving feed behind a solid bottom guard.
             // The body uses contentPadding.bottom on its final scroll item.

@@ -653,8 +653,9 @@ void main() {
     await tester.pump();
 
     expect(find.text('1 笔订单未关联发票'), findsOneWidget);
-    expect(find.text('1 笔订单未关联'), findsOneWidget);
-    expect(find.text('关联发票后，请重新检查。'), findsOneWidget);
+    expect(find.byTooltip('重新检查'), findsOneWidget);
+    expect(find.text('待关联发票订单'), findsOneWidget);
+    expect(find.text('单独导出用餐证明'), findsOneWidget);
     final button = tester.widget<AppButton>(
       find.byKey(const ValueKey('continue_reimbursement_build')),
     );
@@ -675,9 +676,10 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('范围内没有订单'), findsNWidgets(2));
-    expect(find.text('关联发票后，请重新检查。'), findsNothing);
-    expect(find.text('请确认是否包含范围外订单。'), findsNothing);
+    expect(find.text('范围内没有订单'), findsOneWidget);
+    expect(find.text('返回选择范围'), findsOneWidget);
+    expect(find.text('单独导出用餐证明'), findsNothing);
+    expect(find.text('包含范围外关联订单'), findsNothing);
     expect(find.text('默认导出用餐证明、发票和用餐明细。'), findsNothing);
   });
 
@@ -697,8 +699,8 @@ void main() {
 
     expect(find.text('加载失败'), findsOneWidget);
     expect(find.text('开始日期不能晚于结束日期'), findsNothing);
-    expect(find.text('关联发票后，请重新检查。'), findsNothing);
-    expect(find.text('请确认是否包含范围外订单。'), findsNothing);
+    expect(find.text('单独导出用餐证明'), findsNothing);
+    expect(find.text('包含范围外关联订单'), findsNothing);
     expect(find.text('默认导出用餐证明、发票和用餐明细。'), findsNothing);
   });
 
@@ -725,8 +727,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('范围外关联订单 1 笔'), findsOneWidget);
-    expect(find.text('确认范围外订单'), findsOneWidget);
-    expect(find.text('请确认是否包含范围外订单。'), findsOneWidget);
+    expect(find.text('包含范围外关联订单'), findsOneWidget);
+    expect(find.textContaining('日期范围保持不变'), findsOneWidget);
+    await tester.tap(find.text('范围外关联订单 1 笔'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2026-03-30'), findsOneWidget);
+    expect(fixture.state.closureAccepted, isFalse);
+    await tester.tap(find.text('范围外关联订单 1 笔'));
+    await tester.pumpAndSettle();
     expect(
       tester
           .widget<AppButton>(
