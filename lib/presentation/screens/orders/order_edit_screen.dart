@@ -569,12 +569,25 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       );
     }
     final ocrState = ref.watch(ocrProvider);
+    final loaded = _loadedOrder;
     return ReceiptEditor(
       title: isEditing
           ? AppConstants.titleOrderEdit
           : AppConstants.titleOrderAdd,
       invoice: false,
       formKey: _formKey,
+      originalText: {
+        _amountController: loaded?.amount.toStringAsFixed(2) ?? '',
+        _shopNameController: loaded?.shopName ?? '',
+        _orderNumberController: loaded?.orderNumber ?? '',
+      },
+      otherChanges:
+          _imagePath != (loaded?.imagePath ?? widget.initialImagePath) ||
+          _orderDate != DateTime.tryParse(loaded?.orderDate ?? '') ||
+          _mealTime !=
+              (loaded == null
+                  ? null
+                  : DateFormatter.mealTimeFromString(loaded.mealTime)),
       ocr: ocrState,
       review: _hasOcrResult,
       saving: _isLoading,

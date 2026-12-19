@@ -28,6 +28,8 @@ class ReceiptEditor extends StatelessWidget {
     required this.title,
     required this.invoice,
     required this.formKey,
+    required this.originalText,
+    required this.otherChanges,
     required this.ocr,
     required this.review,
     required this.saving,
@@ -42,6 +44,8 @@ class ReceiptEditor extends StatelessWidget {
   final String title;
   final bool invoice;
   final GlobalKey<FormState> formKey;
+  final Map<TextEditingController, String> originalText;
+  final bool otherChanges;
   final OcrState ocr;
   final bool review;
   final bool saving;
@@ -79,7 +83,7 @@ class ReceiptEditor extends StatelessWidget {
     final busy = ocr.isLoading || ocr.isModelLoading;
     final scheme = Theme.of(context).colorScheme;
     final source = invoice ? '发票文件' : '订单图片';
-    return Form(
+    final form = Form(
       key: formKey,
       child: ReceiptPage(
         invoice: invoice,
@@ -262,6 +266,53 @@ class ReceiptEditor extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge(originalText.keys.toList(growable: false)),
+      builder: (context, form) {
+        final changed =
+            otherChanges ||
+            originalText.entries.any(
+              (e) => e.key.text.trim() != e.value.trim(),
+            );
+        return PopScope(
+          canPop: !saving && !changed,
+          onPopInvokedWithResult: (popped, _) async {
+            if (popped ||
+                saving ||
+                !changed ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              return;
+            }
+            FocusManager.instance.primaryFocus?.unfocus();
+            final leave = await showDialog<bool>(
+              context: context,
+              builder: (dialog) => GlassAlertDialog(
+                title: const Text('放弃本次修改？'),
+                actions: [
+                  HyperAction(
+                    tone: HyperTone.text,
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: const Text('继续编辑'),
+                  ),
+                  HyperAction(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: const Text('放弃修改'),
+                  ),
+                ],
+              ),
+            );
+            if (leave == true &&
+                context.mounted &&
+                ModalRoute.of(context)?.isCurrent == true) {
+              Navigator.pop(context);
+            }
+          },
+          child: form!,
+        );
+      },
+      child: AbsorbPointer(absorbing: saving, child: form),
     );
   }
 }

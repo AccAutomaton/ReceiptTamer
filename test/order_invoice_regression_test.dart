@@ -23,7 +23,72 @@ import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.
 import 'package:receipt_tamer/presentation/screens/orders/order_edit_screen.dart';
 import 'package:receipt_tamer/presentation/screens/orders/order_detail_screen.dart';
 
+import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
+
 void main() {
+  for (final invoice in [true, false]) {
+    testWidgets('${invoice ? '发票' : '订单'}的未保存输入可继续编辑或放弃，恢复原值不再询问', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => invoice
+                            ? const InvoiceEditScreen(initialOrderIds: [7, 8])
+                            : const OrderEditScreen(),
+                      ),
+                    ),
+                    child: const Text('打开'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> open() async {
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      final field = find.byType(AppAmountField);
+      await tester.enterText(field, '23.98');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('继续编辑'));
+      await tester.pumpAndSettle();
+      expect(find.text('23.98'), findsOneWidget);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('打开'), findsOneWidget);
+      await open();
+      if (invoice) {
+        await tester.enterText(field, '29');
+      } else {
+        await tester.ensureVisible(find.text('午餐'));
+        await tester.tap(find.text('午餐'));
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('放弃修改'));
+      await tester.pumpAndSettle();
+      expect(find.text('打开'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('历史名称只在打开时读取，读取失败可以重试并回填', (tester) async {
     final repo = _RecoveringHistory();
     await tester.pumpWidget(

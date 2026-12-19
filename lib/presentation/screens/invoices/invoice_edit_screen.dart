@@ -759,12 +759,26 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       );
     }
     final ocrState = ref.watch(ocrProvider);
+    final loaded = _loadedInvoice;
+    final originalIds = isEditing
+        ? _initialOrderIds
+        : widget.effectiveInitialOrderIds.toSet();
     return ReceiptEditor(
       title: isEditing
           ? AppConstants.titleInvoiceEdit
           : AppConstants.titleInvoiceAdd,
       invoice: true,
       formKey: _formKey,
+      originalText: {
+        _amountController: loaded?.totalAmount.toStringAsFixed(2) ?? '',
+        _sellerNameController: loaded?.sellerName ?? '',
+        _invoiceNumberController: loaded?.invoiceNumber ?? '',
+      },
+      otherChanges:
+          _filePath != (loaded?.imagePath ?? widget.initialFilePath) ||
+          _invoiceDate != DateTime.tryParse(loaded?.invoiceDate ?? '') ||
+          originalIds.length != _selectedOrderIds.length ||
+          !originalIds.containsAll(_selectedOrderIds),
       ocr: ocrState,
       review: _hasOcrResult,
       saving: _isLoading,
