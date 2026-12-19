@@ -20,23 +20,19 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/utils/ai_use_disclosure.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/duplicate_warning_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
-import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_editor.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_history_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_image_preview.dart';
 
 /// Order edit/add screen
@@ -167,21 +163,24 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     try {
       source = await showGlassContentBottomSheet<ImageSource>(
         context: context,
+        isScrollControlled: true,
         builder: (context) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HyperPreference(
-                leading: const HyperIcon(Icons.camera_alt),
-                title: const Text(AppConstants.btnTakePhoto),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
-              ),
-              HyperPreference(
-                leading: const HyperIcon(Icons.photo_library),
-                title: const Text(AppConstants.btnSelectFromGallery),
-                onTap: () => Navigator.pop(context, ImageSource.gallery),
-              ),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HyperPreference(
+                  leading: const HyperIcon(Icons.camera_alt),
+                  title: const Text(AppConstants.btnTakePhoto),
+                  onTap: () => Navigator.pop(context, ImageSource.camera),
+                ),
+                HyperPreference(
+                  leading: const HyperIcon(Icons.photo_library),
+                  title: const Text(AppConstants.btnSelectFromGallery),
+                  onTap: () => Navigator.pop(context, ImageSource.gallery),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -332,78 +331,16 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         : updatedConfig;
   }
 
-  void _showShopNamePicker() {
-    showGlassContentBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '选择店铺',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            const HyperDivider(height: 1),
-            if (_shopNameOptions.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  children: [
-                    HyperIcon(
-                      Icons.restaurant_menu,
-                      size: 48,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      '还没有吃过的店铺',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _shopNameOptions.length,
-                  itemBuilder: (context, index) {
-                    final item = _shopNameOptions[index];
-                    final shopName = item['shop_name'] as String;
-                    final count = item['count'] as int;
-                    return HyperPreference(
-                      title: Text(shopName),
-                      trailing: Text(
-                        '吃过 $count 次',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                      onTap: () {
-                        setState(() {
-                          _shopNameController.text = shopName;
-                        });
-                        Navigator.pop(context);
-                      },
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
+  Future<void> _showShopNamePicker() async {
+    final name = await showReceiptHistoryPicker(
+      context,
+      invoice: false,
+      options: [
+        for (final item in _shopNameOptions)
+          (name: item['shop_name'] as String, count: item['count'] as int),
+      ],
     );
+    if (mounted && name != null) _shopNameController.text = name;
   }
 
   void _showContinueDialog() {
@@ -644,237 +581,69 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   Widget build(BuildContext context) {
     final isEditing = widget.orderId != null;
     final ocrState = ref.watch(ocrProvider);
-    final isModelLoading = ocrState.isModelLoading;
-    final isRecognizing = ocrState.isLoading;
-    final isOcrButtonBusy = isRecognizing || isModelLoading;
-
-    return Scaffold(
-      appBar: HyperBar(
-        title: Text(
-          isEditing ? AppConstants.titleOrderEdit : AppConstants.titleOrderAdd,
+    return ReceiptEditor(
+      title: isEditing
+          ? AppConstants.titleOrderEdit
+          : AppConstants.titleOrderAdd,
+      invoice: false,
+      formKey: _formKey,
+      ocr: ocrState,
+      review: _hasOcrResult,
+      saving: _isLoading,
+      onSave: _handleSave,
+      onPick: _pickImage,
+      onRecognize: _handleOCR,
+      original: _imagePath == null || _imagePath!.isEmpty
+          ? null
+          : OrderImagePreview(imagePath: _imagePath!, height: 212),
+      fields: [
+        AppAmountField(
+          label: '实付金额',
+          hint: '0.00',
+          emphasized: true,
+          controller: _amountController,
+          required: true,
         ),
-      ),
-      body: ScrollEdgeFog(
-        showBottom: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Image picker section
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '订单图片',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 12),
-                      if (_imagePath != null && _imagePath!.isNotEmpty)
-                        OrderImagePreview(imagePath: _imagePath!, height: 200)
-                      else
-                        Container(
-                          height: 200,
-                          decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .outlineVariant
-                                  .withValues(alpha: 0.5),
-                              style: BorderStyle.solid,
-                            ),
-                          ),
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                HyperIcon(
-                                  Icons.add_photo_alternate,
-                                  size: 48,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant
-                                      .withValues(alpha: 0.5),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '点击下方按钮选择图片',
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: HyperAction(
-                              tone: HyperTone.secondary,
-                              onPressed: _pickImage,
-                              icon: const HyperIcon(Icons.image),
-                              child: const Text('选择图片'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: HyperAction(
-                              tone: HyperTone.secondary,
-                              onPressed: (_isLoading || isOcrButtonBusy)
-                                  ? null
-                                  : _handleOCR,
-                              icon: isOcrButtonBusy
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: HyperProgress(strokeWidth: 2),
-                                    )
-                                  : const HyperIcon(Icons.document_scanner),
-                              child: Text(
-                                isRecognizing
-                                    ? 'OCR 识别中...'
-                                    : isModelLoading
-                                    ? '模型加载中...'
-                                    : AppConstants.btnOCR,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // OCR提示
-              if (_hasOcrResult)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      HyperIcon(
-                        Icons.info_outline,
-                        color: Theme.of(context).colorScheme.error,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '识别结果可能存在错误，请自行核对识别结果的准确性。',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Form fields - 按日期、时段、金额、店铺名称、订单号顺序排列
-              AppDateField(
-                label: AppConstants.labelOrderDate,
-                initialValue: _orderDate,
-                onChanged: (date) {
-                  setState(() {
-                    _orderDate = date;
-                  });
-                },
-                required: true,
-              ),
-
-              const SizedBox(height: 16),
-
-              AppSelectField<MealTime>(
-                label: AppConstants.labelMealTime,
-                value: _mealTime,
-                options: MealTime.values,
-                displayValue: (mealTime) =>
-                    DateFormatter.mealTimeToDisplayName(mealTime),
-                onChanged: (value) {
-                  setState(() {
-                    _mealTime = value;
-                  });
-                },
-                required: true,
-              ),
-
-              const SizedBox(height: 16),
-
-              AppAmountField(
-                label: AppConstants.labelAmount,
-                hint: AppConstants.hintAmount,
-                controller: _amountController,
-                required: true,
-              ),
-
-              const SizedBox(height: 16),
-
-              AppTextField(
-                label: AppConstants.labelShopName,
-                hint: AppConstants.hintShopName,
-                controller: _shopNameController,
-                required: false,
-                keyboardType: TextInputType.text,
-                prefixIcon: const HyperIcon(Icons.store),
-                suffixIcon: HyperIconAction(
-                  icon: const HyperIcon(Icons.arrow_drop_down),
-                  onPressed: _showShopNamePicker,
-                  tooltip: '从历史记录选择',
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              AppTextField(
-                label: AppConstants.labelOrderNumber,
-                hint: AppConstants.hintOrderNumber,
-                controller: _orderNumberController,
-                required: false,
-                keyboardType: TextInputType.text,
-                prefixIcon: const HyperIcon(Icons.receipt),
-              ),
-
-              const SizedBox(height: 16),
-
-              const SizedBox(height: 24),
-
-              // Save button
-              AppButton(
-                text: AppConstants.btnSave,
-                onPressed: _handleSave,
-                isLoading: _isLoading,
-                isFullWidth: true,
-                type: AppButtonType.primary,
-              ),
-            ],
+        AppDateField(
+          label: AppConstants.labelOrderDate,
+          initialValue: _orderDate,
+          onChanged: (date) {
+            setState(() {
+              _orderDate = date;
+            });
+          },
+          required: true,
+        ),
+        MealTimeField(
+          value: _mealTime,
+          onChanged: (value) => setState(() => _mealTime = value),
+        ),
+        AppTextField(
+          label: AppConstants.labelShopName,
+          hint: AppConstants.hintShopName,
+          controller: _shopNameController,
+          required: false,
+          keyboardType: TextInputType.text,
+          prefixIcon: const HyperIcon(Icons.store),
+          suffixIcon: HyperIconAction(
+            icon: const HyperIcon(Icons.arrow_drop_down),
+            onPressed: _showShopNamePicker,
+            tooltip: '从历史记录选择',
           ),
         ),
-      ),
+        AppTextField(
+          label: AppConstants.labelOrderNumber,
+          hint: AppConstants.hintOrderNumber,
+          controller: _orderNumberController,
+          required: false,
+          keyboardType: TextInputType.text,
+          prefixIcon: const HyperIcon(Icons.receipt),
+        ),
+      ],
     );
   }
 }
 
-/// OCR progress dialog widget
 class _OcrProgressDialog extends ConsumerStatefulWidget {
   final String imagePath;
   final LlmBackendConfig approvedConfig;
@@ -936,144 +705,9 @@ class _OcrProgressDialogState extends ConsumerState<_OcrProgressDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final ocrState = ref.watch(ocrProvider);
-
-    final stageText = _cancelled
-        ? '正在安全结束识别...'
-        : switch (ocrState.stage) {
-            OcrStage.ocrRecognizing => '正在识别文本...',
-            OcrStage.imageRecognizing => '正在理解图片...',
-            OcrStage.llmParsing => '正在解析文本...',
-            _ => '准备中...',
-          };
-
-    final isDirectVisionStage = ocrState.stage == OcrStage.imageRecognizing;
-
-    return GlassAlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      content: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Progress indicator
-            SizedBox(
-              width: 72,
-              height: 72,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: HyperProgress(
-                      value: _cancelled ? null : ocrState.progress,
-                      strokeWidth: 6,
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.surfaceContainerHighest,
-                    ),
-                  ),
-                  if (_cancelled)
-                    const HyperIcon(Icons.hourglass_bottom)
-                  else
-                    Text(
-                      '${(ocrState.progress * 100).toInt()}%',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            // Stage text
-            Text(
-              stageText,
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            if (_cancelled) ...[
-              const SizedBox(height: 8),
-              Text(
-                '结果不会写入表单；底层任务结束前将保持此窗口。'
-                '已发出的云端请求仍可能产生费用。',
-                style: Theme.of(context).textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
-            ],
-            const SizedBox(height: 24),
-            // Stage indicator
-            if (isDirectVisionStage)
-              _buildStageChip(context, '图片理解', true, ocrState.progress >= 1.0)
-            else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildStageChip(
-                    context,
-                    'OCR 识别',
-                    ocrState.stage == OcrStage.ocrRecognizing,
-                    ocrState.progress > 0.21 ||
-                        ocrState.stage == OcrStage.llmParsing,
-                  ),
-                  Container(
-                    width: 24,
-                    height: 2,
-                    color: ocrState.progress > 0.21
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  _buildStageChip(
-                    context,
-                    'LLM解析',
-                    ocrState.stage == OcrStage.llmParsing,
-                    ocrState.progress >= 1.0,
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        HyperAction(
-          tone: HyperTone.text,
-          onPressed: _cancelled ? null : _handleCancel,
-          child: Text(_cancelled ? '正在结束' : '取消识别'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStageChip(
-    BuildContext context,
-    String label,
-    bool isActive,
-    bool isCompleted,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Theme.of(context).colorScheme.primaryContainer
-            : isCompleted
-            ? Theme.of(
-                context,
-              ).colorScheme.primaryContainer.withValues(alpha: 0.5)
-            : Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          color: isActive
-              ? Theme.of(context).colorScheme.onPrimaryContainer
-              : Theme.of(context).colorScheme.onSurfaceVariant,
-          fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ReceiptRecognitionStatus(
+    ocr: ref.watch(ocrProvider),
+    cancelled: _cancelled,
+    onCancel: _handleCancel,
+  );
 }

@@ -15,7 +15,10 @@ class HyperIcon extends StatelessWidget {
       Icons.add || Icons.add_rounded => os.add,
       Icons.note_add_outlined || Icons.add_circle_outline => os.addCircle,
       Icons.add_photo_alternate => os.addCircle,
-      Icons.close || Icons.close_rounded || Icons.cancel_rounded => os.close,
+      Icons.close ||
+      Icons.close_rounded ||
+      Icons.cancel_rounded ||
+      Icons.cancel => os.close,
       Icons.clear || Icons.clear_rounded => os.clear,
       Icons.chevron_right || Icons.chevron_right_rounded => os.chevronForward,
       Icons.chevron_left => os.chevronBackward,
@@ -67,6 +70,7 @@ class HyperIcon extends StatelessWidget {
       Icons.receipt => os.coupon,
       Icons.store || Icons.storefront => os.store,
       Icons.link || Icons.link_rounded => os.link,
+      Icons.folder_open ||
       Icons.folder ||
       Icons.folder_zip ||
       Icons.folder_zip_outlined => os.folder,
@@ -75,11 +79,12 @@ class HyperIcon extends StatelessWidget {
       Icons.file_download ||
       Icons.cloud_download_outlined => os.download,
       Icons.image || Icons.image_outlined => os.image,
-      Icons.photo_library => os.photos,
+      Icons.photo_library || Icons.photo_library_outlined => os.photos,
       Icons.payments_outlined => os.bankCards,
       Icons.list || Icons.list_alt => os.listView,
       Icons.select_all => os.selectAll,
       Icons.content_paste_rounded => os.paste,
+      Icons.copy || Icons.copy_outlined => os.copy,
       Icons.backup || Icons.backup_outlined => os.backup,
       Icons.restore => os.reset,
       Icons.lock_outline ||
@@ -93,6 +98,7 @@ class HyperIcon extends StatelessWidget {
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||
+      Icons.keyboard_arrow_down ||
       Icons.keyboard_arrow_down_rounded => os.chevronForward,
       Icons.expand_less => os.chevronForward,
       Icons.merge => os.merge,
@@ -136,6 +142,7 @@ class HyperIcon extends StatelessWidget {
       Icons.expand_more_rounded ||
       Icons.expand_more ||
       Icons.arrow_drop_down ||
+      Icons.keyboard_arrow_down ||
       Icons.keyboard_arrow_down_rounded => 1,
       Icons.expand_less => 3,
       _ => 0,

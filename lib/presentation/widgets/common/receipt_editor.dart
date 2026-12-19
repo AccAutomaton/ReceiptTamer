@@ -1,0 +1,409 @@
+import 'package:flutter_miuix/miuix.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:receipt_tamer/core/constants/app_constants.dart';
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/providers/ocr_provider.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
+
+/// The manual order and invoice routes own all draft data and validation.
+class ReceiptEditor extends StatelessWidget {
+  const ReceiptEditor({
+    super.key,
+    required this.title,
+    required this.invoice,
+    required this.formKey,
+    required this.ocr,
+    required this.review,
+    required this.saving,
+    required this.onSave,
+    required this.onPick,
+    required this.onRecognize,
+    required this.fields,
+    this.original,
+    this.relations,
+  });
+
+  final String title;
+  final bool invoice;
+  final GlobalKey<FormState> formKey;
+  final OcrState ocr;
+  final bool review;
+  final bool saving;
+  final VoidCallback onSave;
+  final VoidCallback onPick;
+  final VoidCallback onRecognize;
+  final Widget? original;
+  final Widget? relations;
+  final List<Widget> fields;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final tight = media.viewInsets.bottom > 0 || media.size.height < 450;
+    final busy = ocr.isLoading || ocr.isModelLoading;
+    final scheme = Theme.of(context).colorScheme;
+    final source = invoice ? '发票文件' : '订单图片';
+    return Form(
+      key: formKey,
+      child: ReceiptPage(
+        invoice: invoice,
+        bar: HyperBar(
+          title: Text(title),
+          actions: [
+            if (tight)
+              HyperIconAction(
+                tooltip: AppConstants.btnSave,
+                tone: HyperToolTone.filled,
+                onPressed: saving ? null : onSave,
+                icon: saving
+                    ? const HyperProgress()
+                    : const HyperIcon(Icons.check),
+              ),
+          ],
+        ),
+        footer: tight
+            ? null
+            : SafeArea(
+                minimum: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                top: false,
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 612),
+                    child: AppButton(
+                      text: AppConstants.btnSave,
+                      onPressed: onSave,
+                      isLoading: saving,
+                      isFullWidth: true,
+                      borderRadius: 30,
+                    ),
+                  ),
+                ),
+              ),
+        children: [
+          AppCard(
+            margin: EdgeInsets.zero,
+            padding: const EdgeInsets.all(6),
+            borderRadius: BorderRadius.circular(26),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (original != null) ...[
+                  Semantics(label: source, child: original),
+                  const SizedBox(height: 6),
+                ],
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final pick = _OriginalAction(
+                      label: invoice ? '选择文件' : '选择图片',
+                      hint: invoice ? '发票文件，图片或 PDF' : source,
+                      icon: FeatureIcon(
+                        invoice
+                            ? Icons.folder_open
+                            : Icons.photo_library_outlined,
+                        color: invoice ? FeatureIcon.orange : FeatureIcon.blue,
+                      ),
+                      onPressed: onPick,
+                    );
+                    final recognize = _OriginalAction(
+                      label: ocr.isLoading
+                          ? 'OCR 识别中…'
+                          : ocr.isModelLoading
+                          ? '模型加载中…'
+                          : AppConstants.btnOCR,
+                      icon: busy
+                          ? const SizedBox.square(
+                              dimension: 28,
+                              child: HyperProgress(strokeWidth: 2),
+                            )
+                          : const FeatureIcon(
+                              Icons.document_scanner_outlined,
+                              color: FeatureIcon.indigo,
+                            ),
+                      onPressed: saving || busy ? null : onRecognize,
+                    );
+                    final measure = TextPainter(
+                      textDirection: Directionality.of(context),
+                      textScaler: media.textScaler,
+                      maxLines: 1,
+                    );
+                    bool fits(String value) {
+                      measure.text = TextSpan(
+                        text: value,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      );
+                      measure.layout();
+                      return measure.width.ceil() + 61 <= box.maxWidth / 2;
+                    }
+
+                    final sideBySide =
+                        fits(pick.label) && fits(recognize.label);
+                    measure.dispose();
+                    if (!sideBySide) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [pick, recognize],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: pick),
+                        SizedBox(
+                          height: 30,
+                          child: MiuixVerticalDivider(
+                            color: AppEntityTokens.borderFor(context),
+                          ),
+                        ),
+                        Expanded(child: recognize),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          if (relations != null) ...[
+            const SizedBox(height: 12),
+            AppCard(
+              margin: EdgeInsets.zero,
+              padding: EdgeInsets.zero,
+              child: relations!,
+            ),
+          ],
+          const SizedBox(height: 12),
+          AppCard(
+            margin: EdgeInsets.zero,
+            padding: const EdgeInsets.all(16),
+            borderRadius: BorderRadius.circular(26),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (review)
+                  Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Row(
+                        children: [
+                          HyperIcon(
+                            Icons.info_outline,
+                            size: 20,
+                            color: scheme.error,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '识别结果可能有误，请核对后保存',
+                              style: TextStyle(color: scheme.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                for (final (index, field) in fields.indexed) ...[
+                  if (index > 0) const SizedBox(height: 16),
+                  field,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OriginalAction extends StatelessWidget {
+  const _OriginalAction({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.hint,
+  });
+  final String label;
+  final String? hint;
+  final Widget icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      hint: hint,
+      child: HyperPress(
+        onTap: onPressed,
+        scale: .965,
+        borderRadius: BorderRadius.circular(22),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              icon,
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MealTimeField extends StatelessWidget {
+  const MealTimeField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final MealTime? value;
+  final ValueChanged<MealTime> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: AppConstants.labelMealTime,
+            children: [
+              TextSpan(
+                text: ' *',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+          ),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 7),
+        HyperSegments<MealTime>(
+          options: {
+            for (final time in MealTime.values)
+              time: DateFormatter.mealTimeToDisplayName(time),
+          },
+          selected: value,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
+
+/// The route controls cancellation and isolates discarded recognition results.
+class ReceiptRecognitionStatus extends StatelessWidget {
+  const ReceiptRecognitionStatus({
+    super.key,
+    required this.ocr,
+    required this.cancelled,
+    required this.onCancel,
+  });
+  final OcrState ocr;
+  final bool cancelled;
+  final VoidCallback onCancel;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final stage = cancelled
+        ? '正在安全结束识别'
+        : switch (ocr.stage) {
+            OcrStage.ocrRecognizing => '正在识别文本',
+            OcrStage.imageRecognizing => '正在理解图片',
+            OcrStage.llmParsing => '正在解析文本',
+            OcrStage.idle => '准备中',
+          };
+    final progress = ocr.progress.clamp(0.0, 1.0);
+    final direct = ocr.stage == OcrStage.imageRecognizing;
+    final parsing = ocr.stage == OcrStage.llmParsing;
+    Widget step(String name, bool active, bool done) {
+      final ink = active || done
+          ? theme.colorScheme.primary
+          : theme.colorScheme.onSurfaceVariant;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (done) ...[
+            HyperIcon(Icons.check_circle, size: 18, color: ink),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              name,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: ink,
+                fontWeight: active ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return GlassAlertDialog(
+      title: Semantics(liveRegion: true, child: Text(stage)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!cancelled)
+            Text(
+              '${(progress * 100).toInt()}%',
+              style: AppTypography.amount(context, fontSize: 36),
+            ),
+          const SizedBox(height: 10),
+          HyperProgress.line(value: cancelled ? null : progress),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 20,
+            runSpacing: 8,
+            children: [
+              if (direct)
+                step('图片理解', true, progress >= 1)
+              else ...[
+                step(
+                  'OCR 识别',
+                  ocr.stage == OcrStage.ocrRecognizing,
+                  progress > .21 || parsing,
+                ),
+                step('LLM 解析', parsing, progress >= 1),
+              ],
+            ],
+          ),
+          if (cancelled) ...[
+            const SizedBox(height: 14),
+            const Text('结果不会写入表单。底层任务结束前将保持此窗口。已发出的云端请求仍可能产生费用。'),
+          ],
+        ],
+      ),
+      actions: [
+        HyperAction(
+          tone: HyperTone.text,
+          onPressed: cancelled ? null : onCancel,
+          child: Text(cancelled ? '正在结束' : '取消识别'),
+        ),
+      ],
+    );
+  }
+}

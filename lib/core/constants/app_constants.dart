@@ -115,11 +115,11 @@ class AppConstants {
   static const String labelOrdersSelected = '已选择 {} 个订单';
 
   // Hints
-  static const String hintShopName = '请输入/选择店铺名称(选填)';
+  static const String hintShopName = '选填或从历史选择';
   static const String hintAmount = '请输入金额';
-  static const String hintOrderNumber = '请输入订单号(选填)';
-  static const String hintInvoiceNumber = '请输入发票号码(选填)';
-  static const String hintSellerName = '请输入/选择销售方名称(选填)';
+  static const String hintOrderNumber = '选填';
+  static const String hintInvoiceNumber = '选填';
+  static const String hintSellerName = '选填或从历史选择';
 
   // Screen titles
   static const String titleHome = '首页';

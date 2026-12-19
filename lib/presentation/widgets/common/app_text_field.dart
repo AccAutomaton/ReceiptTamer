@@ -16,6 +16,7 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dar
 
 /// App Text Field - Unified text field widget with consistent styling
 class AppTextField extends StatefulWidget {
+  final TextStyle? textStyle;
   final String? label;
   final String? hint;
   final String? initialValue;
@@ -52,6 +53,7 @@ class AppTextField extends StatefulWidget {
   const AppTextField({
     super.key,
     this.label,
+    this.textStyle,
     this.hint,
     this.initialValue,
     this.controller,
@@ -169,7 +171,7 @@ class _AppTextFieldState extends State<AppTextField> {
         !widget.manualPasteContextMenu &&
         widget.counterText == null &&
         widget.onEditingComplete == null;
-    final style = theme.textTheme.bodyLarge!.copyWith(
+    final style = (widget.textStyle ?? theme.textTheme.bodyLarge!).copyWith(
       color: colorScheme.onSurface,
     );
     final field = standard
@@ -252,9 +254,7 @@ class _AppTextFieldState extends State<AppTextField> {
               textCapitalization: widget.textCapitalization,
               onEditingComplete: widget.onEditingComplete,
               onSubmitted: widget.onSubmitted,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: colorScheme.onSurface,
-              ),
+              style: style,
               decoration: bareInput(
                 hint: widget.hint,
                 hintStyle: style.copyWith(color: hintColor),
@@ -377,6 +377,7 @@ class AppAmountField extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final String? errorText;
   final String? helperText;
+  final bool emphasized;
   final bool enabled;
   final bool required;
   final FocusNode? focusNode;
@@ -390,6 +391,7 @@ class AppAmountField extends StatefulWidget {
     this.onChanged,
     this.errorText,
     this.helperText,
+    this.emphasized = false,
     this.enabled = true,
     this.required = false,
     this.focusNode,
@@ -443,13 +445,22 @@ class _AppAmountFieldState extends State<AppAmountField> {
     return AppTextField(
       label: widget.label,
       hint: widget.hint ?? '0.00',
+      textStyle: widget.emphasized
+          ? AppTypography.amount(context, fontSize: 30)
+          : null,
+      contentPadding: widget.emphasized
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
+          : null,
       controller: _effectiveController,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      prefixIcon: const Padding(
-        padding: EdgeInsets.only(left: 16, right: 8),
+      prefixIcon: Padding(
+        padding: const EdgeInsets.only(left: 16, right: 8),
         child: Align(
           widthFactor: 1.0,
-          child: Text('¥', style: TextStyle(fontSize: 18)),
+          child: Text(
+            '¥',
+            style: TextStyle(fontSize: widget.emphasized ? 24 : 18),
+          ),
         ),
       ),
       errorText: widget.errorText,
@@ -579,7 +590,15 @@ class _AppDateFieldState extends State<AppDateField> {
       controller: _effectiveController,
       readOnly: true,
       onTap: widget.enabled ? _pickDate : null,
-      prefixIcon: const HyperIcon(Icons.calendar_today_outlined),
+      prefixIcon: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: HyperIcon(
+          Icons.calendar_today_outlined,
+          size: 21,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
       errorText: widget.errorText,
       helperText: widget.helperText,
       enabled: widget.enabled,
