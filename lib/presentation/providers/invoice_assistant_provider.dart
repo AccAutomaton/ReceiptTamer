@@ -77,14 +77,19 @@ class InvoiceAssistantNotifier extends Notifier<InvoiceAssistantState> {
     return const InvoiceAssistantState();
   }
 
-  OrderRepository get _repository => ref.watch(orderRepositoryProvider);
+  int _query = 0;
+
+  OrderRepository get _repository => ref.read(orderRepositoryProvider);
 
   Future<void> loadSummaries({DateTime? startDate, DateTime? endDate}) async {
+    final query = ++_query;
     final effectiveStartDate = startDate ?? state.startDate;
     final effectiveEndDate = endDate ?? state.endDate;
 
     state = state.copyWith(
       isLoadingSummaries: true,
+      summaries: const [],
+      loadingShopKeys: const {},
       errorMessage: null,
       startDate: effectiveStartDate,
       endDate: effectiveEndDate,
@@ -100,8 +105,10 @@ class InvoiceAssistantNotifier extends Notifier<InvoiceAssistantState> {
         startDate: effectiveStartDate,
         endDate: effectiveEndDate,
       );
+      if (!ref.mounted || query != _query) return;
       state = state.copyWith(summaries: summaries, isLoadingSummaries: false);
     } catch (e) {
+      if (!ref.mounted || query != _query) return;
       state = state.copyWith(
         isLoadingSummaries: false,
         errorMessage: e.toString(),
@@ -119,12 +126,17 @@ class InvoiceAssistantNotifier extends Notifier<InvoiceAssistantState> {
   }
 
   Future<void> loadOrdersForShop(String shopKey) async {
-    if (state.expandedShopKey == shopKey &&
-        state.ordersByShop.containsKey(shopKey)) {
-      state = state.copyWith(expandedShopKey: null);
+    if (state.isLoadingSummaries) return;
+    if (state.expandedShopKey == shopKey) {
+      state = state.copyWith(expandedShopKey: null, errorMessage: null);
       return;
     }
-
+    if (state.loadingShopKeys.contains(shopKey) ||
+        state.ordersByShop.containsKey(shopKey)) {
+      state = state.copyWith(expandedShopKey: shopKey, errorMessage: null);
+      return;
+    }
+    final query = _query;
     state = state.copyWith(
       expandedShopKey: shopKey,
       loadingShopKeys: {...state.loadingShopKeys, shopKey},
@@ -137,18 +149,21 @@ class InvoiceAssistantNotifier extends Notifier<InvoiceAssistantState> {
         startDate: state.startDate,
         endDate: state.endDate,
       );
+      if (!ref.mounted || query != _query) return;
       final updatedOrdersByShop = {...state.ordersByShop, shopKey: orders};
       final updatedLoadingKeys = {...state.loadingShopKeys}..remove(shopKey);
       state = state.copyWith(
         ordersByShop: updatedOrdersByShop,
         loadingShopKeys: updatedLoadingKeys,
-        expandedShopKey: shopKey,
       );
     } catch (e) {
+      if (!ref.mounted || query != _query) return;
       final updatedLoadingKeys = {...state.loadingShopKeys}..remove(shopKey);
       state = state.copyWith(
         loadingShopKeys: updatedLoadingKeys,
-        errorMessage: e.toString(),
+        errorMessage: state.expandedShopKey == shopKey
+            ? e.toString()
+            : state.errorMessage,
       );
     }
   }

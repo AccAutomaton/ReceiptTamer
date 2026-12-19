@@ -15,6 +15,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_selection_row.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/persistent_selection.dart';
@@ -403,7 +404,7 @@ class _MealProofOrderSelectScreenState
         final meal = DateFormatter.mealTimeToDisplayName(
           DateFormatter.mealTimeFromString(item.mealTime),
         );
-        return QuickExportRow(
+        return ReceiptSelectionRow(
           name: item.shopName.isEmpty ? '未命名店铺' : item.shopName,
           number: item.orderNumber,
           date: '$date  $meal',

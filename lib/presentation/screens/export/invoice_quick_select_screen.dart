@@ -15,6 +15,7 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_selection_row.dart';
 import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/persistent_selection.dart';
@@ -432,7 +433,7 @@ class _InvoiceQuickSelectScreenState
             ? rawDate ?? '-'
             : DateFormatter.formatDisplay(parsed);
         final count = _invoiceOrderCounts[id] ?? 0;
-        return QuickExportRow(
+        return ReceiptSelectionRow(
           name: item.sellerName.isEmpty ? '未命名店铺' : item.sellerName,
           number: item.invoiceNumber,
           date: date,
