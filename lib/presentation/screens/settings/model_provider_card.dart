@@ -282,6 +282,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     final account = _account;
     final connected = account?.connected == true;
     final editing = _editing || !connected;
+    final showEditor = account != null && editing;
     final provider = account?.provider ?? const ModelProviderConfig();
     final largeType = MediaQuery.textScalerOf(context).scale(16) > 22;
     return Column(
@@ -357,7 +358,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               onPressed: _readLocal,
               child: const Text('重试'),
             ),
-          if (account != null && editing)
+          if (showEditor)
             ModelProviderEditor(
               key: ValueKey(account.connectionId),
               account: account,
@@ -394,7 +395,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               ),
             ),
           ],
-        ]),
+        ], padBottom: !showEditor),
         if (account != null && !editing) ...[
           if (provider.isDeepSeek) ...[
             const SizedBox(height: 12),
@@ -530,10 +531,10 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     );
   }
 
-  Widget _group(List<Widget> children) => AppCard(
+  Widget _group(List<Widget> children, {bool padBottom = true}) => AppCard(
     semanticContainer: false,
     margin: EdgeInsets.zero,
-    padding: const EdgeInsets.all(18),
+    padding: EdgeInsets.fromLTRB(18, 18, 18, padBottom ? 18 : 0),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,

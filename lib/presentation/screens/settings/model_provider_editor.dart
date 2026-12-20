@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
@@ -229,8 +230,7 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
                 : null,
           ),
         ],
-        ?widget.feedback,
-        const SizedBox(height: 16),
+        widget.feedback ?? const SizedBox(height: AppSpacing.lg),
         if (same) ...[
           HyperAction(
             onPressed: enabled ? () => _submit(reuse: true) : null,
@@ -250,7 +250,7 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: const Text('官网获取密钥'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.lg),
           HyperAction(
             onPressed: enabled ? () => _submit(paste: true) : null,
             icon: const HyperIcon(Icons.content_paste_rounded, size: 18),
@@ -273,6 +273,8 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             onPressed: enabled ? widget.onCancel : null,
             child: const Text('取消修改'),
           ),
+        // The 48dp text action supplies the space above and below its label.
+        SizedBox(height: _official || widget.account.connected ? 2 : 18),
       ],
     );
   }

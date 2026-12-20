@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/settings/model_provider_usage.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
@@ -139,10 +140,24 @@ void main() {
     expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
     expect(find.text('官网获取密钥'), findsOneWidget);
     expect(find.bySemanticsLabel('前往官网获取密钥'), findsOneWidget);
+
+    Rect action(String label) =>
+        tester.getRect(find.widgetWithText(HyperAction, label));
+    Rect card() => tester.getRect(find.byType(ModelProviderCard));
+    final model = tester.getRect(find.byType(AppSelectField<String>));
+    final website = action('官网获取密钥');
+    final paste = action('粘贴并连接');
+    final manual = action('手动输入密钥');
+    expect(paste.top - website.bottom, website.top - model.bottom);
+    expect(manual.height, greaterThanOrEqualTo(48));
+    expect(manual.center.dy, closeTo((paste.bottom + card().bottom) / 2, 1.5));
+
     await tap(find.byType(AppSelectField<bool>));
     await tap(find.text('自定义（OpenAI 兼容）').last);
     expect(find.text('官网获取密钥'), findsNothing);
     expect(find.bySemanticsLabel('前往官网获取密钥'), findsNothing);
+    final connect = action('输入密钥并连接');
+    expect(card().bottom - connect.bottom, connect.left - card().left);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       isEmpty,
