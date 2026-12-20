@@ -27,9 +27,6 @@ class ProgressBridge {
   Future<bool> permission({bool request = false}) async =>
       await _send<bool>('permission', {'request': request}) ?? false;
 
-  Future<bool> openSettings() async =>
-      await _send<bool>('openSettings') ?? false;
-
   Future<void> publish({
     required String id,
     required int generation,

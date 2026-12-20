@@ -2,7 +2,6 @@ package com.acautomaton.receipt.tamer
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,9 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -40,21 +37,6 @@ internal class AssistantNotifications(private val context: Context) {
         compat.areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 26 ||
             manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE)
-
-    fun openSettings(activity: Activity): Boolean {
-        fun launch(intent: Intent) = runCatching { activity.startActivity(intent) }.isSuccess
-        if (Build.VERSION.SDK_INT >= 26) {
-            if (compat.areNotificationsEnabled() &&
-                manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE &&
-                launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, channel))) return true
-            if (launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))) return true
-        }
-        return launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null)))
-    }
 
     fun cancel(card: ProgressCard) = manager.cancel(card.number)
 

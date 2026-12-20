@@ -1,14 +1,19 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/chat_fakes.dart';
 
 void main() {
   late ChatModel chat;
-  setUp(() => chat = ChatModel());
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    chat = ChatModel();
+  });
   tearDown(() => chat.dispose());
   final input = find.byKey(const ValueKey('assistant_input'));
 
@@ -67,6 +72,10 @@ void main() {
 
   testWidgets('自然语言直接发送，清除上下文保留旧消息和日期入口', (tester) async {
     await open(tester);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('com.acautomaton.receipt.tamer/progress'),
+      (call) async => call.method == 'permission' ? false : null,
+    );
     await tester.enterText(input, '把昨天的报销情况整理一下');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('发送'));
@@ -77,9 +86,16 @@ void main() {
     expect(find.byTooltip('新对话'), findsNothing);
     await tester.tap(find.text('清除上下文'));
     await tester.pumpAndSettle();
-    expect(find.text('已手动清除上下文'), findsOneWidget);
+    final divider = find.text('已手动清除上下文');
+    expect(divider, findsOneWidget);
+    expect(
+      tester.getCenter(divider).dx,
+      closeTo(tester.getCenter(find.byType(AssistantScreen)).dx, 1),
+    );
     expect(find.text('把昨天的报销情况整理一下'), findsOneWidget);
-    await tester.tap(find.byTooltip('按日期查找'));
+    final calendar = find.bySemanticsLabel('按日期查找');
+    expect(calendar, findsOneWidget);
+    await tester.tap(calendar);
     await tester.pumpAndSettle();
     expect(find.text('确定'), findsOneWidget);
     await tester.tap(find.text('确定'));

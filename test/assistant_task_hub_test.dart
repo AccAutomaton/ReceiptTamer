@@ -19,15 +19,17 @@ class _Bridge implements ProgressBridge {
   final dismissed = <String>[];
   late void Function(String, int, String) act;
   bool permitted = true;
+  bool allowOnRequest = false;
   @override
   Future<bool> permission({bool request = false}) async {
-    if (request) permissionRequests++;
+    if (request) {
+      permissionRequests++;
+      if (allowOnRequest) permitted = true;
+    }
     return permitted;
   }
 
   int permissionRequests = 0;
-  @override
-  Future<bool> openSettings() async => true;
   @override
   Future<void> clear() async {
     sent.clear();
@@ -154,7 +156,7 @@ void main() {
   });
 
   test('回到同一批次只订阅原任务，进度单调，拒绝旧通知，部分处理保留待办', () async {
-    expect(await hub.configure(enabled: true, monitor: true), isTrue);
+    expect(hub.enabled, isTrue);
     final first = start();
     await reader.entered.future;
     final task = hub.pending.single;
@@ -181,30 +183,74 @@ void main() {
     await hub.remove(rest);
     expect(hub.pending, isEmpty);
   });
-  test('外部关闭通知后保留用户选择，但不显示已开通知或发送进度，回前台不请求授权', () async {
-    await hub.configure(enabled: true, monitor: true);
+  test('仅首次对话请求权限，旧版关闭开关不影响本轮和多附件实时进度', () async {
+    SharedPreferences.setMockInitialValues({
+      'assistant.notify': false,
+      'assistant.monitor': false,
+    });
+    bridge.permitted = false;
+    bridge.allowOnRequest = true;
+    await hub.refreshNotificationPermission();
+    expect(bridge.permissionRequests, 0);
+    final id = await hub.startChat(() {});
+    expect(bridge.permissionRequests, 1);
+    expect(bridge.sent.single.$4, 'chat');
+    await hub.attachmentProgress(id, 0, 2);
+    expect(bridge.sent.last.$6, isTrue);
+    await hub.endChat(id, stopped: false, failed: false);
+
+    // External revocation must not trigger a new prompt.
     bridge.permitted = false;
     await hub.refreshNotificationPermission();
-    expect(hub.notificationsRequested, isTrue);
-    expect(hub.notificationsBlocked, isTrue);
-    expect(hub.enabled, isFalse);
-    expect(hub.monitor, isFalse);
-    final id = await hub.startChat(() {});
+    final second = await hub.startChat(() {});
+    expect(bridge.sent, hasLength(2));
+    expect(bridge.permissionRequests, 1);
+    await hub.endChat(second, stopped: false, failed: false);
+  });
+
+  test('拒绝后跨重启不再请求，系统重新授权后自动恢复进度', () async {
+    bridge.permitted = false;
+    await hub.refreshNotificationPermission();
+    final first = await hub.startChat(() {});
+    await hub.attachmentProgress(first, 0, 2);
     expect(bridge.sent, isEmpty);
-    await hub.endChat(id, stopped: true, failed: false);
+    expect(bridge.permissionRequests, 1);
+    await hub.endChat(first, stopped: false, failed: false);
+    hub.dispose();
+    hub = TaskHub(
+      bridge: bridge,
+      store: TaskStore(directory: support),
+      journal: _Ledger(),
+    );
+    await hub.initialize(() {});
+    final second = await hub.startChat(() {});
+    expect(bridge.sent, isEmpty);
+    await hub.endChat(second, stopped: false, failed: false);
     bridge.permitted = true;
     await hub.refreshNotificationPermission();
-    expect(hub.enabled, isTrue);
-    expect(hub.monitor, isTrue);
+    final third = await hub.startChat(() {});
+    await hub.attachmentProgress(third, 0, 2);
+    expect(bridge.sent.map((e) => e.$6), [false, true]);
     expect(bridge.permissionRequests, 1);
-    await hub.configure(enabled: false, monitor: false);
+    await hub.endChat(third, stopped: false, failed: false);
+  });
+
+  test('首次发送已获授权，后来系统关闭通知也不会弹窗', () async {
+    final id = await hub.startChat(() {});
+    await hub.attachmentProgress(id, 0, 1);
+    expect(bridge.sent.map((e) => e.$6), [false, false]);
+    await hub.endChat(id, stopped: false, failed: false);
+    bridge.permitted = false;
     await hub.refreshNotificationPermission();
-    expect(hub.enabled, isFalse);
+    final second = await hub.startChat(() {});
+    await hub.endChat(second, stopped: false, failed: false);
+    expect(bridge.sent, hasLength(2));
+    expect(bridge.permissionRequests, 0);
   });
 
   test('未授权通知也可停止和恢复，本机任务不重发云端请求', () async {
     bridge.permitted = false;
-    expect(await hub.configure(enabled: true, monitor: true), isFalse);
+    await hub.refreshNotificationPermission();
     final work = start();
     await reader.entered.future;
     hub.stop(hub.pending.single.id);
@@ -219,7 +265,6 @@ void main() {
     expect(done.drafts, hasLength(2));
   });
   test('聊天仅在读取一批附件期间请求实时进度，结束后忽略迟到事件', () async {
-    await hub.configure(enabled: true, monitor: true);
     final id = await hub.startChat(() {});
     for (var i = 0; i <= 2; i++) {
       await hub.attachmentProgress(id, i, 2);
@@ -238,7 +283,6 @@ void main() {
   });
 
   test('普通聊天不提升，终止动作只作用于原请求', () async {
-    await hub.configure(enabled: true, monitor: true);
     int stops = 0;
     final id = await hub.startChat(() => stops++);
     expect(bridge.sent.single.$6, isFalse);

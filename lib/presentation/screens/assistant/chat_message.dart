@@ -35,6 +35,7 @@ class ChatMessage extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Expanded(child: Divider()),
             Flexible(

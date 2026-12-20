@@ -184,15 +184,11 @@ class AssistantAttachments extends StatelessWidget {
     required this.items,
     required this.onOpen,
     required this.onRemove,
-    this.onNotifications,
-    this.notificationsEnabled = false,
   });
 
   final List<AssistantAttachment> items;
   final ValueChanged<AssistantAttachment> onOpen;
   final ValueChanged<AssistantAttachment> onRemove;
-  final VoidCallback? onNotifications;
-  final bool notificationsEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -206,39 +202,7 @@ class AssistantAttachments extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '附件 · ${items.length} 份',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            if (onNotifications != null)
-              if (MediaQuery.textScalerOf(context).scale(14) > 20)
-                HyperIconAction(
-                  tooltip: '进度通知设置',
-                  onPressed: onNotifications,
-                  icon: HyperIcon(
-                    notificationsEnabled
-                        ? Icons.notifications_active_outlined
-                        : Icons.notifications_outlined,
-                  ),
-                )
-              else
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: onNotifications,
-                  icon: HyperIcon(
-                    notificationsEnabled
-                        ? Icons.notifications_active_outlined
-                        : Icons.notifications_outlined,
-                    size: 18,
-                  ),
-                  child: Text(notificationsEnabled ? '已开通知' : '进度通知'),
-                ),
-          ],
-        ),
+        Text('附件 · ${items.length} 份', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         AppCard(
           margin: EdgeInsets.zero,

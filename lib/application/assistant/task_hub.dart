@@ -49,12 +49,10 @@ class TaskHub extends ChangeNotifier {
   int _epoch = 0, _refresh = 0;
   String? _open;
   String? get openedId => _open;
-  bool _enabled = false, _monitor = false;
-  bool _blocked = false;
+  bool _allowed = false;
+  bool get enabled => _allowed;
   int _permissionRevision = 0;
-  bool get notificationsRequested => _enabled;
-  bool get notificationsBlocked => _blocked;
-  bool get enabled => _enabled && !_blocked;
+  Future<void>? _firstChatPermission;
   bool _autoSave = false;
   bool get autoSave => _autoSave;
   int _settingGeneration = 0;
@@ -75,7 +73,6 @@ class TaskHub extends ChangeNotifier {
     }
   }
 
-  bool get monitor => _monitor && enabled;
   List<AssistantTask> get pending => List.unmodifiable(
     _tasks.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
   );
@@ -125,9 +122,6 @@ class TaskHub extends ChangeNotifier {
   }
 
   Future<void> initialize(VoidCallback navigate) async {
-    final prefs = await SharedPreferences.getInstance();
-    _enabled = prefs.getBool('assistant.notify') ?? false;
-    _monitor = _enabled && (prefs.getBool('assistant.monitor') ?? false);
     await refreshNotificationPermission();
     await refreshSettings();
     await refresh();
@@ -152,39 +146,32 @@ class TaskHub extends ChangeNotifier {
     });
   }
 
-  Future<bool> openNotificationSettings() => _bridge.openSettings();
+  /// Initialization and app resume only observe Android's current state.
+  Future<void> refreshNotificationPermission() => _checkPermission();
 
-  /// System permission and channel settings can change while the app is
-  /// paused. Reading them must never show another permission dialog.
-  Future<void> refreshNotificationPermission() async {
-    if (!_enabled && !_blocked) return;
+  Future<void> _checkPermission({bool request = false}) async {
     final revision = ++_permissionRevision;
-    final allowed = await _bridge.permission();
-    if (revision != _permissionRevision || _blocked == !allowed) return;
-    _blocked = !allowed;
+    final allowed = await _bridge.permission(request: request);
+    if (revision != _permissionRevision || _allowed == allowed) return;
+    _allowed = allowed;
     notifyListeners();
   }
 
-  Future<bool> configure({required bool enabled, required bool monitor}) async {
-    if (enabled && !await _bridge.permission(request: true)) {
-      _permissionRevision++;
-      _blocked = true;
-      notifyListeners();
-      return false;
+  /// The first send is the only opportunity to show the Android prompt.
+  /// Remember it independently of the ledger and the user's system settings.
+  Future<void> _prepareChatNotifications() async {
+    const key = 'assistant.notificationPermissionHandled';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final first = prefs.getBool(key) != true;
+      if (first) await prefs.setBool(key, true);
+      await refreshNotificationPermission();
+      if (first && !enabled && _chats.isNotEmpty) {
+        await _checkPermission(request: true);
+      }
+    } catch (_) {
+      // Permission UI and local preferences must not prevent sending.
     }
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setBool('assistant.notify', enabled) ||
-        !await prefs.setBool('assistant.monitor', enabled && monitor)) {
-      await prefs.reload();
-      throw StateError('未能保存通知设置');
-    }
-    _permissionRevision++;
-    _blocked = false;
-    _enabled = enabled;
-    _monitor = enabled && monitor;
-    if (!enabled) await _bridge.clear();
-    notifyListeners();
-    return true;
   }
 
   void _restore() {
@@ -285,7 +272,8 @@ class TaskHub extends ChangeNotifier {
   Future<String> startChat(VoidCallback stop) async {
     final id = const Uuid().v4();
     _chats[id] = stop;
-    if (enabled) {
+    await (_firstChatPermission ??= _prepareChatNotifications());
+    if (enabled && _chats.containsKey(id)) {
       try {
         await _bridge.publish(
           id: id,
@@ -316,7 +304,7 @@ class TaskHub extends ChangeNotifier {
         done: reading ? done : 0,
         total: reading ? total : 0,
         fileWork: reading,
-        promote: monitor && reading && total > 1,
+        promote: reading && total > 1,
       );
     } catch (_) {
       // A rejected system notification must not interrupt the turn.
@@ -428,7 +416,6 @@ class TaskHub extends ChangeNotifier {
                   phase == 'checking' ||
                   phase == 'preparing',
               promote:
-                  monitor &&
                   t.files.length > 1 &&
                   (phase == 'reading' || phase == 'checking'),
             );

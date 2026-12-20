@@ -28,7 +28,6 @@ import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
-import 'task_panel.dart';
 
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
@@ -52,11 +51,10 @@ class AssistantScreen extends StatefulWidget {
 
 class _AssistantScreenState extends State<AssistantScreen> {
   late final _journal = widget.journal ?? AssistantJournal();
-  late final _tasks = widget.tasks ?? TaskHub.instance;
   late final _session = HarnessSession(
     widget.adapter ?? DeepSeekAdapter.instance,
     _journal,
-    tasks: _tasks,
+    tasks: widget.tasks ?? TaskHub.instance,
     history: widget.history,
   );
   final _draft = TextEditingController();
@@ -278,11 +276,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (mounted) await _session.refresh();
   }
 
-  void _notifications() {
-    _inputFocus.unfocus();
-    unawaited(showTaskNotifications(context, _tasks));
-  }
-
   Widget _conversation(double padding) {
     final entries = _day == null
         ? _session.entries
@@ -410,24 +403,53 @@ class _AssistantScreenState extends State<AssistantScreen> {
     const caption = '模型供应商';
     final narrow = compact || MediaQuery.sizeOf(context).width <= 375;
     final gap = narrow ? 4.0 : 8.0;
+    final side = compact
+        ? 80.0
+        : narrow
+        ? 90.0
+        : 102.0;
     final surface = AppEntityTokens.fillFor(context).withValues(alpha: .80);
+    Widget action(String label, VoidCallback? onPressed, Widget content) =>
+        SizedBox(
+          width: side,
+          child: HyperAction(
+            tone: HyperTone.secondary,
+            onPressed: onPressed,
+            semanticLabel: label,
+            backgroundColor: surface,
+            foregroundColor: scheme.onSurface,
+            padding: EdgeInsets.symmetric(
+              horizontal: narrow ? 6 : 10,
+              vertical: 10,
+            ),
+            radius: 24,
+            child: FittedBox(fit: BoxFit.scaleDown, child: content),
+          ),
+        );
     return HyperBarTools(
       ink: scheme.onSurface,
       fill: surface,
       child: Row(
         children: [
-          if (!compact)
+          if (compact)
             HyperIconAction(
-              tooltip: '进度通知设置',
-              onPressed: _notifications,
-              icon: const HyperIcon(Icons.notifications_outlined),
+              tooltip: '按日期查找',
+              onPressed: _calendar,
+              icon: const HyperIcon(Icons.calendar_today_outlined),
+            )
+          else
+            action(
+              '按日期查找',
+              _calendar,
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HyperIcon(Icons.calendar_today_outlined, size: 18),
+                  SizedBox(width: 6),
+                  Text('按日期'),
+                ],
+              ),
             ),
-          if (!compact) const SizedBox(width: 6),
-          HyperIconAction(
-            tooltip: '按日期查找',
-            onPressed: _calendar,
-            icon: const HyperIcon(Icons.calendar_today_outlined),
-          ),
           SizedBox(width: gap),
           Expanded(
             child: Center(
@@ -477,24 +499,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
           SizedBox(width: gap),
-          SizedBox(
-            width: compact ? 80 : 102,
-            child: HyperAction(
-              tone: HyperTone.secondary,
-              onPressed: free ? _clear : null,
-              backgroundColor: surface,
-              foregroundColor: scheme.onSurface,
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 6 : 10,
-                vertical: 10,
-              ),
-              radius: 24,
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text('清除上下文'),
-              ),
-            ),
-          ),
+          action('清除上下文', free ? _clear : null, const Text('清除上下文')),
         ],
       ),
     );

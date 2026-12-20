@@ -70,10 +70,6 @@ internal object AssistantProgress {
                             requestPermission(activity, args["request"] == true, result)
                             return@setMethodCallHandler
                         }
-                        "openSettings" -> {
-                            result.success(visible && notifications.openSettings(activity))
-                            return@setMethodCallHandler
-                        }
                         "listen" -> {
                             ready = true
                             for (card in cards.values.toList()) {
