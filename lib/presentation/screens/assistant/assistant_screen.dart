@@ -28,7 +28,6 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
-import 'assistant_conversation.dart';
 
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
@@ -38,11 +37,13 @@ class AssistantScreen extends StatefulWidget {
     this.tasks,
     this.pickFiles,
     this.history,
+    this.clock = DateTime.now,
   });
 
   final DeepSeekAdapter? adapter;
   final AssistantJournal? journal;
   final ChatHistory? history;
+  final DateTime Function() clock;
   final TaskHub? tasks;
   final Future<List<AssistantAttachment>> Function()? pickFiles;
 
@@ -65,10 +66,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
   DateTime? _day;
   bool _picking = false;
   int _last = 0;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _greetingTimer;
+  bool _welcomeBack = false;
   bool get _free => !_session.busy && !_session.loading && !_picking;
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _updateGreeting);
     _session.addListener(_changed);
     LedgerCoordinator.restored.addListener(_reset);
   }
@@ -83,8 +88,25 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  // The greeting is only a decoration of the live chat, never a stored turn.
+  void _updateGreeting() {
+    _greetingTimer?.cancel();
+    final last = _session.lastConversationAt;
+    final elapsed = last == null ? null : widget.clock().difference(last);
+    const delay = Duration(hours: 1);
+    final visible = elapsed != null && elapsed > delay;
+    if (visible != _welcomeBack) setState(() => _welcomeBack = visible);
+    if (elapsed != null && !visible) {
+      _greetingTimer = Timer(
+        delay - elapsed + const Duration(milliseconds: 1),
+        _updateGreeting,
+      );
+    }
+  }
+
   void _changed() {
     if (!mounted) return;
+    _updateGreeting();
     final latest = _session.entries.lastOrNull;
     if (latest != null && _last != latest.id) {
       _last = latest.id;
@@ -104,27 +126,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   void dispose() {
     LedgerCoordinator.restored.removeListener(_reset);
+    _lifecycle.dispose();
+    _greetingTimer?.cancel();
     _session.removeListener(_changed);
     _session.dispose();
     _draft.dispose();
     _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _prompt(String value) {
-    if (!_free) return;
-    if (!_draft.text.contains(value)) {
-      final next = [
-        if (_draft.text.trim().isNotEmpty) _draft.text,
-        value,
-      ].join('\n');
-      _draft.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: next.length),
-      );
-    }
-    _inputFocus.requestFocus();
   }
 
   Future<void> _pick() async {
@@ -314,17 +323,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
         : _session.entries
               .where((e) => DateUtils.isSameDay(e.time, _day))
               .toList();
-    if (entries.isEmpty &&
-        _day == null &&
-        _files.isEmpty &&
-        !_session.busy &&
-        _session.issue == null) {
-      return AssistantWelcome(
-        bottomClearance: padding,
-        onPick: _pick,
-        onPrompt: _prompt,
-      );
-    }
     final latest = _day == null;
     final colors = Theme.of(context).colorScheme;
     final small = Theme.of(
@@ -361,6 +359,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   children: [
                     if (!latest && entries.isEmpty)
                       const Center(child: Text('当天没有消息')),
+                    if (latest && _welcomeBack && !_session.busy)
+                      const ChatDivider('欢迎回来，有什么可以帮你的？'),
                     if (latest && _session.stage != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),

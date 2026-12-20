@@ -43,6 +43,8 @@ class HarnessSession extends ChangeNotifier {
   bool loading = true, _disposed = false;
   bool get busy => _cancel != null;
   bool get connected => account?.connected == true;
+  DateTime? get lastConversationAt =>
+      entries.reversed.where((e) => !e.boundary).firstOrNull?.time;
   int _epoch = 0, _accounts = 0;
   Completer<void>? _cancel;
 

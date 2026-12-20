@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
@@ -25,7 +26,14 @@ void main() {
     double scale = 1,
     bool fakeFiles = false,
     MemoryChat? history,
+    DateTime Function() clock = DateTime.now,
   }) async {
+    final tasks = TaskHub();
+    addTearDown(tasks.dispose);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('com.acautomaton.receipt.tamer/progress'),
+      (call) async => call.method == 'permission' ? false : null,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -38,6 +46,8 @@ void main() {
         home: AssistantScreen(
           adapter: chat,
           history: history ?? MemoryChat(),
+          clock: clock,
+          tasks: tasks,
           pickFiles: fakeFiles
               ? () async => const [
                   AssistantAttachment('/cache/private.pdf'),
@@ -82,25 +92,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('欢迎页快捷提问保留原草稿，重复点按不追加也不自动发送', (tester) async {
+  const greeting = '欢迎回来，有什么可以帮你的？';
+  testWidgets('空会话不显示欢迎页或回访问候，仍可添加附件和输入消息', (tester) async {
     await open(tester);
-    await tester.enterText(input, '午餐');
-    final choice = find.text('本月未关联订单');
-    await tester.ensureVisible(choice);
-    await tester.tap(choice);
+    expect(find.text('今天想做什么？'), findsNothing);
+    expect(find.text('添加订单或发票'), findsNothing);
+    expect(find.text(greeting), findsNothing);
+    expect(find.byTooltip('添加图片或 PDF').hitTestable(), findsOneWidget);
+    expect(input.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('超过一小时才显示一次回访分隔线，清除不重置计时，不写入历史或模型上下文', (tester) async {
+    final sent = DateTime.now().subtract(const Duration(hours: 1, minutes: 1));
+    var now = sent.add(const Duration(hours: 1));
+    final history = MemoryChat([
+      ChatEntry(1, sent, 'assistant', '已完成', {}),
+      ChatEntry(2, now, 'clear', '已手动清除上下文', {}),
+    ]);
+    await open(tester, history: history, clock: () => now);
+    expect(find.text(greeting), findsNothing);
+    now = now.add(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
     await tester.pumpAndSettle();
-    await tester.tap(choice);
+    expect(find.text(greeting), findsOneWidget);
+    expect(history.rows, hasLength(2));
+    await tester.tap(find.byTooltip('按日期查找'));
     await tester.pumpAndSettle();
-    expect(find.text('午餐\n本月未关联的有哪些'), findsOneWidget);
-    expect(chat.requests, isEmpty);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text(greeting), findsNothing);
+    await tester.tap(find.text('回到最新'));
+    await tester.pumpAndSettle();
+    expect(find.text(greeting), findsOneWidget);
+    await tester.enterText(input, '继续');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(find.text(greeting), findsNothing);
+    expect(chat.requests.single.toString(), isNot(contains(greeting)));
+    expect(history.rows.map((e) => e.body), isNot(contains(greeting)));
   });
 
   testWidgets('自然语言直接发送，清除上下文保留旧消息和日期入口', (tester) async {
     await open(tester);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('com.acautomaton.receipt.tamer/progress'),
-      (call) async => call.method == 'permission' ? false : null,
-    );
     await tester.enterText(input, '把昨天的报销情况整理一下');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('发送'));
@@ -277,7 +311,7 @@ void main() {
     expect(find.byTooltip('发送').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('短横屏的三个快捷入口都能点，切换键盘和旋转不吞换行或草稿', (tester) async {
+  testWidgets('短横屏可添加附件，切换键盘和旋转不吞换行或草稿', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(640, 320);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -294,13 +328,8 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
       addTearDown(tester.view.resetViewPadding);
       await tester.pumpAndSettle();
-      for (final label in ['添加订单或发票', '写一段催票消息', '本月未关联订单']) {
-        expect(find.text(label).hitTestable(), findsOneWidget);
-        expect(
-          tester.getBottomLeft(find.text(label)).dy,
-          lessThan(size.height - 84),
-        );
-      }
+      expect(find.byTooltip('添加图片或 PDF').hitTestable(), findsOneWidget);
+      expect(input.hitTestable(), findsOneWidget);
     }
     tester.view.resetPadding();
     tester.view.resetViewPadding();

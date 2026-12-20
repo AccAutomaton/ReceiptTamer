@@ -12,6 +12,40 @@ import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/merchant_name.dart';
 import 'assistant_markdown.dart';
 
+class ChatDivider extends StatelessWidget {
+  const ChatDivider(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Expanded(child: Divider()),
+          Flexible(
+            flex: 4,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          const Expanded(child: Divider()),
+        ],
+      ),
+    );
+  }
+}
+
 class ChatMessage extends StatelessWidget {
   const ChatMessage({
     super.key,
@@ -31,29 +65,7 @@ class ChatMessage extends StatelessWidget {
     final small = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    if (entry.boundary) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Expanded(child: Divider()),
-            Flexible(
-              flex: 4,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  entry.body,
-                  textAlign: TextAlign.center,
-                  style: small,
-                ),
-              ),
-            ),
-            const Expanded(child: Divider()),
-          ],
-        ),
-      );
-    }
+    if (entry.boundary) return ChatDivider(entry.body);
     if (entry.isTool) return _ToolMessage(entry: entry, onRollback: onRollback);
     if (entry.kind == 'error') {
       return Row(
