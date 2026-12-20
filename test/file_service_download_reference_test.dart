@@ -58,6 +58,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('快捷导出与完整报销显示同类材料名，展开保留带秒文件名和副本号', (tester) async {
+    const names = [
+      '用餐证明_2026-12-20 13_54_31.pdf',
+      '发票_2026-12-20 13:54:31 (1).pdf',
+      '发票_20261220_1354.pdf',
+      '发票_合同附件.pdf',
+    ];
+    const dir = '/Download/ReceiptTamer/materials/20261220';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDownloadDirectoryPath') return dir;
+      if (call.method == 'listSubDirectories') return [];
+      return [
+        for (final (index, name) in names.indexed)
+          {
+            'name': name,
+            'path': '$dir/$name',
+            'uri': 'content://downloads/$index',
+            'size': 2048,
+            'date': DateTime(2026, 12, 20, 13, 54, 31).millisecondsSinceEpoch,
+          },
+      ];
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedFilesScreen(initialSubDir: 'materials/20261220'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder original(String name) => find.byWidgetPredicate(
+      (w) => w is Text && w.data?.replaceAll('\u200B', '') == name,
+    );
+    expect(find.text('用餐证明'), findsOneWidget);
+    expect(find.text('发票 (1)'), findsOneWidget);
+    expect(find.text('发票'), findsOneWidget);
+    expect(find.textContaining('13:54:31'), findsNWidgets(4));
+    expect(original(names.last), findsOneWidget);
+    await tester.tap(find.text('文件详情'));
+    await tester.pumpAndSettle();
+    for (final name in names) {
+      expect(original(name), findsOneWidget);
+    }
+  });
+
   testWidgets('unreadable directories allow retry and do not look empty', (
     tester,
   ) async {
@@ -112,7 +155,7 @@ void main() {
       });
       await tester.pumpWidget(const MaterialApp(home: SavedFilesScreen()));
       await tester.pumpAndSettle();
-      expect(find.text('2.0 KB · 2026/07/29 08:05'), findsOneWidget);
+      expect(find.text('2.0 KB · 2026/07/29 08:05:00'), findsOneWidget);
       expect(calls, isEmpty);
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
