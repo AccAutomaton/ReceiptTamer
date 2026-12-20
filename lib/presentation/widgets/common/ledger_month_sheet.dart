@@ -370,6 +370,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
   final String summary;
   final String totalLabel;
   final String totalAmount;
+  final Key? rowsKey;
   final int entryCount;
   final IndexedWidgetBuilder entryBuilder;
   final EdgeInsetsGeometry padding;
@@ -383,6 +384,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
     required this.totalAmount,
     required this.entryCount,
     required this.entryBuilder,
+    this.rowsKey,
     this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 14),
     this.bottomClearance = 0,
   });
@@ -434,6 +436,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
                 ),
               ),
               _LedgerMonthEntries(
+                rowsKey: rowsKey,
                 entryCount: entryCount,
                 entryBuilder: entryBuilder,
               ),
@@ -546,10 +549,12 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
 }
 
 class _LedgerMonthEntries extends StatelessWidget {
+  final Key? rowsKey;
   final int entryCount;
   final IndexedWidgetBuilder entryBuilder;
 
   const _LedgerMonthEntries({
+    required this.rowsKey,
     required this.entryCount,
     required this.entryBuilder,
   });
@@ -569,6 +574,7 @@ class _LedgerMonthEntries extends StatelessWidget {
         borderRadius: radius,
       ),
       sliver: SliverList.builder(
+        key: rowsKey,
         itemCount: entryCount,
         addSemanticIndexes: false,
         itemBuilder: (context, index) {

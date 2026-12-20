@@ -1,4 +1,5 @@
-import 'package:flutter/rendering.dart' show RenderSliver;
+import 'package:flutter/rendering.dart'
+    show RenderSliver, RenderSliverMultiBoxAdaptor;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,11 +66,38 @@ class LedgerList<T> extends ConsumerStatefulWidget {
   ConsumerState<LedgerList<T>> createState() => _LedgerListState<T>();
 }
 
+class _MonthAnchor {
+  final section = GlobalKey();
+  final rows = GlobalKey();
+
+  // A few rows above the viewport may still be in the sliver cache. Also
+  // skip a row when only its reference number peeks below the sticky
+  // header. Its midpoint tracks the date even when the title wraps.
+  int? get firstReadableRow {
+    final list = rows.currentContext?.findRenderObject();
+    if (list is! RenderSliverMultiBoxAdaptor ||
+        list.geometry?.visible != true) {
+      return null;
+    }
+    final top = list.constraints.scrollOffset + list.constraints.overlap;
+    for (var row = list.firstChild; row != null; row = list.childAfter(row)) {
+      final offset = list.childScrollOffset(row);
+      if (offset != null && offset + row.size.height / 2 > top) {
+        return list.indexOf(row);
+      }
+    }
+    return null;
+  }
+}
+
+typedef _LedgerPosition = ({int index, int? day});
+
 class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
   final _scroll = ScrollController();
-  final _visibleMonth = ValueNotifier<int>(0);
+  final _visible = ValueNotifier<_LedgerPosition>((index: 0, day: null));
+  bool _scrubbing = false;
   bool _monthUpdatePending = false;
-  final _anchors = <DateTime?, GlobalKey>{};
+  final _anchors = <DateTime?, _MonthAnchor>{};
   Map<DateTime?, List<T>> _groups = {};
   LedgerFilter _filter = const LedgerFilter.all();
   LedgerCounts? _counts;
@@ -111,7 +139,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
 
   @override
   void dispose() {
-    _visibleMonth.dispose();
+    _visible.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -126,7 +154,10 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       _filter = filter;
       _loading = true;
       _failed = false;
-      if (next != null) _groups = {};
+      if (next != null) {
+        _scrubbing = false;
+        _groups = {};
+      }
     });
     try {
       // Refresh global counts on ledger changes and pull-to-refresh. A simple
@@ -197,33 +228,49 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       _monthUpdatePending = false;
       if (!mounted || !_scroll.hasClients) return;
       final position = _scroll.position;
-      final months = _groups.keys.whereType<DateTime>();
-      if (months.length < 2 || !position.hasContentDimensions) return;
-      if (position.maxScrollExtent > 0 && position.extentAfter < 1) {
-        _visibleMonth.value = months.length - 1;
-        return;
-      }
-      final top = position.pixels + position.viewportDimension * .02 + 1;
+      final months = _groups.keys;
+      if (months.isEmpty || !position.hasContentDimensions) return;
       var current = 0;
-      for (final (index, month) in months.indexed) {
-        final sliver = _anchors[month]?.currentContext?.findRenderObject();
-        if (sliver is! RenderSliver || sliver.geometry == null) continue;
-        if (sliver.constraints.precedingScrollExtent > top) break;
-        current = index;
+      if (position.maxScrollExtent > 0 && position.extentAfter < 1) {
+        current = months.length - 1;
+      } else {
+        final top = position.pixels + position.viewportDimension * .02 + 1;
+        for (final (index, month) in months.indexed) {
+          final sliver = _anchors[month]?.section.currentContext
+              ?.findRenderObject();
+          if (sliver is! RenderSliver || sliver.geometry == null) continue;
+          if (sliver.constraints.precedingScrollExtent > top) break;
+          current = index;
+        }
       }
-      _visibleMonth.value = current;
+      int? day;
+      if (_scrubbing) {
+        // The last row may already be hidden under its heading as the
+        // next month comes into view. Only inspect laid-out children.
+        for (final (index, month) in months.indexed.skip(current).take(2)) {
+          final row = _anchors[month]?.firstReadableRow;
+          if (row == null) continue;
+          current = index;
+          final entries = _groups[month]!;
+          if (month != null && row < entries.length) {
+            day = widget.date(entries[row])?.day;
+          }
+          break;
+        }
+      }
+      _visible.value = (index: current, day: day);
     });
   }
 
   Future<void> _jump(int index) async {
     final request = ++_jumpId;
-    _visibleMonth.value = index;
+    _visible.value = (index: index, day: null);
     await revealMonthAnchor(
       controller: _scroll,
       targetIndex: index,
       anchors: [
         for (final month in _groups.keys)
-          _anchors.putIfAbsent(month, GlobalKey.new),
+          _anchors.putIfAbsent(month, _MonthAnchor.new).section,
       ],
       itemCounts: [for (final rows in _groups.values) rows.length],
       duration: MediaQuery.disableAnimationsOf(context)
@@ -299,7 +346,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
 
   Widget _body(Widget? inlineFilters) {
     final clearance = GlassNavigationBar.scrollClearance(context);
-    final months = _groups.keys.whereType<DateTime>().toList();
+    final months = _groups.keys.toList(growable: false);
     final list = CustomScrollView(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(
@@ -325,40 +372,56 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
     );
     return HyperRefresh(
       onRefresh: _reload,
-      child: MonthFastScrollLayout(
-        visibleIndex: _visibleMonth,
-        items: [
-          for (final month in months)
-            MonthScrollItem(year: month.year, month: month.month),
-        ],
-        onJumpToIndex: _jump,
-        bottomInset: clearance,
-        listRightInset: months.length > 1
-            ? monthFastScrollBarListRightInset
-            : 0,
-        child: ScrollEdgeFog(
-          fadeTopToTransparent: true,
-          topHeight: ledgerMonthFadeSafeTop,
-          showBottom: false,
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (_) {
-              _scheduleMonthUpdate();
-              return false;
-            },
-            child: Listener(
-              onPointerDown: (_) => ++_jumpId,
-              onPointerSignal: (_) => ++_jumpId,
-              child: widget.scoped ? list : LedgerViewportClip(child: list),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ScrollEdgeFog(
+            fadeTopToTransparent: true,
+            topHeight: ledgerMonthFadeSafeTop,
+            showBottom: false,
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _scheduleMonthUpdate();
+                return false;
+              },
+              child: Listener(
+                onPointerDown: (_) => ++_jumpId,
+                onPointerSignal: (_) => ++_jumpId,
+                child: widget.scoped ? list : LedgerViewportClip(child: list),
+              ),
             ),
           ),
-        ),
+          if (months.isNotEmpty)
+            Positioned.fill(
+              bottom: clearance,
+              child: ValueListenableBuilder<_LedgerPosition>(
+                valueListenable: _visible,
+                builder: (_, position, _) => MonthFastScrollBar(
+                  controller: _scroll,
+                  visibleIndex: position.index,
+                  visibleDay: position.day,
+                  months: months,
+                  onScrubbing: (active) {
+                    _scrubbing = active;
+                    if (active) {
+                      ++_jumpId;
+                      _scheduleMonthUpdate();
+                    }
+                  },
+                  onJumpToIndex: _jump,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
   Widget _month(DateTime? date, List<T> rows, double clearance) {
+    final anchor = _anchors.putIfAbsent(date, _MonthAnchor.new);
     return LedgerMonthSheetSliver(
-      key: _anchors.putIfAbsent(date, GlobalKey.new),
+      key: anchor.section,
+      rowsKey: anchor.rows,
       bottomClearance: clearance,
       monthLabel: date == null ? '日期不详' : '${date.year} 年 ${date.month} 月',
       summary: '${rows.length} ${widget.invoice ? '张' : '笔'}',

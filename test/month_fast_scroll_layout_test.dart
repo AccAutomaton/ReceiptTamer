@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,43 +22,49 @@ import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.d
 import 'package:receipt_tamer/presentation/widgets/order/order_card.dart';
 
 void main() {
-  testWidgets('跨年短索引区分首尾同月，标题和月份点按及拖动都跳到对应年份', (tester) async {
+  testWidgets('轻点浮动滑块按年份和月份跳转，跨年同月和日期不详可区分', (tester) async {
     final jumps = <int>[];
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              height: 144,
-              child: MonthFastScrollBar(
-                items: [
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              ListView(
+                controller: controller,
+                children: const [SizedBox(height: 3200)],
+              ),
+              MonthFastScrollBar(
+                controller: controller,
+                months: [
                   for (var month = 12; month > 0; month--)
-                    MonthScrollItem(year: 2026, month: month),
-                  const MonthScrollItem(year: 2025, month: 12),
+                    DateTime(2026, month),
+                  DateTime(2025, 12),
+                  null,
                 ],
+                visibleIndex: 0,
+                onScrubbing: (_) {},
                 onJumpToIndex: jumps.add,
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
-    final rail = tester.getRect(find.byType(MonthFastScrollBar));
-    Offset at(double y) => Offset(rail.center.dx, rail.top + y);
-    await tester.tapAt(at(22));
-    expect(jumps.last, 0);
-    await tester.tapAt(at(119));
-    expect(jumps.last, 12);
-    await tester.tapAt(at(133));
-    expect(jumps.last, 12);
-    final finger = await tester.startGesture(at(20));
-    await finger.moveTo(at(65));
-    await tester.pumpAndSettle();
-    expect(jumps.last, 6);
-    await finger.moveTo(at(139));
-    await tester.pumpAndSettle();
-    expect(jumps.last, 12);
-    await finger.up();
+    for (final (i, label) in ['2026年', '2025年', '2025年12月', '日期不详'].indexed) {
+      controller.jumpTo(100.0 + i);
+      await tester.pumpAndSettle();
+      await tester.tap(_handle);
+      await tester.pumpAndSettle();
+      final option = find.bySemanticsLabel(label);
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    expect(jumps, [0, 12, 12, 13]);
     expect(tester.takeException(), isNull);
   });
 
@@ -210,13 +218,11 @@ void main() {
       final track = find.bySemanticsLabel('跳转月份');
       final list = find.byType(CustomScrollView);
       Future<void> tapMonth(int month) async {
-        final range = tester.getRect(track);
-        await tester.tapAt(
-          Offset(
-            range.center.dx,
-            range.top + (7 - month + .5) * range.height / 4,
-          ),
-        );
+        _showHandle(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(_handle);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('$month月'));
       }
 
       for (final (index, month) in [7, 4, 5, 7].indexed) {
@@ -265,9 +271,7 @@ void main() {
     });
   }
 
-  testWidgets('month rail jumps to the real ledger sheet anchor', (
-    tester,
-  ) async {
+  testWidgets('大字模式下滑块可拖到最后一个短月份，松手后淡出并保留读屏操作', (tester) async {
     _setCompactViewport(tester);
 
     await tester.pumpWidget(
@@ -289,21 +293,115 @@ void main() {
     final railRect = tester.getRect(rail);
     expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 0);
 
-    await tester.tapAt(Offset(railRect.center.dx, railRect.bottom - 2));
+    await tester.tapAt(Offset(railRect.right - 5, railRect.bottom - 2));
     await tester.pumpAndSettle();
     expect(scrollView.controller!.offset, 0, reason: '索引下方留白不触发跳转');
-    final track = tester.getRect(find.bySemanticsLabel('跳转月份'));
-    await tester.tapAt(Offset(track.center.dx, track.bottom - 2));
+    expect(_handle.hitTestable(), findsNothing);
+    _showHandle(tester);
     await tester.pumpAndSettle();
+    await tester.longPress(_handle);
+    await tester.pumpAndSettle();
+    expect(find.text('2026年'), findsNothing, reason: '只长按预览，松开不打开月份面板');
+    final finger = await tester.startGesture(tester.getCenter(_handle));
+    await finger.moveTo(Offset(railRect.right - 16, railRect.bottom));
+    await tester.pumpAndSettle();
+    expect(find.text('2026年6月1日'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(_handle.hitTestable(), findsOneWidget);
+    await finger.up();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('2026年6月1日'), findsNothing);
+    expect(_handle.hitTestable(), findsNothing);
 
     expect(scrollView.controller!.offset, greaterThan(0));
     expect(find.text('2026 年 6 月'), findsOneWidget);
     expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 1);
     expect(tester.getSemantics(find.bySemanticsLabel('跳转月份')).value, '2026年6月');
-    scrollView.controller!.jumpTo(0);
+    tester.semantics.performAction(
+      find.semantics.byLabel('跳转月份'),
+      SemanticsAction.decrease,
+    );
     await tester.pumpAndSettle();
     expect(tester.widget<MonthFastScrollBar>(rail).visibleIndex, 0);
     expect(tester.getSemantics(find.bySemanticsLabel('跳转月份')).value, '2026年7月');
+  });
+
+  testWidgets('单月长账单按住预览吸顶栏下的第一笔日期，拖动跟手，轻点返回首笔', (tester) async {
+    _setViewport(tester);
+    final orders = [
+      for (var day = 28; day > 0; day--)
+        Order(
+          id: day,
+          shopName: day.isEven ? '小店' : '连锁餐饮名称较长时需要第二行才能完整展示的门店',
+          amount: 22,
+          orderDate: '2026-06-${day.toString().padLeft(2, '0')}',
+          createdAt: '2026-06-01T12:00:00',
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(
+            _FakeOrderRepository(orders),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const OrdersScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final view = find.byType(CustomScrollView);
+    final controller = tester.widget<CustomScrollView>(view).controller!;
+    await tester.fling(view, const Offset(0, -460), 1600);
+    await tester.pump(const Duration(milliseconds: 80));
+    final finger = await tester.startGesture(tester.getCenter(_handle));
+    final stopped = controller.offset;
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(controller.offset, stopped, reason: '接住滑块时停止列表惯性滚动');
+
+    void expectPreview() {
+      final top = tester
+          .getBottomLeft(find.byKey(LedgerMonthSheetSliver.headerSurfaceKey))
+          .dy;
+      final first = orders.firstWhere((order) {
+        final row = find.byKey(ValueKey('order-ledger-row-${order.id}'));
+        return row.evaluate().isNotEmpty && tester.getCenter(row).dy > top;
+      });
+      expect(find.text('2026年6月${first.id}日'), findsOneWidget);
+    }
+
+    expectPreview();
+    final y = tester.getCenter(_handle).dy;
+    await finger.moveBy(const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(stopped));
+    expect(tester.getCenter(_handle).dy, closeTo(y + 120, 1));
+    expectPreview();
+    await finger.up();
+    await tester.pumpAndSettle();
+    await tester.tap(_handle);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+
+    // Leave only the very bottom of the first row below the pinned header.
+    final header = find.byKey(LedgerMonthSheetSliver.headerSurfaceKey);
+    final first = find.byKey(const ValueKey('order-ledger-row-28'));
+    controller.jumpTo(
+      tester.getBottomLeft(first).dy - tester.getBottomLeft(header).dy - 8,
+    );
+    await tester.pumpAndSettle();
+    final held = await tester.startGesture(tester.getCenter(_handle));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('2026年6月27日'), findsOneWidget);
+    await held.up();
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('invoices ledger has no overflow at 360 width and 2x text', (
@@ -428,6 +526,15 @@ void main() {
   });
 }
 
+final _handle = find.byKey(MonthFastScrollBar.handleKey);
+
+void _showHandle(WidgetTester tester) {
+  final controller = tester
+      .widget<CustomScrollView>(find.byType(CustomScrollView))
+      .controller!;
+  controller.jumpTo(controller.offset == 0 ? 1 : controller.offset - 1);
+}
+
 void _setViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(400, 800);
   tester.view.devicePixelRatio = 1;
@@ -463,13 +570,13 @@ Widget _largeTextApp({required Widget home}) {
 
 void _expectFastScrollLayout(WidgetTester tester) {
   final rail = find.byType(MonthFastScrollBar);
-  // The first year and last month must stay legible as rows fade at the edges.
+  // Keep the handle and date preview outside the viewport fade.
   expect(
     find.ancestor(of: rail, matching: find.byType(ScrollEdgeFog)),
     findsNothing,
   );
   final scrollBarRect = tester.getRect(rail);
-  final layoutRect = tester.getRect(find.byType(MonthFastScrollLayout));
+  final layoutRect = tester.getRect(find.byType(CustomScrollView));
   final headerRect = tester.getRect(
     find.byKey(LedgerMonthSheetSliver.headerSurfaceKey).first,
   );
@@ -490,8 +597,9 @@ void _expectFastScrollLayout(WidgetTester tester) {
   expect(headerRect.left - layoutRect.left, 16);
   expect(entriesRect.left, headerRect.left);
   expect(entriesRect.right, headerRect.right);
-  expect(scrollBarRect.left - headerRect.right, 4);
-  expect(layoutRect.right - scrollBarRect.center.dx, 16);
+  expect(layoutRect.right - headerRect.right, 16);
+  expect(scrollBarRect.right, layoutRect.right);
+  expect(_handle.hitTestable(), findsNothing);
 }
 
 const _orders = [

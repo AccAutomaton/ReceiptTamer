@@ -48,83 +48,60 @@ void main() {
     }
   });
 
-  testWidgets(
-    'month rail paints and repaints with the app step and accessibility scale',
-    (tester) async {
-      final recordingScaler = _RecordingTextScaler();
+  testWidgets('拖动中的日期预览跟随运行时字号变化，在窄屏不溢出', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final normal = AppTypography.enlargeUiText(TextScaler.noScaling);
+    final large = AppTypography.enlargeUiText(const TextScaler.linear(2));
 
-      await tester.pumpWidget(_railApp(textScaler: recordingScaler));
-      await tester.pumpAndSettle();
-      final basePainter = _railPainter(tester);
-      expect(recordingScaler.scaledFontSizes, containsAll(<double>[8, 12]));
-      expect((basePainter as dynamic).textScaler, same(recordingScaler));
-
-      final steppedScaler = AppTypography.enlargeUiText(TextScaler.noScaling);
-      await tester.pumpWidget(_railApp(textScaler: steppedScaler));
-      await tester.pumpAndSettle();
-      final steppedPainter = _railPainter(tester);
-
-      expect(steppedPainter.shouldRepaint(basePainter), isTrue);
-      expect((steppedPainter as dynamic).textScaler, same(steppedScaler));
-      expect(steppedScaler.scale(8), 9);
-
-      final accessibleScaler = AppTypography.enlargeUiText(
-        const TextScaler.linear(2),
-      );
-      await tester.pumpWidget(_railApp(textScaler: accessibleScaler));
-      await tester.pumpAndSettle();
-      final accessiblePainter = _railPainter(tester);
-
-      expect(accessiblePainter.shouldRepaint(steppedPainter), isTrue);
-      expect((accessiblePainter as dynamic).textScaler, same(accessibleScaler));
-      expect(accessibleScaler.scale(8), 18);
-    },
-  );
-}
-
-Widget _railApp({required TextScaler textScaler}) {
-  return MaterialApp(
-    home: MediaQuery(
-      data: MediaQueryData(textScaler: textScaler),
-      child: Scaffold(
-        body: Center(
-          child: SizedBox(
-            width: 32,
-            height: 280,
-            child: MonthFastScrollBar(
-              items: const [
-                MonthScrollItem(year: 2025, month: 12),
-                MonthScrollItem(year: 2026, month: 1),
-                MonthScrollItem(year: 2026, month: 2),
+    Widget app(TextScaler scaler) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(size: const Size(320, 220), textScaler: scaler),
+        child: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 220,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ListView(
+                  controller: controller,
+                  children: const [SizedBox(height: 1500)],
+                ),
+                MonthFastScrollBar(
+                  controller: controller,
+                  months: [DateTime(2026, 1), DateTime(2025, 12)],
+                  visibleIndex: 1,
+                  visibleDay: 31,
+                  onScrubbing: (_) {},
+                  onJumpToIndex: (_) {},
+                ),
               ],
-              onJumpToIndex: (_) {},
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+    RichText preview() => tester.widget<RichText>(
+      find.descendant(
+        of: find.text('2025年12月31日'),
+        matching: find.byType(RichText),
+      ),
+    );
 
-CustomPainter _railPainter(WidgetTester tester) {
-  final customPaint = tester.widget<CustomPaint>(
-    find.descendant(
-      of: find.byType(MonthFastScrollBar),
-      matching: find.byType(CustomPaint),
-    ),
-  );
-  return customPaint.painter!;
-}
-
-class _RecordingTextScaler extends TextScaler {
-  final scaledFontSizes = <double>[];
-
-  @override
-  double scale(double fontSize) {
-    scaledFontSizes.add(fontSize);
-    return fontSize;
-  }
-
-  @override
-  double get textScaleFactor => 1;
+    await tester.pumpWidget(app(normal));
+    controller.jumpTo(300);
+    await tester.pumpAndSettle();
+    final grip = find.byKey(MonthFastScrollBar.handleKey);
+    final finger = await tester.startGesture(tester.getCenter(grip));
+    await finger.moveBy(const Offset(0, 60));
+    await tester.pumpAndSettle();
+    expect(preview().textScaler, same(normal));
+    await tester.pumpWidget(app(large));
+    await tester.pumpAndSettle();
+    expect(preview().textScaler, same(large));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

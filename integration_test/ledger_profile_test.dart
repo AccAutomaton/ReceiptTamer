@@ -192,11 +192,15 @@ Future<void> _dragMonthRail(WidgetTester tester) async {
   final monthRail = find.byType(MonthFastScrollBar);
   expect(monthRail, findsOneWidget, reason: '性能验收必须覆盖月份快速滚动');
   final rect = tester.getRect(monthRail);
-  await tester.dragFrom(
-    Offset(rect.center.dx, rect.top + 24),
-    Offset(0, rect.height - 56),
-    touchSlopY: 0,
-  );
+  final handle = find.byKey(MonthFastScrollBar.handleKey);
+  expect(handle.hitTestable(), findsOneWidget);
+  final finger = await tester.startGesture(tester.getCenter(handle));
+  for (var step = 0; step <= 24; step++) {
+    final y = rect.top + 28 + (rect.height - 56) * step / 24;
+    await finger.moveTo(Offset(rect.right - 16, y));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await finger.up();
   await tester.pumpAndSettle();
 }
 

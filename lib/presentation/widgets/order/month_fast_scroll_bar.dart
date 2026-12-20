@@ -1,15 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 
-const monthFastScrollBarWidth = 32.0;
-// The list stops 4dp before the rail's leading edge. Together with the sheet's
-// own 16dp trailing padding, reserving half the rail plus 4dp keeps the rail
-// distinct without repeating its entire width as empty page margin.
-const monthFastScrollBarListRightInset = monthFastScrollBarWidth / 2 + 4;
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
 /// Reveals a lazily built month sheet without assuming fixed row heights.
 ///
@@ -101,471 +99,424 @@ Future<void> revealMonthAnchor({
   }
 }
 
-class MonthFastScrollLayout extends StatelessWidget {
-  final Widget child;
-  final List<MonthScrollItem> items;
-  final void Function(int index) onJumpToIndex;
-  final ValueListenable<int>? visibleIndex;
-  final double scrollBarWidth;
-  final double rightInset;
-  final double bottomInset;
-  final double? listRightInset;
-  final Color labelBackgroundColor;
+String _label(DateTime? date) =>
+    date == null ? '日期不详' : '${date.year}年${date.month}月';
 
-  const MonthFastScrollLayout({
-    super.key,
-    required this.child,
-    required this.items,
-    required this.onJumpToIndex,
-    this.visibleIndex,
-    this.scrollBarWidth = monthFastScrollBarWidth,
-    this.rightInset = 0,
-    required this.bottomInset,
-    this.listRightInset,
-    this.labelBackgroundColor = Colors.transparent,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (items.length <= 1) return child;
-
-    final effectiveListRightInset = listRightInset ?? scrollBarWidth / 2;
-    Widget bar(int? index) => MonthFastScrollBar(
-      items: items,
-      visibleIndex: index,
-      onJumpToIndex: onJumpToIndex,
-      width: scrollBarWidth,
-      labelBackgroundColor: labelBackgroundColor,
-    );
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: Padding(
-            padding: EdgeInsets.only(right: effectiveListRightInset),
-            child: child,
-          ),
-        ),
-        Positioned(
-          top: 0,
-          right: rightInset,
-          bottom: bottomInset,
-          child: visibleIndex == null
-              ? bar(null)
-              : ValueListenableBuilder<int>(
-                  valueListenable: visibleIndex!,
-                  builder: (_, value, _) => bar(value),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-/// A sleek fast scroll bar that displays month indicators on the right edge.
-/// Shows a bubble with year/month when dragging, and jumps to that position on release.
+/// An overlay in the existing sheet margin. Only the moving handle can
+/// receive touches. Even when it fades out the adjustable action remains
+/// available to screen readers.
 class MonthFastScrollBar extends StatefulWidget {
-  final List<MonthScrollItem> items;
-  final void Function(int index) onJumpToIndex;
-  final double width;
-  final int? visibleIndex;
-  final Color labelBackgroundColor;
-
-  const MonthFastScrollBar({
+  MonthFastScrollBar({
     super.key,
-    required this.items,
+    required this.controller,
+    required this.months,
+    required this.visibleIndex,
     required this.onJumpToIndex,
-    this.visibleIndex,
-    this.width = 32,
-    this.labelBackgroundColor = Colors.transparent,
-  });
+    required this.onScrubbing,
+    this.visibleDay,
+  }) : assert(months.isNotEmpty);
+
+  static const handleKey = ValueKey('ledger-month-handle');
+
+  final ScrollController controller;
+  final List<DateTime?> months;
+  final int visibleIndex;
+  final ValueChanged<int> onJumpToIndex;
+  final ValueChanged<bool> onScrubbing;
+  final int? visibleDay;
 
   @override
   State<MonthFastScrollBar> createState() => _MonthFastScrollBarState();
 }
 
 class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
-  bool _isDragging = false;
-  int _hoveredIndex = 0;
-  int _lastJumpedIndex = -1;
+  static const _height = 56.0;
+  Timer? _timer;
+  bool _quickTap = false;
+  bool _shown = false;
+  double? _grabOffset;
+  double? _dragFraction;
+
+  MiuixScrollBarAdapter get _adapter =>
+      MiuixScrollBarAdapter(widget.controller);
+
+  int get _index => widget.visibleIndex.clamp(0, widget.months.length - 1);
+
+  double get _fraction {
+    if (!widget.controller.hasClients ||
+        !widget.controller.position.hasContentDimensions) {
+      return 0;
+    }
+    final adapter = _adapter;
+    if (adapter.maxScrollOffset <= 0) return 0;
+    return (adapter.scrollOffset / adapter.maxScrollOffset).clamp(0.0, 1.0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(MonthFastScrollBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_onScroll);
+      widget.controller.addListener(_onScroll);
+    }
+    if (_dragFraction != null &&
+        oldWidget.visibleIndex != widget.visibleIndex) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.controller.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_grabOffset != null) return;
+    setState(() => _shown = _adapter.maxScrollOffset > 0);
+    _timer?.cancel();
+    if (_shown) {
+      _timer = Timer(
+        const Duration(milliseconds: MiuixScrollBarDefaults.fadeDelayMillis),
+        () => setState(() => _shown = false),
+      );
+    }
+  }
+
+  void _hold(DragDownDetails details) {
+    _timer?.cancel();
+    _quickTap = true;
+    _grabOffset = details.localPosition.dy;
+    widget.onScrubbing(true);
+    // Preview a stationary hold as well, without flashing on a quick tap.
+    _timer = Timer(const Duration(milliseconds: 280), () {
+      _quickTap = false;
+      if (_dragFraction == null) setState(() => _dragFraction = _fraction);
+    });
+    // Catch a moving thumb without letting the previous fling or an
+    // in-flight anchor correction move the list out from under the finger.
+    final position = widget.controller.position;
+    if (position.isScrollingNotifier.value) position.jumpTo(position.pixels);
+  }
+
+  void _scrub(Offset pointer) {
+    if (_grabOffset == null) return;
+    // The collapsing title can move the track during a single gesture.
+    final track = context.findRenderObject()! as RenderBox;
+    final travel = track.size.height - _height;
+    if (travel <= 0) return;
+    final y = track.globalToLocal(pointer).dy - _grabOffset!;
+    final next = (y / travel).clamp(0.0, 1.0);
+    if (_dragFraction != next) setState(() => _dragFraction = next);
+    final adapter = _adapter;
+    final target = next * adapter.maxScrollOffset;
+    if (target != adapter.scrollOffset) adapter.scrollTo(target);
+  }
+
+  void _release() {
+    widget.onScrubbing(false);
+    _grabOffset = null;
+    _dragFraction = null;
+    _onScroll();
+  }
+
+  Future<void> _openIndex() async {
+    final months = widget.months;
+    final index = _index;
+    if (months.length == 1) {
+      widget.onJumpToIndex(0);
+      return;
+    }
+    final track = context.findRenderObject()! as RenderBox;
+    final y = track.localToGlobal(Offset(0, track.size.height * _fraction)).dy;
+    final alignment = Alignment(
+      1,
+      (y / MediaQuery.sizeOf(context).height * 2 - 1).clamp(-1, 1),
+    );
+    final chosen = await showDialog<int>(
+      context: context,
+      barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: .12),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Align(
+          alignment: alignment,
+          child: _MonthIndex(months: months, selected: index),
+        ),
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    // The ledger can refresh behind the picker.
+    final target = widget.months.indexOf(months[chosen]);
+    if (target >= 0) widget.onJumpToIndex(target);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textScaler = MediaQuery.textScalerOf(context);
-
-    if (widget.items.isEmpty) return const SizedBox.shrink();
-
-    final index =
-        (_isDragging ? _hoveredIndex : widget.visibleIndex ?? _hoveredIndex)
-            .clamp(0, widget.items.length - 1);
-    String name(int i) => '${widget.items[i].year}年${widget.items[i].month}月';
-    void jump(int i) {
-      setState(() => _hoveredIndex = i);
-      widget.onJumpToIndex(i);
-    }
-
-    // Restrict both pointer and accessibility bounds to the track. The
-    // blank space above and below a short rail must not trigger a jump.
-    return Center(
-      widthFactor: 1,
-      child: SizedBox(
-        height: widget.items.length * _monthSlot,
-        child: Semantics(
-          container: true,
-          label: '跳转月份',
-          value: name(index),
-          onIncrease: index < widget.items.length - 1
-              ? () => jump(index + 1)
-              : null,
-          increasedValue: index < widget.items.length - 1
-              ? name(index + 1)
-              : null,
-          onDecrease: index > 0 ? () => jump(index - 1) : null,
-          decreasedValue: index > 0 ? name(index - 1) : null,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              GestureDetector(
-                excludeFromSemantics: true,
-                onVerticalDragStart: (details) {
-                  _startDrag(details.localPosition.dy);
-                },
-                onVerticalDragUpdate: (details) {
-                  _updateDrag(details.localPosition.dy);
-                },
-                onVerticalDragCancel: _endDrag,
-                onTapCancel: _endDrag,
-                onVerticalDragEnd: (details) {
-                  _endDrag();
-                },
-                onTapDown: (details) {
-                  _startDrag(details.localPosition.dy);
-                },
-                onTapUp: (details) {
-                  _endDrag();
-                },
-                child: Container(
-                  width: widget.width,
-                  height: double.infinity,
-                  color: Colors.transparent,
-                  child: CustomPaint(
-                    painter: _ScrollBarPainter(
-                      items: widget.items,
-                      hoveredIndex: _isDragging ? _hoveredIndex : -1,
-                      visibleIndex: index,
-                      colorScheme: colorScheme,
-                      labelBackgroundColor: widget.labelBackgroundColor,
-                      textScaler: textScaler,
+    final index = _index;
+    final last = widget.months.length - 1;
+    final fraction = _dragFraction ?? _fraction;
+    final dragging = _dragFraction != null;
+    final label = _label(widget.months[index]);
+    final day = widget.visibleDay;
+    final preview = day == null ? label : '$label$day日';
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final colors = Theme.of(context).colorScheme;
+    final solid = MediaQuery.highContrastOf(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (dragging)
+          Positioned.fill(
+            // Keep the date clear of both the finger and the amounts.
+            right: (MediaQuery.sizeOf(context).width * .31).clamp(48.0, 180.0),
+            left: 12,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Align(
+                  alignment: Alignment(1, fraction * 2 - 1),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: GlassSurface(
+                      preset: GlassSurfacePreset.floating,
+                      fillColor: colors.inverseSurface.withValues(alpha: .84),
+                      showHighlights: false,
+                      borderRadius: BorderRadius.circular(26),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      child: Text(
+                        preview,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: solid
+                                  ? colors.onSurface
+                                  : colors.onInverseSurface,
+                            ),
+                      ),
                     ),
                   ),
                 ),
               ),
-              // The bubble indicator (only visible when dragging)
-              if (_isDragging)
-                Positioned(
-                  right: widget.width + 8,
-                  top: 0,
-                  bottom: 0,
-                  child: Align(
-                    alignment: Alignment(
-                      1,
-                      2 * (_hoveredIndex + .5) / widget.items.length - 1,
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: _buildBubble(colorScheme),
+            ),
+          ),
+        Align(
+          alignment: Alignment(1, fraction * 2 - 1),
+          child: Semantics(
+            container: true,
+            label: '跳转月份',
+            value: label,
+            onTap: _openIndex,
+            onIncrease: index < last
+                ? () => widget.onJumpToIndex(index + 1)
+                : null,
+            increasedValue: index < last
+                ? _label(widget.months[index + 1])
+                : null,
+            onDecrease: index > 0
+                ? () => widget.onJumpToIndex(index - 1)
+                : null,
+            decreasedValue: index > 0 ? _label(widget.months[index - 1]) : null,
+            child: IgnorePointer(
+              ignoring: !_shown,
+              child: GestureDetector(
+                key: MonthFastScrollBar.handleKey,
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: () {
+                  if (_quickTap) _openIndex();
+                },
+                onVerticalDragDown: _hold,
+                onVerticalDragStart: (d) => _scrub(d.globalPosition),
+                onVerticalDragUpdate: (d) => _scrub(d.globalPosition),
+                onVerticalDragCancel: _release,
+                onVerticalDragEnd: (_) => _release(),
+                child: SizedBox(
+                  width: 32,
+                  height: _height,
+                  child: AnimatedOpacity(
+                    opacity: _shown ? 1 : 0,
+                    duration: reduced
+                        ? Duration.zero
+                        : Duration(milliseconds: _shown ? 90 : 220),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _Grip(active: dragging),
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Grip extends StatelessWidget {
+  const _Grip({required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final contrast = MediaQuery.highContrastOf(context);
+    final ink = active ? colors.onPrimary : colors.surface;
+    final line = Container(
+      width: active ? 10 : 6,
+      height: 1.5,
+      decoration: BoxDecoration(
+        color: ink,
+        borderRadius: BorderRadius.circular(1),
+      ),
+    );
+    return AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(
+              milliseconds: MiuixScrollBarDefaults.dragAnimationDurationMillis,
+            ),
+      curve: Curves.easeOutCubic,
+      margin: const EdgeInsets.only(right: 3),
+      width: active ? 22 : 11,
+      height: active ? 50 : 40,
+      decoration: BoxDecoration(
+        color: active
+            ? colors.primary
+            : colors.onSurface.withValues(alpha: contrast ? .72 : .38),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [line, const SizedBox(height: 3), line],
+      ),
+    );
+  }
+}
+
+/// Tapping the handle navigates within the current results. It never changes
+/// the date filter. A year heading reveals its first available month.
+class _MonthIndex extends StatefulWidget {
+  const _MonthIndex({required this.months, required this.selected});
+
+  final List<DateTime?> months;
+  final int selected;
+
+  @override
+  State<_MonthIndex> createState() => _MonthIndexState();
+}
+
+class _MonthIndexState extends State<_MonthIndex> {
+  final _current = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final selected = _current.currentContext;
+      if (selected != null) Scrollable.ensureVisible(selected, alignment: .5);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final scale = MediaQuery.textScalerOf(context);
+    final cell = math.max(50.0, scale.scale(16) * 2.4 + 12);
+    final groups = <int?, List<int>>{};
+    for (final (i, date) in widget.months.indexed) {
+      (groups[date?.year] ??= []).add(i);
+    }
+
+    Widget entry(int index, {bool heading = false}) {
+      final month = widget.months[index];
+      final selected = !heading && widget.selected == index;
+      final title = month == null
+          ? _label(null)
+          : heading
+          ? '${month.year}年'
+          : '${month.month}月';
+      final label = Text(
+        title,
+        semanticsLabel: heading ? title : _label(month),
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: heading ? 18 : 16,
+          fontWeight: heading || selected ? FontWeight.w600 : FontWeight.w400,
+          color: selected ? colors.onPrimary : colors.onSurface,
+        ),
+      );
+      return Semantics(
+        key: selected ? _current : null,
+        selected: heading ? null : selected,
+        button: true,
+        child: HyperPress(
+          onTap: () => Navigator.pop(context, index),
+          borderRadius: BorderRadius.circular(24),
+          child: Container(
+            width: heading || month == null ? double.infinity : cell,
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: heading ? Alignment.centerLeft : Alignment.center,
+            padding: EdgeInsets.symmetric(
+              horizontal: heading ? 10 : 0,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? colors.primary : null,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: heading
+                ? Row(
+                    children: [
+                      Flexible(child: label),
+                      const SizedBox(width: 4),
+                      HyperIcon(
+                        Icons.chevron_right,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  )
+                : label,
+          ),
+        ),
+      );
+    }
+
+    return GlassSurface(
+      preset: GlassSurfacePreset.sheet,
+      borderRadius: BorderRadius.circular(28),
+      showHighlights: false,
+      child: SizedBox(
+        width: 4 * cell + 36,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final group in groups.entries) ...[
+                if (group.key != null) entry(group.value.first, heading: true),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [for (final index in group.value) entry(index)],
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildBubble(ColorScheme colorScheme) {
-    if (widget.items.isEmpty || _hoveredIndex >= widget.items.length) {
-      return const SizedBox.shrink();
-    }
-
-    final item = widget.items[_hoveredIndex];
-
-    return MiuixGlassPanel(
-      shape: const MiuixGlassShape(cornerRadius: 20),
-      fill: AppGlassTokens.sheetFillFor(context),
-      stroke: MiuixGlassStrokes.small(AppPalette.isDark(context)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${item.year}年',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppPalette.textSecondaryFor(context),
-              ),
-            ),
-            Text(
-              '${item.month}月',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: AppPalette.amountFor(context),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _startDrag(double localY) {
-    final index = _calculateIndex(localY);
-    setState(() {
-      _isDragging = true;
-      _hoveredIndex = index;
-    });
-    // Jump immediately on start
-    if (index != _lastJumpedIndex) {
-      _lastJumpedIndex = index;
-      widget.onJumpToIndex(index);
-    }
-  }
-
-  void _updateDrag(double localY) {
-    final index = _calculateIndex(localY);
-    setState(() {
-      _hoveredIndex = index;
-    });
-    // Jump in real-time while dragging
-    if (index != _lastJumpedIndex) {
-      _lastJumpedIndex = index;
-      widget.onJumpToIndex(index);
-    }
-  }
-
-  void _endDrag() {
-    setState(() {
-      _isDragging = false;
-      _lastJumpedIndex = -1; // Reset for next drag session
-    });
-  }
-
-  int _calculateIndex(double localY) {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || box.size.height <= 0) return 0;
-
-    final track = _monthTrack(box.size, widget.items.length);
-    for (final band in _yearBands(widget.items, track.height)) {
-      if (localY < band.end) return band.indexAt(localY);
-    }
-    return widget.items.length - 1;
-  }
-}
-
-/// Data item for the scroll bar
-class MonthScrollItem {
-  final int year;
-  final int month;
-
-  const MonthScrollItem({required this.year, required this.month});
-}
-
-const _monthSlot = 38.0;
-
-/// Custom painter for drawing the scroll bar rail
-/// Painting and hit testing share the same slots, including the first and
-/// last months when most of the rail is empty.
-Rect _monthTrack(Size size, int count) => Rect.fromCenter(
-  center: size.center(Offset.zero),
-  width: math.max(1.0, size.width - 4),
-  height: math.min(size.height, count * _monthSlot),
-);
-
-/// 跨年且高度不足以逐格标年份时，各年在首月上方共享一个年份位置。
-/// 绘制和点按使用同一分组，短年份也至少留得下一行月份。
-class _YearBand {
-  const _YearBand(this.first, this.limit, this.top, this.step, this.grouped);
-
-  final int first;
-  final int limit;
-  final double top;
-  final double step;
-  final bool grouped;
-  static const double heading = 12;
-  static const double inset = 6;
-  static const double extra = heading + inset * 2;
-
-  double get start => top + (grouped ? heading + inset : 0);
-  double get end => top + (limit - first) * step + (grouped ? extra : 0);
-  double center(int index) => start + (index - first + .5) * step;
-  int indexAt(double y) =>
-      (first + ((y - start) / step).floor()).clamp(first, limit - 1);
-}
-
-Iterable<_YearBand> _yearBands(
-  List<MonthScrollItem> items,
-  double height,
-) sync* {
-  final step = height / items.length;
-  if (step < 28 && items.first.year != items.last.year) {
-    final boundaries = [
-      0,
-      for (var i = 1; i < items.length; i++)
-        if (items[i].year != items[i - 1].year) i,
-      items.length,
-    ];
-    final remaining = height - _YearBand.extra * (boundaries.length - 1);
-    if (remaining >= height * .4) {
-      final slot = remaining / items.length;
-      var top = 0.0;
-      for (var i = 1; i < boundaries.length; i++) {
-        final band = _YearBand(
-          boundaries[i - 1],
-          boundaries[i],
-          top,
-          slot,
-          true,
-        );
-        yield band;
-        top = band.end;
-      }
-      return;
-    }
-  }
-  yield _YearBand(0, items.length, 0, step, false);
-}
-
-class _ScrollBarPainter extends CustomPainter {
-  final List<MonthScrollItem> items;
-  final int hoveredIndex;
-  final int visibleIndex;
-  final ColorScheme colorScheme;
-  final Color labelBackgroundColor;
-  final TextScaler textScaler;
-
-  _ScrollBarPainter({
-    required this.items,
-    required this.hoveredIndex,
-    required this.visibleIndex,
-    required this.colorScheme,
-    required this.labelBackgroundColor,
-    required this.textScaler,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (items.isEmpty) return;
-
-    if (size.isEmpty) return;
-    final track = _monthTrack(size, items.length);
-    final x = track.center.dx;
-    final fill = labelBackgroundColor.a > 0
-        ? labelBackgroundColor
-        : colorScheme.surfaceContainerLow.withValues(alpha: .88);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(track, const Radius.circular(16)),
-      Paint()..color = fill,
-    );
-    final active = hoveredIndex >= 0 ? hoveredIndex : visibleIndex;
-    void label(
-      String text,
-      double y,
-      double fontSize,
-      Color color,
-      double maxHeight,
-    ) {
-      final p = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            fontFamily: AppTypography.numberFamily,
-            fontSize: fontSize,
-            height: 1.1,
-            fontWeight: FontWeight.w500,
-            color: color,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        textScaler: textScaler,
-      )..layout();
-      final fit = math.min(
-        1.0,
-        math.min((track.width - 3) / p.width, maxHeight / p.height),
-      );
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.scale(fit);
-      p.paint(canvas, Offset(-p.width / 2, -p.height / 2));
-      canvas.restore();
-      p.dispose();
-    }
-
-    for (final band in _yearBands(items, track.height)) {
-      final step = band.step;
-      final stride = (16 / step).ceil();
-      if (band.grouped) {
-        label(
-          '${items[band.first].year}',
-          track.top + band.top + _YearBand.heading / 2 + 1,
-          8,
-          colorScheme.onSurfaceVariant,
-          10,
-        );
-      }
-      for (var i = band.first; i < band.limit; i++) {
-        final item = items[i];
-        final year = i == 0 || item.year != items[i - 1].year;
-        final inset = math.min(9.0, track.height / 2);
-        final y = (track.top + band.center(i)).clamp(
-          track.top + inset,
-          track.bottom - inset,
-        );
-        final hovered = i == hoveredIndex;
-        final nearActive =
-            active >= band.first &&
-            active < band.limit &&
-            (i - active).abs() < stride;
-        if (i != active && ((i - band.first) % stride != 0 || nearActive)) {
-          continue;
-        }
-        if (hovered) {
-          canvas.drawCircle(
-            Offset(x, y),
-            math.min(12, math.max(8, step / 2)),
-            Paint()..color = colorScheme.primary,
-          );
-        }
-        final withYear = year && step >= 28 && !hovered;
-        if (withYear) {
-          label('${item.year}', y - 6, 8, colorScheme.onSurfaceVariant, 10);
-        }
-        label(
-          '${item.month}',
-          withYear ? y + 6 : y,
-          hovered ? 13 : 12,
-          hovered
-              ? colorScheme.onPrimary
-              : i == visibleIndex
-              ? colorScheme.primary
-              : colorScheme.onSurfaceVariant,
-          math.min(step * stride, band.grouped ? 16 : 18),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScrollBarPainter oldDelegate) {
-    return oldDelegate.colorScheme != colorScheme ||
-        oldDelegate.hoveredIndex != hoveredIndex ||
-        oldDelegate.visibleIndex != visibleIndex ||
-        oldDelegate.items != items ||
-        oldDelegate.labelBackgroundColor != labelBackgroundColor ||
-        oldDelegate.textScaler != textScaler;
   }
 }
