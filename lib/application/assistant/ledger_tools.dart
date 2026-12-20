@@ -24,7 +24,10 @@ const _searchParameters = {
 };
 
 class _Turn {
-  _Turn(this.now);
+  _Turn(this.now, {this.stageResults = false});
+  final bool stageResults;
+  _Page? latest;
+  final reports = <LedgerAnswer>[];
   final DateTime now;
   final links = <(bool, int), LedgerLink>{};
   final pages = <String, _Page>{};
@@ -172,7 +175,11 @@ extension _ReadTools on LedgerReader {
 
   _Json _wirePage(_Turn turn, _Page? page) {
     if (turn != _turn || page == null) return _staleReference;
-    _display(page);
+    if (turn.stageResults) {
+      turn.reports.add(_present(page));
+    } else {
+      _display(page);
+    }
     return {
       'count': page.rows.length,
       'total_cents': page.cents,

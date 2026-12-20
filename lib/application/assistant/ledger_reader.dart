@@ -60,9 +60,18 @@ class LedgerReader {
   List<LedgerLink> get links => List.unmodifiable(_turn.links.values);
   List<ReadTool> get tools => _tools(_turn);
 
-  void beginTurn() {
+  void beginTurn({bool stageResults = false}) {
     if (_ledgerGeneration != LedgerCoordinator.generation) clear();
-    _active = _Turn(_clock());
+    _active = _Turn(_clock(), stageResults: stageResults);
+  }
+
+  /// A failed or cancelled model request must not change the page referred
+  /// to by a subsequent "打开第一笔". Only publish results shown to the user.
+  List<LedgerAnswer> publishResults() {
+    final turn = _turn;
+    if (!turn.stageResults) return const [];
+    if (turn.latest case final page?) _last = page;
+    return List.unmodifiable(turn.reports);
   }
 
   void clear() {
@@ -92,7 +101,11 @@ class LedgerReader {
   }
 
   void _display(_Page page) {
-    _last = page;
+    if (_turn.stageResults) {
+      _turn.latest = page;
+    } else {
+      _last = page;
+    }
     for (final row in page.entries) {
       _turn.links[(row.invoice, row.id)] = _link(row);
     }
@@ -121,8 +134,15 @@ class LedgerReader {
       false => '未关联',
       null => '',
     };
-    final scope =
-        '$period${query.party ?? ''}${query.relatedTo == null ? status : '关联的'}$name';
+    final origin = query.relatedTo;
+    final scope = [
+      if (origin != null)
+        '${origin.invoice ? '发票' : '订单'} #${origin.id} 关联的$name'
+      else
+        '$period${query.party ?? ''}$status$name',
+      if (query.minCents case final min?) '≥ ${_money(min)}',
+      if (query.maxCents case final max?) '≤ ${_money(max)}',
+    ].join(' · ');
     if (page.rows.isEmpty) return LedgerAnswer('没有查到$scope。');
     final lines = [
       '$scope共 ${page.rows.length} $unit，合计 ${_money(page.cents)}。'
@@ -135,7 +155,11 @@ class LedgerReader {
       if (page.grouped) '说「只看第一家」查看明细。',
       if (page.next != null) '说「下一页」继续查看。',
     ];
-    final routes = links;
+    // A model can request several pages in one turn. Resolve each card
+    // against its own rows rather than the accumulated links of that turn.
+    final routes = List<LedgerLink>.unmodifiable([
+      for (final row in page.entries) _turn.links[(row.invoice, row.id)]!,
+    ]);
     return LedgerAnswer(
       lines.join('\n'),
       routes,

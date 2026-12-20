@@ -19,6 +19,7 @@ class AssistantTurn {
     this.usesLedger = false,
     this.links = const [],
     this.listing,
+    this.reports = const [],
     this.files = const [],
     this.sequence = 0,
     this.batch,
@@ -30,6 +31,7 @@ class AssistantTurn {
   final bool local, usesLedger;
   final List<LedgerLink> links;
   final LedgerListing? listing;
+  final List<LedgerAnswer> reports;
   final List<AssistantAttachment> files;
   final int sequence;
   final String? batch, status, draft, modelLabel;
@@ -45,6 +47,7 @@ class AssistantTurn {
     answer,
     local: local,
     usesLedger: usesLedger,
+    reports: List.unmodifiable(reports.map((r) => LedgerAnswer(r.text))),
     files: files,
     sequence: sequence,
     batch: batch,
@@ -299,7 +302,7 @@ class AssistantSession extends ChangeNotifier {
     var success = false;
     try {
       if (cancel.isCompleted) return false;
-      if (withTools) _reader.beginTurn();
+      if (withTools) _reader.beginTurn(stageResults: true);
       final answer = withTools
           ? await ReadAgent(_adapter).run(
               connectionId: approvedConnection,
@@ -324,6 +327,7 @@ class AssistantSession extends ChangeNotifier {
           answer.trim(),
           modelLabel: modelLabel,
           usesLedger: withTools,
+          reports: withTools ? _reader.publishResults() : const [],
           links: withTools ? List.unmodifiable(_reader.links) : const [],
           sequence: reserveTurn(),
           files: List.unmodifiable(files),
@@ -338,6 +342,7 @@ class AssistantSession extends ChangeNotifier {
     } finally {
       outcome.complete(success);
       if (!cancel.isCompleted) {
+        if (withTools && !success) _reader.beginTurn();
         _cancel = null;
         _pending = null;
         notifyListeners();
@@ -377,6 +382,7 @@ class AssistantSession extends ChangeNotifier {
   void stop() {
     if (_pending == null) return;
     _cancelPending();
+    _reader.beginTurn();
     _problem = '已停止等待，草稿已保留。已发出的请求仍可能计费。';
     notifyListeners();
   }

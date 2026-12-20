@@ -48,7 +48,10 @@ class LedgerListing {
                       ? null
                       : DateFormatter.mealTimeToDisplayName(row.meal)
                 : row.date ?? '日期未知',
-            linked: row.related.isNotEmpty,
+            // A filtered card already gives the state of the whole group.
+            linked: page.query.linked == null && page.query.relatedTo == null
+                ? row.related.isNotEmpty
+                : null,
             cents: row.cents,
             link: links[index],
             shop: null,

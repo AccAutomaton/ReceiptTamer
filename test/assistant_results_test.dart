@@ -43,7 +43,7 @@ void main() {
     LedgerStep? follow;
     LedgerLink? opened;
     bool rewind = false;
-    Future<void> show(LedgerAnswer answer) async {
+    Future<void> show(LedgerAnswer answer, {bool model = false}) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
@@ -59,10 +59,11 @@ void main() {
               child: AssistantExchange(
                 turn: AssistantTurn(
                   '查账',
-                  answer.text,
-                  local: true,
+                  model ? '模型总结内容' : answer.text,
+                  local: !model,
                   usesLedger: true,
-                  listing: answer.listing,
+                  listing: model ? null : answer.listing,
+                  reports: model ? [answer] : const [],
                   links: answer.links,
                 ),
                 onBefore: () {},
@@ -89,6 +90,8 @@ void main() {
     await tap(find.text(shop));
     expect(follow, same(group.listing!.lines.single.shop));
     await show(detail);
+    expect(find.text('未关联'), findsNothing);
+    expect(find.textContaining('未关联订单'), findsOneWidget);
     expect(find.text('午餐'), findsNWidgets(5));
     expect(find.text(detail.links.first.label), findsNothing);
     await tap(find.text('午餐').first);
@@ -98,6 +101,15 @@ void main() {
     await tap(find.byTooltip('查询原文与操作'));
     expect(find.text(detail.text), findsOneWidget);
     expect(find.byTooltip('复制全部'), findsOneWidget);
+    await tap(find.text('保留到这里'));
+    expect(rewind, isTrue);
+    rewind = false;
+    await show(detail, model: true);
+    expect(find.text('模型总结内容'), findsOneWidget);
+    expect(find.text(detail.links.first.label), findsNothing);
+    expect(find.text('午餐'), findsNWidgets(5));
+    await tap(find.byTooltip('查询原文与操作'));
+    expect(find.text(detail.text), findsOneWidget);
     await tap(find.text('保留到这里'));
     expect(rewind, isTrue);
     expect(tester.takeException(), isNull);

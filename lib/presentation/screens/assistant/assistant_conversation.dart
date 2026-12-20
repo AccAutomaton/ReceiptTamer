@@ -246,12 +246,14 @@ class AssistantExchange extends StatelessWidget {
   final ValueChanged<LedgerLink> onOpen;
 
   bool get _model => !turn.local && turn.batch == null && turn.listing == null;
-  Future<void> _original(BuildContext context) async {
-    final title = _model
-        ? '回复原文'
-        : turn.batch == null
-        ? '查询原文'
-        : '原始回执';
+  Future<void> _original(BuildContext context, {LedgerAnswer? report}) async {
+    final source = report?.text ?? turn.answer;
+    final title = switch (turn.batch) {
+      _ when report != null => '查询原文',
+      null when _model => '回复原文',
+      null => '查询原文',
+      _ => '原始回执',
+    };
     FocusManager.instance.primaryFocus?.unfocus();
     final rewind = await showGlassContentBottomSheet<bool>(
       context: context,
@@ -275,21 +277,13 @@ class AssistantExchange extends StatelessWidget {
                   HyperIconAction(
                     tooltip: '复制全部',
                     icon: const HyperIcon(Icons.copy_rounded),
-                    onPressed: () => copyText(
-                      sheet,
-                      turn.answer,
-                      _model
-                          ? '回复原文'
-                          : turn.batch == null
-                          ? '查询结果'
-                          : '原始回执',
-                    ),
+                    onPressed: () => copyText(sheet, source, title),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               SelectableText(
-                turn.answer,
+                source,
                 style: Theme.of(sheet).textTheme.bodyLarge,
               ),
               const SizedBox(height: 16),
@@ -444,7 +438,27 @@ class AssistantExchange extends StatelessWidget {
                   ),
               ],
             ),
-          if (turn.listing == null)
+          for (final (index, report) in turn.reports.indexed) ...[
+            const SizedBox(height: 12),
+            if (report.listing case final listing?)
+              LedgerResultCard(
+                wide: wide,
+                listing: listing,
+                onOpen: onOpen,
+                onFollow: onFollow,
+                onOriginal: () => _original(context, report: report),
+              )
+            else
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: () => _original(context, report: report),
+                icon: const HyperIcon(Icons.article_rounded, size: 18),
+                child: Text(
+                  turn.reports.length == 1 ? '查询原文' : '查询原文 · ${index + 1}',
+                ),
+              ),
+          ],
+          if (turn.listing == null && turn.reports.isEmpty)
             for (final link in turn.links)
               HyperAction(
                 tone: HyperTone.text,
