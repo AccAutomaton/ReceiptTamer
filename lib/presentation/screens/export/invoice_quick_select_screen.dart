@@ -376,11 +376,17 @@ class _InvoiceQuickSelectScreenState
         searchController: _searchController,
         hint: '销售方或发票号',
         onSearch: _onSearchChanged,
-        choices: const {
-          OrderRelationFilter.all: '全部',
-          OrderRelationFilter.withOrder: '已关联订单',
-          OrderRelationFilter.withoutOrder: '未关联订单',
-        },
+        choices: QuickExportView.splitLayout(context)
+            ? const {
+                OrderRelationFilter.all: '全部',
+                OrderRelationFilter.withOrder: '已关联',
+                OrderRelationFilter.withoutOrder: '未关联',
+              }
+            : const {
+                OrderRelationFilter.all: '全部',
+                OrderRelationFilter.withOrder: '已关联订单',
+                OrderRelationFilter.withoutOrder: '未关联订单',
+              },
         filter: _orderRelationFilter,
         onFilter: (next) {
           setState(() => _orderRelationFilter = next);
@@ -434,6 +440,7 @@ class _InvoiceQuickSelectScreenState
             : DateFormatter.formatDisplay(parsed);
         final count = _invoiceOrderCounts[id] ?? 0;
         return ReceiptSelectionRow(
+          compact: QuickExportView.splitLayout(context),
           name: item.sellerName.isEmpty ? '未命名店铺' : item.sellerName,
           number: item.invoiceNumber,
           date: date,

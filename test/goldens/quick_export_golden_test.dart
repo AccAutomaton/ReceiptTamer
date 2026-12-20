@@ -97,6 +97,68 @@ Future<void> _pump(
 void main() {
   setUpAll(loadLedgerGoldenFonts);
 
+  for (final invoice in [true, false]) {
+    testWidgets('小横屏大字${invoice ? '发票' : '用餐证明'}筛选、备注和首笔单据同时可用', (
+      tester,
+    ) async {
+      const variant = LedgerGoldenVariant(
+        id: 'android_landscape',
+        size: Size(480, 320),
+        brightness: Brightness.dark,
+        textScale: 2,
+      );
+      await _pump(
+        tester,
+        invoice
+            ? const InvoiceQuickSelectScreen()
+            : const MealProofOrderSelectScreen(),
+        variant,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      final search = find.byType(MiuixTextField);
+      final title = invoice ? '发票' : '用餐证明';
+      final detail = find.byTooltip(invoice ? '查看发票详情' : '查看订单详情').first;
+      expect(detail.hitTestable(), findsOneWidget);
+      expect(
+        tester.getCenter(detail).dx,
+        greaterThan(tester.getTopRight(search).dx),
+      );
+      expect(find.text('添加备注').hitTestable(), findsOneWidget);
+      expect(find.text('导出$title').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '已选 12 张' : '已选 3 笔'), findsOneWidget);
+      await tester.tap(find.text(invoice ? '未关联' : '无发票').first);
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '筛选外 6 张' : '筛选外 2 笔'), findsOneWidget);
+      expect(find.text('导出$title').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('添加备注'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 214);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '差旅午餐');
+      await tester.pumpAndSettle();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑备注'), findsOneWidget);
+      expect(find.text('差旅午餐'), findsOneWidget);
+      await tester.tap(find.byTooltip('清空选择'));
+      await tester.pumpAndSettle();
+      await tester.tap(search);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 214);
+      await tester.pumpAndSettle();
+      await tester.enterText(search, '第 10 分店');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('清除搜索').hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(search).dy, lessThanOrEqualTo(106));
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('快捷发票导出在关联筛选后保留隐藏选择、合计与时间标注', (tester) async {
     final variant = LedgerGoldenVariants.androidRegularLight;
     await _pump(tester, const InvoiceQuickSelectScreen(), variant);

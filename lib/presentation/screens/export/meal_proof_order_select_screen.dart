@@ -409,6 +409,7 @@ class _MealProofOrderSelectScreenState
           DateFormatter.mealTimeFromString(item.mealTime),
         );
         return ReceiptSelectionRow(
+          compact: QuickExportView.splitLayout(context),
           name: item.shopName.isEmpty ? '未命名店铺' : item.shopName,
           number: item.orderNumber,
           date: '$date  $meal',

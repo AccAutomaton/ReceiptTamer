@@ -22,7 +22,7 @@ import 'export_remark_field.dart';
 
 /// The two quick PDF flows share their controls but keep independent queries,
 /// selection snapshots and file validation in the owning screens.
-class QuickExportView extends StatelessWidget {
+class QuickExportView<T extends Enum> extends StatelessWidget {
   const QuickExportView({
     super.key,
     required this.material,
@@ -48,8 +48,13 @@ class QuickExportView extends StatelessWidget {
     this.onToggleTime,
   });
 
+  static bool splitLayout(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width >= 480 && size.height < 520;
+  }
+
   final String material;
-  final Widget filters;
+  final QuickExportFilters<T> filters;
   final String recordName;
   final bool filtered;
   final VoidCallback onRetry, onReset, onAdd;
@@ -68,7 +73,15 @@ class QuickExportView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Scaffold consumes the keyboard inset before it builds its body.
-    final searching = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final searching = keyboard > 0;
+    final height = MediaQuery.sizeOf(context).height;
+    final split = splitLayout(context);
+    final hideBar =
+        split &&
+        searching &&
+        ModalRoute.isCurrentOf(context) != false &&
+        height - keyboard - MediaQuery.paddingOf(context).top < 158;
     return PopScope(
       canPop: !exporting,
       onPopInvokedWithResult: (didPop, result) {
@@ -77,7 +90,18 @@ class QuickExportView extends StatelessWidget {
       child: AbsorbPointer(
         absorbing: exporting,
         child: GlassPageScaffold(
-          appBar: HyperBar(title: Text('$material导出')),
+          appBar: hideBar
+              ? null
+              : HyperBar(
+                  compact: split && height < 380,
+                  title: Text('$material导出'),
+                  actions: [
+                    if (split) ...[
+                      filters.calendar,
+                      SizedBox(width: 112, child: _remark()),
+                    ],
+                  ],
+                ),
           body: LayoutBuilder(
             builder: (context, bounds) => _body(context, bounds, searching),
           ),
@@ -87,6 +111,7 @@ class QuickExportView extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, BoxConstraints bounds, bool searching) {
+    if (splitLayout(context)) return _landscape(context, bounds, searching);
     final scale = AppTypography.accessibilityScaleOf(context);
     // Keep a usable viewport with the keyboard up or large type. The
     // search field stays in the same scrollable, preserving focus.
@@ -151,12 +176,79 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
-  Widget _results(bool compact, double bottom) {
+  Widget _landscape(
+    BuildContext context,
+    BoxConstraints bounds,
+    bool searching,
+  ) {
+    final width = (bounds.maxWidth * .46).clamp(220.0, 410.0);
+    final pin = !searching && bounds.maxHeight >= 190;
+    final controls = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: (width / 240).clamp(1.0, 1.4),
+      child: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  filters,
+                  _options(context, split: true),
+                  if (!pin) _summary(context, split: true),
+                ],
+              ),
+            ),
+          ),
+          if (pin)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: _summary(context, split: true),
+            ),
+        ],
+      ),
+    );
+    return SafeArea(
+      child: Row(
+        children: [
+          SizedBox(width: width, child: controls),
+          Expanded(
+            child: CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                if (!searching)
+                  SliverToBoxAdapter(
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.25,
+                      child: _selectionActions(context, split: true),
+                    ),
+                  ),
+                _results(true, 8, split: true),
+                if (searching && (itemCount > 0 || selection.count > 0))
+                  SliverToBoxAdapter(
+                    child: _selectionActions(context, split: true),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _results(bool compact, double bottom, {bool split = false}) {
     if (loading || failed || itemCount == 0) {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 4, 16, bottom),
+          padding: EdgeInsets.fromLTRB(
+            split ? 4 : 16,
+            4,
+            split ? 10 : 16,
+            bottom,
+          ),
           child: loading
               ? const Center(child: HyperProgress())
               : _emptyState(compact),
@@ -164,7 +256,7 @@ class QuickExportView extends StatelessWidget {
       );
     }
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottom),
+      padding: EdgeInsets.fromLTRB(split ? 4 : 16, 4, split ? 10 : 16, bottom),
       sliver: SliverList.builder(
         itemCount: itemCount,
         itemBuilder: (context, index) {
@@ -228,11 +320,15 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
-  Widget _selectionActions(BuildContext context, {bool pinned = false}) {
+  Widget _selectionActions(
+    BuildContext context, {
+    bool pinned = false,
+    bool split = false,
+  }) {
     final theme = Theme.of(context);
     final canSelect = !loading && !failed && itemCount > 0;
     final actions = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: split ? 6 : 16),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -251,6 +347,12 @@ class QuickExportView extends StatelessWidget {
                 onPressed: canSelect ? onInvert : null,
                 child: const Text('反选'),
               ),
+              if (split)
+                HyperIconAction(
+                  tooltip: '清空选择',
+                  onPressed: selection.count == 0 ? null : onClear,
+                  icon: const HyperIcon(Icons.clear_rounded, size: 19),
+                ),
             ],
           ),
           Text(
@@ -276,7 +378,14 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
-  Widget _options(BuildContext context) {
+  Widget _remark() => ExportRemarkField(
+    title: '$material备注',
+    value: remark,
+    compact: true,
+    onChanged: onRemark,
+  );
+
+  Widget _options(BuildContext context, {bool split = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -302,12 +411,7 @@ class QuickExportView extends StatelessWidget {
                   ),
                 ),
               ),
-            ExportRemarkField(
-              title: '$material备注',
-              value: remark,
-              compact: true,
-              onChanged: onRemark,
-            ),
+            if (!split) _remark(),
           ],
         ),
         if (remark != null)
@@ -326,7 +430,7 @@ class QuickExportView extends StatelessWidget {
     );
   }
 
-  Widget _summary(BuildContext context) {
+  Widget _summary(BuildContext context, {bool split = false}) {
     final theme = Theme.of(context);
     final selected = selection.count > 0;
     final label = '已选 ${selection.count} ${selection.unit}';
@@ -353,6 +457,45 @@ class QuickExportView extends StatelessWidget {
         ),
       ),
     );
+    final ready = selected && !exporting && !loading && !failed;
+    if (split) {
+      return Row(
+        children: [
+          Expanded(
+            flex: 6,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height < 350 ? 48 : 80,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [count, amount],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 5,
+            child: HyperAction(
+              semanticLabel: '导出$material',
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              onPressed: ready ? onExport : null,
+              child: exporting
+                  ? const HyperProgress()
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('导出$material'),
+                    ),
+            ),
+          ),
+        ],
+      );
+    }
     final clear = HyperIconAction(
       tooltip: '清空选择',
       onPressed: onClear,
@@ -363,9 +506,7 @@ class QuickExportView extends StatelessWidget {
       isFullWidth: true,
       isDense: true,
       height: 48,
-      onPressed: selected && !exporting && !loading && !failed
-          ? onExport
-          : null,
+      onPressed: ready ? onExport : null,
       isLoading: exporting,
     );
     return LayoutBuilder(
@@ -444,6 +585,12 @@ class QuickExportFilters<T extends Enum> extends StatelessWidget {
   final VoidCallback pickDates, clearDates;
   final DateTime? start, end;
 
+  Widget get calendar => HyperIconAction(
+    onPressed: pickDates,
+    icon: const HyperIcon(Icons.date_range_rounded),
+    tooltip: '日期筛选',
+  );
+
   @override
   Widget build(BuildContext context) {
     final startLabel = start == null ? '' : DateFormatter.formatDisplay(start!);
@@ -481,15 +628,13 @@ class QuickExportFilters<T extends Enum> extends StatelessWidget {
                 onSubmitted: onSearch,
               ),
             ),
-            const SizedBox(width: 8),
-            HyperIconAction(
-              onPressed: pickDates,
-              icon: const HyperIcon(Icons.date_range_rounded),
-              tooltip: '日期筛选',
-            ),
+            if (!QuickExportView.splitLayout(context)) ...[
+              const SizedBox(width: 8),
+              calendar,
+            ],
           ],
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: QuickExportView.splitLayout(context) ? 4 : 10),
         HyperSegments<T>(
           options: choices,
           selected: filter,

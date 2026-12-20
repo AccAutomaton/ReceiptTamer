@@ -23,6 +23,9 @@ class ExportRemarkField extends StatelessWidget {
   final bool compact;
 
   Future<void> _edit(BuildContext context) async {
+    // 旋转或软键盘可能使同一页的备注入口在顶栏和正文间移动。
+    // 结果属于发起编辑的页面，不依赖某一个入口是否仍挂载。
+    final page = ModalRoute.of(context);
     var draft = value ?? '';
     final result = await showDialog<String>(
       context: context,
@@ -58,7 +61,7 @@ class ExportRemarkField extends StatelessWidget {
         ],
       ),
     );
-    if (context.mounted && result != null) {
+    if (result != null && (page?.isActive ?? context.mounted)) {
       onChanged(result.isEmpty ? null : result);
     }
   }

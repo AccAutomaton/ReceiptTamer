@@ -27,6 +27,7 @@ class HyperBar extends StatelessWidget implements PreferredSizeWidget {
     this.leading,
     this.actions = const [],
     this.backgroundColor,
+    this.compact = false,
     this.foregroundColor,
     this.systemOverlayStyle,
   });
@@ -35,12 +36,13 @@ class HyperBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? leading;
   final List<Widget> actions;
   final Color? backgroundColor;
+  final bool compact;
   final Color? foregroundColor;
   final SystemUiOverlayStyle? systemOverlayStyle;
 
-  static const _gap = 7.0;
+  double get _gap => compact ? 2 : 7;
   @override
-  Size get preferredSize => const Size.fromHeight(
+  Size get preferredSize => Size.fromHeight(
     MiuixTopAppBarDefaults.smallTopAppBarCenterHeight + 2 * _gap,
   );
 
@@ -140,7 +142,7 @@ class HyperBar extends StatelessWidget implements PreferredSizeWidget {
       child: ColoredBox(
         color: backgroundColor ?? Colors.transparent,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: _gap),
+          padding: EdgeInsets.symmetric(vertical: _gap),
           child: HyperBarTools(
             fill: foregroundColor == Colors.white
                 ? const Color(0xA6202022)
