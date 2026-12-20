@@ -152,6 +152,41 @@ void main() {
     expect(session.contextCount, 0);
   });
 
+  test('缓存路径被复用时按原件摘要从本批回执与保留草稿恢复顺序和同名文件', () async {
+    final dir = await Directory.systemTemp.createTemp('rewind-parts-');
+    addTearDown(() => dir.delete(recursive: true));
+    final old = await File('${dir.path}/bill.png').writeAsString('unrelated');
+    final committed = await File(
+      '${dir.path}/rt_ledger.png',
+    ).writeAsString('saved');
+    final pending = await File(
+      '${dir.path}/pending.png',
+    ).writeAsString('review');
+    final firstHash = await intakeDigest(pending.path);
+    final secondHash = await intakeDigest(committed.path);
+    record(
+      'both',
+      files: [
+        AssistantAttachment(old.path).recorded(firstHash),
+        AssistantAttachment('${dir.path}/folder/bill.png').recorded(secondHash),
+      ],
+    );
+    final point = RewindPoint(session, 0);
+    final history = [
+      _Entry('both', 1, path: committed.path, hash: secondHash),
+      _Entry('other', 2, path: pending.path, hash: firstHash),
+    ];
+    final retained = [AssistantAttachment(pending.path).recorded(firstHash)];
+    final found = await point.recover(history, pending: retained);
+    expect(found.map((f) => f.name), ['bill.png', 'bill.png']);
+    expect(found.map((f) => f.path), [pending.path, committed.path]);
+    expect(found.map((f) => f.expectedHash), [firstHash, secondHash]);
+    expect((await point.recover(history)).single.path, committed.path);
+    await pending.writeAsString('changed');
+    await committed.writeAsString('changed');
+    expect(await point.recover(history, pending: retained), isEmpty);
+  });
+
   test('原始缓存丢失时从同批次恢复文件，校验摘要并排除其他会话的附件', () async {
     final dir = await Directory.systemTemp.createTemp('rewind-check-');
     addTearDown(() => dir.delete(recursive: true));

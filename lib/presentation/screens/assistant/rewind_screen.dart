@@ -31,6 +31,7 @@ class RewindScreen extends StatefulWidget {
     required this.onRestore,
     required this.hasDraft,
     this.onNotifications,
+    this.retainedFiles,
     this.initialKeep,
     this.conversation = false,
     this.batch,
@@ -41,6 +42,7 @@ class RewindScreen extends StatefulWidget {
   final void Function(String, List<AssistantAttachment>) onRestore;
   final bool hasDraft;
   final VoidCallback? onNotifications;
+  final Iterable<AssistantAttachment> Function()? retainedFiles;
   final int? initialKeep;
   final bool conversation;
   final String? batch;
@@ -187,7 +189,10 @@ class _RewindScreenState extends State<RewindScreen> {
     }
     if (!mounted) return;
     final files = restore
-        ? await point.recover(history)
+        ? await point.recover(
+            history,
+            pending: widget.retainedFiles?.call() ?? const [],
+          )
         : const <AssistantAttachment>[];
     if (!mounted) return;
     final changed =

@@ -55,6 +55,23 @@ void main() {
       ),
   ];
 
+  test('回退后重新处理保留原文件名，摘要变化的恢复副本不能送进新任务', () async {
+    final task = await prepare();
+    final original = task.recordedFiles(files).first;
+    final recovery = await File(
+      p.join(root.path, 'rt_held.png'),
+    ).writeAsString('first');
+    files = [
+      original.recorded(original.expectedHash!, copyPath: recovery.path),
+    ];
+    final repeated = await prepare();
+    expect(repeated.files.single.name, '外卖订单.png');
+    expect(repeated.sha256At(0), task.sha256At(0));
+    await recovery.writeAsString('replaced');
+    await expectLater(prepare(), rejected);
+    expect(await store.pending(ledger), hasLength(2));
+  });
+
   test('同名文件使用独立副本，冷启动核对会保留草稿但不继承路径和授权', () async {
     final task = await prepare();
     expect(task.generation, 1);

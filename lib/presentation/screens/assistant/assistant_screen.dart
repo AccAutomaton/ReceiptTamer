@@ -157,6 +157,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 batch: batch,
                 conversation: conversation,
                 hasDraft: _draft.text.isNotEmpty || _files.isNotEmpty,
+                retainedFiles: () =>
+                    _tasks.pending.expand((t) => t.recordedFiles()),
                 onRestore: (text, files) {
                   if (!mounted) return;
                   setState(() {
@@ -327,6 +329,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ? resume.turn
         : _session.reserveTurn();
     var committed = false;
+    var originals = files;
     try {
       await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
@@ -335,6 +338,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             request: text,
             resume: resume,
             links: links,
+            onPrepared: (prepared) => originals = prepared,
             onSaved: (receipt) {
               if (!mounted ||
                   committed ||
@@ -347,7 +351,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 turn: turn,
                 batch: receipt.batch,
                 request: text,
-                files: files,
+                files: originals,
                 confirmation: [
                   '已自动保存 ${receipt.consumed.length} 份单据。',
                   if (receipt.links > 0) '按店铺授权关联了 ${receipt.links} 笔订单。',
@@ -381,7 +385,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 batch: batch,
                 confirmation: links == null ? null : "已确认发票关联，可在操作历史中撤销。",
                 request: text,
-                files: files,
+                files: originals,
               );
             },
           ),

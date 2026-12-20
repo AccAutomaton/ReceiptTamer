@@ -39,32 +39,64 @@ class RewindPoint {
     ];
   }
 
-  /// A picker cache can expire. Prefer the original and fill missing files
-  /// from current journal paths only after the journal transaction finishes.
-  Future<List<AssistantAttachment>> recover(List<JournalEntry> history) async {
+  /// Cache paths can disappear or be reused. Each receipt points back to the
+  /// original slots. The retained task may still own an unsaved part of a batch.
+  Future<List<AssistantAttachment>> recover(
+    List<JournalEntry> history, {
+    Iterable<AssistantAttachment> pending = const [],
+  }) async {
     final files = <AssistantAttachment>[];
     final hashes = <String>{};
-    Future<void> add(AssistantAttachment file, {String? expected}) async {
-      if (!file.supported || hashes.contains(expected)) return;
-      try {
-        final hash = await intakeDigest(file.path);
-        if (hash.isEmpty || expected != null && hash != expected) return;
-        if (hashes.add(hash)) files.add(file);
-      } on FileSystemException {
-        // Missing picker files are reported to the user, never recreated.
-      }
-    }
-
-    for (final file in target.files) {
-      await add(file);
-    }
-    if (target.batch != null && files.length < target.files.length) {
+    final copies = <String, List<String>>{};
+    if (target.batch != null) {
       for (final entry in history.reversed) {
         if (entry.batch == target.batch &&
             entry.path != null &&
             entry.hash != null) {
-          await add(AssistantAttachment(entry.path!), expected: entry.hash);
+          (copies[entry.hash!] ??= []).add(entry.path!);
         }
+      }
+    }
+    final held = <String, List<String>>{};
+    if (target.files.any((file) => file.expectedHash != null)) {
+      for (final file in pending) {
+        if (file.expectedHash case final hash?) {
+          (held[hash] ??= []).add(file.path);
+        }
+      }
+    }
+
+    Future<bool> add(AssistantAttachment file) async {
+      final expected = file.expectedHash;
+      if (!file.supported) return false;
+      if (hashes.contains(expected)) return true;
+      try {
+        final hash = await intakeDigest(file.path);
+        if (hash.isEmpty || expected != null && hash != expected) return false;
+        if (hashes.add(hash)) files.add(file.recorded(hash));
+        return true;
+      } on FileSystemException {
+        return false;
+      }
+    }
+
+    for (final file in target.files) {
+      if (await add(file)) continue;
+      final expected = file.expectedHash;
+      if (expected == null) {
+        // A legacy receipt with a single original is unambiguous.
+        if (target.files.length == 1 && copies.length == 1) {
+          await add(
+            file.recorded(
+              copies.keys.single,
+              copyPath: copies.values.single.first,
+            ),
+          );
+        }
+        continue;
+      }
+      for (final path in [...?copies[expected], ...?held[expected]]) {
+        if (await add(file.recorded(expected, copyPath: path))) break;
       }
     }
     return files;

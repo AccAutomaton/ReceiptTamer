@@ -17,10 +17,28 @@ typedef ReceiptPrefill = ({
 /// A local picker result. Pass this object only as route extra, never as
 /// a URL parameter, a system share, or part of the chat payload.
 class AssistantAttachment {
-  const AssistantAttachment(this.path) : _invoice = null, _fields = null;
+  const AssistantAttachment(this.path)
+    : _invoice = null,
+      _fields = null,
+      _originalName = null,
+      expectedHash = null;
+
+  AssistantAttachment._recorded(
+    this.path,
+    this._originalName,
+    this.expectedHash,
+  ) : _invoice = null,
+      _fields = null;
+
+  /// Preserve the user's filename even if a receipt has to supply the bytes.
+  /// Field approvals do not carry over to a new attempt.
+  AssistantAttachment recorded(String hash, {String? copyPath}) =>
+      AssistantAttachment._recorded(copyPath ?? path, name, hash);
 
   AssistantAttachment.reviewed(IntakeDraft draft)
     : path = draft.path,
+      _originalName = null,
+      expectedHash = draft.hash.isEmpty ? null : draft.hash,
       _invoice = draft.isInvoice,
       _fields = draft.multiple || draft.hash.isEmpty
           ? null
@@ -47,7 +65,9 @@ class AssistantAttachment {
 
   final String path;
 
-  String get name => p.basename(path);
+  final String? _originalName;
+  final String? expectedHash;
+  String get name => _originalName ?? p.basename(path);
   bool get isPdf => p.extension(path).toLowerCase() == '.pdf';
   bool get supported =>
       extensions.any((ext) => p.extension(path).toLowerCase() == '.$ext');

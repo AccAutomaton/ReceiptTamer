@@ -43,13 +43,11 @@ class AssistantTask {
     required List<AssistantAttachment> files,
     required List<String> hashes,
     required List<IntakeDraft> drafts,
-    required int epoch,
-    String? predecessor,
-  }) : _predecessor = predecessor,
-       files = List.unmodifiable(files),
+    required this._epoch,
+    this._predecessor,
+  }) : files = List.unmodifiable(files),
        drafts = List.unmodifiable(drafts),
-       _hashes = List.unmodifiable(hashes),
-       _epoch = epoch {
+       _hashes = List.unmodifiable(hashes) {
     if (!_uuid.hasMatch(id) ||
         ledger.trim().isEmpty ||
         branch.trim().isEmpty ||
@@ -84,6 +82,13 @@ class AssistantTask {
   final String? _predecessor;
 
   String sha256At(int index) => _hashes[index];
+
+  List<AssistantAttachment> recordedFiles([
+    List<AssistantAttachment>? originals,
+  ]) => [
+    for (final (i, copy) in files.indexed)
+      (originals?[i] ?? copy).recorded(sha256At(i)),
+  ];
 
   /// In-memory outcome shared by every route observing the same worker.
   /// The manifest remains recoverable until its receipt has been reconciled.
@@ -348,7 +353,10 @@ class TaskStore {
     } finally {
       await output.close();
     }
-    if (await intakeDigest(target.path) != digest.toString()) throw _badFile;
+    if (input.expectedHash != null && input.expectedHash != digest.toString() ||
+        await intakeDigest(target.path) != digest.toString()) {
+      throw _badFile;
+    }
     return digest.toString();
   }
 

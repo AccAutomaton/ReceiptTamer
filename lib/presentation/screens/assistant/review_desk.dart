@@ -34,6 +34,7 @@ class ReviewDesk extends StatefulWidget {
     required this.files,
     required this.request,
     required this.onConsumed,
+    required this.onPrepared,
     required this.branch,
     required this.turn,
     required this.onCommitted,
@@ -44,6 +45,7 @@ class ReviewDesk extends StatefulWidget {
   final List<AssistantAttachment> files;
   final String request;
   final ValueChanged<String> onConsumed, onCommitted;
+  final ValueChanged<List<AssistantAttachment>> onPrepared;
   final String branch;
   final int turn;
   final AssistantTask? resume;
@@ -90,6 +92,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     try {
       final originals = widget.files;
       final consume = widget.onConsumed;
+      final prepared = widget.onPrepared;
       final saved = widget.onSaved;
       final owner = ProviderScope.containerOf(context, listen: false);
       final routeContext = context;
@@ -106,6 +109,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
           saved?.call(receipt);
         },
         onReady: (task) {
+          prepared(task.recordedFiles(originals));
           if (previous == null) {
             for (final file in originals) {
               consume(file.path);
