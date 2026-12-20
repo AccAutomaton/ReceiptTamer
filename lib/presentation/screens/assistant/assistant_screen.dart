@@ -24,6 +24,7 @@ import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layou
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/merchant_name.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
@@ -610,10 +611,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
           : Text(
               '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal([batch])}',
             ),
-      detail: Text(
+      detail: MerchantName(
         _billNames(batch),
         maxLines: batches.length == 1 ? 2 : null,
-        overflow: batches.length == 1 ? TextOverflow.ellipsis : null,
       ),
       trailing: const HyperIcon(Icons.chevron_right_rounded),
       onTap: () => _review('核对已保存发票的关联', const [], links: batch),

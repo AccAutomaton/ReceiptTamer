@@ -8,11 +8,52 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/presentation/widgets/common/ledger_month_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/common/merchant_name.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_ledger_row.dart';
 import 'package:receipt_tamer/presentation/widgets/order/order_ledger_row.dart';
 
+import 'goldens/harness/ledger_golden_harness.dart' show loadLedgerGoldenFonts;
+
 void main() {
+  testWidgets('长商户名换行不丢字、不缩小字号或增加行数', (tester) async {
+    await tester.runAsync(loadLedgerGoldenFonts);
+    const em = 16.0;
+    final theme = AppTheme.lightTheme;
+    final style = theme.textTheme.titleMedium!.copyWith(fontSize: em);
+    for (final (name, width, count) in [
+      ('江畔园区店餐饮有限公司', 161.0, 2),
+      ('云帆健康轻食餐饮管理有限公司滨江软件产业园区东门店', 199.0, 3),
+      ('云帆健康轻食餐饮管理中心（滨江软件产业园区东门店）', 199.0, 3),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                child: MerchantName(name, style: style),
+              ),
+            ),
+          ),
+        ),
+      );
+      final label = find.text(name);
+      final paragraph = tester.renderObject<RenderParagraph>(label);
+      final lines = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: name.length),
+      );
+      expect(lines, hasLength(count), reason: name);
+      expect(
+        lines.last.right - lines.last.left,
+        greaterThanOrEqualTo(4 * em),
+        reason: name,
+      );
+      expect(tester.widget<Text>(label).style!.fontSize, em);
+    }
+  });
+
   group('账页日期', () {
     test('优先使用合法业务日期', () {
       final result = DateFormatter.resolveLedgerDate(

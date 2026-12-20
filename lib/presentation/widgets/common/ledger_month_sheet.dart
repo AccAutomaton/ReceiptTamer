@@ -7,6 +7,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import '../../hyper/hyper_icon.dart';
 import '../../hyper/hyper_press.dart';
 import '../ledger_mark.dart';
+import 'merchant_name.dart';
 
 enum LedgerRelationTone { neutral, linked, action }
 
@@ -885,7 +886,7 @@ class LedgerEntryRow extends StatelessWidget {
         final rowInset = landscape ? 8.0 : 13.0;
         final lineHeight =
             MediaQuery.textScalerOf(context).scale(titleSize) * titleHeight;
-        final identity = Text(
+        final identity = MerchantName(
           title,
           style: theme.textTheme.titleMedium?.copyWith(
             fontSize: titleSize,
