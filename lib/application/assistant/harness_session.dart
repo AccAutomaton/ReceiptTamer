@@ -113,9 +113,23 @@ class HarnessSession extends ChangeNotifier {
     _emit();
   }
 
+  bool get canClearContext =>
+      !busy && !loading && entries.lastOrNull?.kind != 'clear';
+
   Future<void> clearContext() async {
-    if (busy || loading) return;
-    _add(await _history.append('clear', '已手动清除上下文'));
+    if (!canClearContext) return;
+    final epoch = _epoch;
+    loading = true;
+    _emit();
+    try {
+      final marker = await _history.append('clear', '已手动清除上下文');
+      if (epoch == _epoch) _add(marker);
+    } finally {
+      if (epoch == _epoch) {
+        loading = false;
+        _emit();
+      }
+    }
   }
 
   Future<void> rewind(ChatEntry point, int lastId) async {

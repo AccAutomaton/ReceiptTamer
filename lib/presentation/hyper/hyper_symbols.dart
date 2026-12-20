@@ -69,6 +69,23 @@ abstract final class HyperSymbols {
       ..close()
       ..addOval(Rect.fromCircle(center: const Offset(12, 13.3), radius: 3.55)),
   );
+  static final eraser = _symbol(
+    'Eraser',
+    () => Path()
+      ..moveTo(7.1, 20.4)
+      ..lineTo(3.3, 16.6)
+      ..quadraticBezierTo(1.8, 15.1, 3.3, 13.6)
+      ..lineTo(13.3, 3.6)
+      ..quadraticBezierTo(14.9, 2, 16.5, 3.6)
+      ..lineTo(20.8, 7.9)
+      ..quadraticBezierTo(22.3, 9.4, 20.8, 10.9)
+      ..lineTo(11.3, 20.4)
+      ..close()
+      ..moveTo(7, 9.9)
+      ..lineTo(14.4, 17.3)
+      ..moveTo(11.3, 20.4)
+      ..lineTo(21.2, 20.4),
+  );
   static final calendar = _symbol(
     'Calendar',
     () => Path()

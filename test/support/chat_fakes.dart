@@ -31,11 +31,18 @@ class MemoryChat extends ChatHistory {
 
 class ChatModel extends DeepSeekAdapter {
   String? connection = 'test';
+  ModelProviderConfig provider = const ModelProviderConfig();
+
+  void selectModel(ModelProviderConfig value) {
+    provider = value;
+    notifyListeners();
+  }
+
   final requests = <List<Map<String, Object?>>>[];
   final replies = <ChatData>[];
   @override
   Future<DeepSeekAccount> account() async =>
-      DeepSeekAccount(connectionId: connection);
+      DeepSeekAccount(connectionId: connection, provider: provider);
   @override
   Future<ChatData> agentTurn({
     required String connectionId,

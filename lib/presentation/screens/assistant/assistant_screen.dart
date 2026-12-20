@@ -21,7 +21,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_alert_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
@@ -201,11 +201,36 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _clear() async {
-    if (!_free) return;
+    if (!_free || !_session.canClearContext) return;
     _inputFocus.unfocus();
-    setState(() => _day = null);
+    final generation = LedgerCoordinator.generation;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => GlassAlertDialog(
+        title: const Text('确认清除上下文？'),
+        content: const Text('助手不再引用之前的对话。\n聊天记录和账本都会保留。'),
+        actions: [
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('取消'),
+          ),
+          HyperAction(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        generation != LedgerCoordinator.generation) {
+      return;
+    }
     try {
       await _session.clearContext();
+      if (!mounted || generation != LedgerCoordinator.generation) return;
+      setState(() => _day = null);
       _bottom();
     } catch (_) {
       if (mounted) AppNotice.warning(context, '未能清除上下文');
@@ -218,6 +243,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final first = _session.entries.firstOrNull?.time ?? current;
     final date = await showHyperDatePicker(
       context: context,
+      title: '聊天记录',
       firstDate: DateTime(first.year, first.month, 1),
       lastDate: current,
       initialDate: _day ?? current,
@@ -364,6 +390,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
               final day =
                   index == 0 ||
                   !DateUtils.isSameDay(entries[index - 1].time, entry.time);
+              // Earlier versions allowed repeated clears. Keep the stored
+              // timeline intact, including the first marker on each date.
+              if (!day &&
+                  entry.kind == 'clear' &&
+                  entries[index - 1].kind == 'clear') {
+                return const SizedBox.shrink();
+              }
               return Column(
                 key: ValueKey(entry.id),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -399,57 +432,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _header({bool compact = false}) {
     final scheme = Theme.of(context).colorScheme;
     final connected = _session.connected;
-    final free = _free;
-    const caption = '模型供应商';
+    final caption = connected ? _session.account!.provider.modelLabel : '模型供应商';
     final narrow = compact || MediaQuery.sizeOf(context).width <= 375;
     final gap = narrow ? 4.0 : 8.0;
-    final side = compact
-        ? 80.0
-        : narrow
-        ? 90.0
-        : 102.0;
     final surface = AppEntityTokens.fillFor(context).withValues(alpha: .80);
-    Widget action(String label, VoidCallback? onPressed, Widget content) =>
-        SizedBox(
-          width: side,
-          child: HyperAction(
-            tone: HyperTone.secondary,
-            onPressed: onPressed,
-            semanticLabel: label,
-            backgroundColor: surface,
-            foregroundColor: scheme.onSurface,
-            padding: EdgeInsets.symmetric(
-              horizontal: narrow ? 6 : 10,
-              vertical: 10,
-            ),
-            radius: 24,
-            child: FittedBox(fit: BoxFit.scaleDown, child: content),
-          ),
-        );
     return HyperBarTools(
       ink: scheme.onSurface,
       fill: surface,
       child: Row(
         children: [
-          if (compact)
-            HyperIconAction(
-              tooltip: '按日期查找',
-              onPressed: _calendar,
-              icon: const HyperIcon(Icons.calendar_today_outlined),
-            )
-          else
-            action(
-              '按日期查找',
-              _calendar,
-              const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HyperIcon(Icons.calendar_today_outlined, size: 18),
-                  SizedBox(width: 6),
-                  Text('按日期'),
-                ],
-              ),
-            ),
+          HyperIconAction(
+            tooltip: '按日期查找',
+            onPressed: _calendar,
+            icon: const HyperIcon(Icons.calendar_today_outlined),
+          ),
           SizedBox(width: gap),
           Expanded(
             child: Center(
@@ -471,35 +467,40 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     vertical: 10,
                   ),
                   radius: 24,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (connected) ...[
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: scheme.primary,
-                            ),
-                            child: const SizedBox.square(dimension: 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (connected) ...[
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: scheme.primary,
                           ),
-                          const SizedBox(width: 8),
-                        ],
-                        const Text(caption),
-                        if (!narrow) ...[
-                          const SizedBox(width: 7),
-                          const HyperIcon(Icons.expand_more_rounded, size: 16),
-                        ],
+                          child: const SizedBox.square(dimension: 7),
+                        ),
+                        const SizedBox(width: 8),
                       ],
-                    ),
+                      Flexible(
+                        child: Text(
+                          caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      const HyperIcon(Icons.expand_more_rounded, size: 16),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
           SizedBox(width: gap),
-          action('清除上下文', free ? _clear : null, const Text('清除上下文')),
+          HyperIconAction(
+            tooltip: '清除上下文',
+            onPressed: _free && _session.canClearContext ? _clear : null,
+            icon: const HyperIcon(Icons.format_clear),
+          ),
         ],
       ),
     );

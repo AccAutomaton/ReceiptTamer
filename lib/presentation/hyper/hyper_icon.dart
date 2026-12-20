@@ -120,6 +120,7 @@ class HyperIcon extends StatelessWidget {
       Icons.hourglass_bottom => os.stopwatch,
       Icons.open_in_new || Icons.open_in_new_rounded => os.forward,
       Icons.rule_folder_outlined => os.tasks,
+      Icons.format_clear => HyperSymbols.eraser,
       Icons.cleaning_services_outlined => os.delete,
       Icons.sync_problem => os.report,
       Icons.cloud_off ||

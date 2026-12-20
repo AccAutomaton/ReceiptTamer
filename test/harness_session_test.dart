@@ -173,12 +173,16 @@ void main() {
     expect(model.summaries, 1);
     expect(jsonEncode(model.prompts.last), contains('曾经处理过一张发票'));
     expect(jsonEncode(model.prompts.last), isNot(contains('历史文字0')));
-    await session.clearContext();
+    await Future.wait([session.clearContext(), session.clearContext()]);
+    expect(session.canClearContext, isFalse);
     session.dispose();
     session = HarnessSession(model, journal);
     await session.ready;
+    expect(session.canClearContext, isFalse);
+    await session.clearContext();
     expect(session.entries.where((e) => e.boundary), hasLength(2));
     await session.send('新的问题', []);
+    expect(session.canClearContext, isTrue);
     expect(jsonEncode(model.prompts.last), isNot(contains('历史文字')));
     expect(jsonEncode(model.prompts.last), isNot(contains('曾经处理过')));
   });

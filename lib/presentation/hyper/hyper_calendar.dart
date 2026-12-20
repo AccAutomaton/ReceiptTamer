@@ -16,6 +16,7 @@ Future<DateTime?> showHyperDatePicker({
   required DateTime firstDate,
   required DateTime lastDate,
   DateTime? initialDate,
+  String? title,
 }) {
   final start = DateUtils.dateOnly(firstDate);
   final end = DateUtils.dateOnly(lastDate);
@@ -23,6 +24,7 @@ Future<DateTime?> showHyperDatePicker({
   return showDialog<DateTime>(
     context: context,
     builder: (_) => _CalendarDialog(
+      title: title,
       start: start,
       end: end,
       initial: initial.isBefore(start)
@@ -39,7 +41,9 @@ class _CalendarDialog extends StatefulWidget {
     required this.start,
     required this.end,
     required this.initial,
+    this.title,
   });
+  final String? title;
   final DateTime start;
   final DateTime end;
   final DateTime initial;
@@ -135,16 +139,32 @@ class _CalendarDialogState extends State<_CalendarDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final selection = Text(
+      _typing ? '输入日期' : DateFormatter.formatDisplayWithWeekday(_date),
+      textAlign: TextAlign.start,
+      style: widget.title == null
+          ? null
+          : Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+    );
     return GlassAlertDialog(
       titlePadding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
       contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       title: Row(
         children: [
           Expanded(
-            child: Text(
-              _typing ? '输入日期' : DateFormatter.formatDisplayWithWeekday(_date),
-              textAlign: TextAlign.start,
-            ),
+            child: widget.title == null
+                ? selection
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title!),
+                      const SizedBox(height: 4),
+                      selection,
+                    ],
+                  ),
           ),
           HyperIconAction(
             tooltip: _typing ? '显示日历' : '手动输入日期',

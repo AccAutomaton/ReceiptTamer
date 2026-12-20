@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -57,6 +59,27 @@ void main() {
     }
   });
 
+  testWidgets('顶栏两侧只显示图标，模型名随选择更新，缺少展示名时回退 ID', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await open(tester, scale: 1.5);
+    expect(find.text('按日期'), findsNothing);
+    expect(find.text('清除上下文'), findsNothing);
+    expect(find.text('模型供应商'), findsNothing);
+    expect(find.text(DeepSeekAdapter.modelId), findsOneWidget);
+    const name = '供应商返回的模型名称 · 长名称也保留完整读屏文本';
+    chat.selectModel(
+      const ModelProviderConfig(model: 'flash', displayName: name),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(name), findsOneWidget);
+    expect(find.bySemanticsLabel(name), findsOneWidget);
+    expect(find.byTooltip('按日期查找').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('清除上下文').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('欢迎页快捷提问保留原草稿，重复点按不追加也不自动发送', (tester) async {
     await open(tester);
     await tester.enterText(input, '午餐');
@@ -84,7 +107,16 @@ void main() {
     expect(find.text('发给 DeepSeek？'), findsNothing);
     expect(find.byTooltip('操作历史'), findsNothing);
     expect(find.byTooltip('新对话'), findsNothing);
-    await tester.tap(find.text('清除上下文'));
+    final clear = find.byTooltip('清除上下文');
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(find.text('确认清除上下文？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('已手动清除上下文'), findsNothing);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除'));
     await tester.pumpAndSettle();
     final divider = find.text('已手动清除上下文');
     expect(divider, findsOneWidget);
@@ -93,15 +125,47 @@ void main() {
       closeTo(tester.getCenter(find.byType(AssistantScreen)).dx, 1),
     );
     expect(find.text('把昨天的报销情况整理一下'), findsOneWidget);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(find.text('确认清除上下文？'), findsNothing);
+    expect(divider, findsOneWidget);
     final calendar = find.bySemanticsLabel('按日期查找');
     expect(calendar, findsOneWidget);
     await tester.tap(calendar);
     await tester.pumpAndSettle();
+    expect(find.text('聊天记录'), findsOneWidget);
     expect(find.text('确定'), findsOneWidget);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     expect(find.text('回到最新'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('旧清除标记仅合并同日相邻项，跨日或有消息间隔时仍显示', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 980);
+    addTearDown(tester.view.reset);
+    final first = DateTime(2026, 1, 2), second = DateTime(2026, 1, 3);
+    const body = '已手动清除上下文';
+    final history = MemoryChat([
+      ChatEntry(1, first, 'clear', body, {}),
+      ChatEntry(2, first, 'clear', body, {}),
+      ChatEntry(3, second, 'clear', body, {}),
+      ChatEntry(4, second, 'user', '新消息', {}),
+      ChatEntry(5, second, 'clear', body, {}),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: AssistantScreen(adapter: chat, history: history),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(body), findsNWidgets(3));
+    await tester.tap(find.byTooltip('清除上下文'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认清除上下文？'), findsNothing);
+    expect(history.rows, hasLength(5));
   });
 
   testWidgets('加号先弹出并排的拍照、照片与文件，取消后保留草稿', (tester) async {
