@@ -45,20 +45,19 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
-        home: Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: AssistantScreen(
-              adapter: chat,
-              pickFiles: () async => const [
-                AssistantAttachment('/cache/private.pdf'),
-                AssistantAttachment('/cache/order.PNG'),
-                AssistantAttachment('/cache/private.pdf'),
-              ],
-            ),
-          ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: AssistantScreen(
+          adapter: chat,
+          pickFiles: () async => const [
+            AssistantAttachment('/cache/private.pdf'),
+            AssistantAttachment('/cache/order.PNG'),
+            AssistantAttachment('/cache/private.pdf'),
+          ],
         ),
       ),
     );
@@ -221,12 +220,15 @@ void main() {
     expect(find.text('请检查差额'), findsOneWidget);
     chat.answer = () async => '核对配送费';
     await send(tester, '怎么核对？');
+    expect(find.text('请检查网络'), findsNothing);
     await tester.tap(find.text('仅发送本条'));
     await tester.pumpAndSettle();
     expect(find.text('核对配送费'), findsOneWidget);
     expect(chat.requests.last, hasLength(2));
     await send(tester, '还有呢？');
-    await tester.tap(find.text('同时发送最近 1 轮对话'));
+    await tester.tap(find.text('对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('带 1 轮发送'));
     await tester.pumpAndSettle();
     expect(chat.requests.last.skip(1).map((m) => m['content']), [
       '怎么核对？',
@@ -238,6 +240,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(chat.requests.last, hasLength(2));
     expect(chat.requests.last.last['content'], '单独发送');
+  });
+
+  testWidgets('可先核对发送原文。对话范围排除本机查账，切换范围及取消均不发送', (tester) async {
+    await open(tester);
+    await send(tester, '草拟邮件');
+    await tester.tap(find.text('仅发送本条'));
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '打开第二笔');
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    await send(tester, '换个说法');
+    await tester.tap(find.text('对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('assistant_text_preview')));
+    await tester.pumpAndSettle();
+    expect(find.text('发送文字'), findsOneWidget);
+    final preview = find
+        .ancestor(of: find.byTooltip('关闭预览'), matching: find.byType(Column))
+        .first;
+    Finder inPreview(String text) =>
+        find.descendant(of: preview, matching: find.text(text));
+    expect(inPreview('草拟邮件'), findsOneWidget);
+    expect(inPreview('请先核对配送费。'), findsOneWidget);
+    expect(inPreview('打开第二笔'), findsNothing);
+    expect(inPreview('换个说法'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭预览'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查账'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('最多请求 4 次'), findsOneWidget);
+    expect(find.textContaining('匿名引用'), findsOneWidget);
+    expect(find.text('查账并发送'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(chat.requests, hasLength(1));
+    await send(tester, '换个说法');
+    expect(find.text('仅发送本条'), findsOneWidget);
+    expect(find.text('查账并发送'), findsNothing);
+  });
+
+  test('对话预览只含最近六轮普通消息，内容变化后旧的授权失效', () async {
+    final session = AssistantSession(chat);
+    addTearDown(session.dispose);
+    await session.refresh();
+    Future<bool> ask(String text) => session.send(
+      approvedConnection: session.connectionId!,
+      text: text,
+      includeContext: false,
+    );
+    for (var i = 1; i <= 7; i++) {
+      expect(await ask('问题 $i'), isTrue);
+    }
+    final approved = session.recentContext;
+    expect(approved.map((t) => t.question), [
+      for (var i = 2; i <= 7; i++) '问题 $i',
+    ]);
+    expect(await session.answerLocally('打开第二笔'), isTrue);
+    expect(session.recentContext, approved);
+    expect(await ask('新问题'), isTrue);
+    expect(
+      await session.send(
+        approvedConnection: session.connectionId!,
+        text: '继续',
+        includeContext: true,
+        approvedHistory: approved,
+      ),
+      isFalse,
+    );
+    expect(chat.requests, hasLength(8));
+    expect(session.problem, contains('对话已更改'));
+  });
+
+  testWidgets('短横屏能同时核对正文、授权范围和费用，切换查账不会直接发送', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await open(tester);
+    await send(tester, '请帮我核对最近几笔开销');
+    expect(
+      find.byKey(const ValueKey('assistant_text_preview')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.textContaining('可能计费').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('查账'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('匿名引用').hitTestable(), findsOneWidget);
+    expect(find.text('查账并发送').hitTestable(), findsOneWidget);
+    expect(chat.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('小屏大字默认仅发本条，切换查账后保留确认及取消入口', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 648);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await open(tester, scale: 1.85);
+    await send(tester, '请帮我仔细检查下之前列出的所有支出，哪些可以一起提交？');
+    expect(find.text('仅发送本条').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('查账'));
+    await tester.pumpAndSettle();
+    expect(find.text('查账并发送').hitTestable(), findsOneWidget);
+    final details = tester.getRect(find.textContaining('匿名引用'));
+    expect(details.bottom, lessThan(tester.getTopLeft(find.text('查账并发送')).dy));
+    expect(details.top, greaterThan(0));
+    expect(find.text('取消').hitTestable(), findsOneWidget);
+    expect(chat.requests, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('附件停留本机，不能把 PDF 当订单，发送后仍可逐份移除', (tester) async {
@@ -277,7 +388,7 @@ void main() {
     expect(find.text('本机查询'), findsOneWidget);
     expect(chat.requests, isEmpty);
     await send(tester, '发票怎么整理？');
-    expect(find.textContaining('同时发送最近'), findsNothing);
+    expect(find.text('对话'), findsNothing);
     await tester.tap(find.text('仅发送本条'));
     await tester.pumpAndSettle();
     expect(chat.requests.single, hasLength(2));
@@ -319,12 +430,14 @@ void main() {
     );
     chat.notifyListeners();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('同时发送最近 1 轮对话'));
+    await tester.tap(find.text('对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('带 1 轮发送'));
     await tester.pumpAndSettle();
     expect(chat.requests, hasLength(1));
     expect(find.text('连接已更改，请重新确认发送。'), findsOneWidget);
     await send(tester, '再问一次');
-    expect(find.textContaining('同时发送最近'), findsNothing);
+    expect(find.text('对话'), findsNothing);
     await tester.tap(find.text('仅发送本条'));
     await tester.pumpAndSettle();
     expect(chat.requests.last, hasLength(2));

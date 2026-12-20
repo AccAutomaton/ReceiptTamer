@@ -27,6 +27,7 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
+import 'assistant_authorization.dart';
 import 'assistant_conversation.dart';
 import 'pair_review_card.dart';
 import 'review_desk.dart';
@@ -530,34 +531,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return;
     }
     _asking = true;
-    final count = _session.contextCount;
-    final choice = await showGlassContentBottomSheet<_TextScope>(
+    final recent = _session.recentContext;
+    final choice = await showGlassContentBottomSheet<TextScope>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
-      builder: (sheet) => _DecisionSheet(
-        title: '发给 ${provider.label}？',
-        description:
-            '模型 ${provider.model}\n${provider.endpoint}/chat/completions\n\n'
-            '聊天只发送所选文字。选择只读查账后，模型供应商还会收到本轮查询的日期、金额、数量和匿名引用，最多请求 4 次，可能产生费用。附件不会发送。',
-        primary: '仅发送本条',
-        onPrimary: () => Navigator.pop(sheet, _TextScope.current),
-        extra: Column(
-          children: [
-            if (count > 0)
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: () => Navigator.pop(sheet, _TextScope.recent),
-                child: Text('同时发送最近 $count 轮对话'),
-              ),
-            HyperAction(
-              tone: HyperTone.text,
-              onPressed: () => Navigator.pop(sheet, _TextScope.ledger),
-              icon: const HyperIcon(Icons.manage_search_rounded),
-              child: const Text('仅本轮允许只读查账'),
-            ),
-          ],
-        ),
+      builder: (sheet) => AssistantAuthorization(
+        provider: provider,
+        text: text,
+        recent: recent,
       ),
     );
     _asking = false;
@@ -572,8 +554,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       approvedConnection: connection,
       approvedProvider: provider,
       text: text,
-      includeContext: choice == _TextScope.recent,
-      withTools: choice == _TextScope.ledger,
+      includeContext: choice == TextScope.recent,
+      approvedHistory: recent,
+      withTools: choice == TextScope.ledger,
       files: files,
     );
     if (!mounted) return;
@@ -935,6 +918,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
                   readOnly: busy,
+                  onChanged: (_) => _session.dismissProblem(),
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
                   autocorrect: false,
@@ -1107,22 +1091,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 }
 
-enum _TextScope { current, recent, ledger }
-
 class _DecisionSheet extends StatelessWidget {
   const _DecisionSheet({
     required this.title,
     required this.description,
     required this.primary,
     required this.onPrimary,
-    this.extra,
   });
 
   final String title;
   final String description;
   final String primary;
   final VoidCallback onPrimary;
-  final Widget? extra;
 
   @override
   Widget build(BuildContext context) {
@@ -1139,7 +1119,6 @@ class _DecisionSheet extends StatelessWidget {
             Text(description, style: text.bodyLarge),
             const SizedBox(height: 24),
             HyperAction(onPressed: onPrimary, child: Text(primary)),
-            ?extra,
             HyperAction(
               tone: HyperTone.text,
               onPressed: () => Navigator.pop(context),

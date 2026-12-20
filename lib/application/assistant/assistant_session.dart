@@ -95,9 +95,18 @@ class AssistantSession extends ChangeNotifier {
 
   String? get pending => _pending;
   String? get problem => _problem;
-  List<AssistantTurn> get _ordinary =>
-      _turns.where((t) => !t.local && !t.usesLedger).toList();
-  int get contextCount => min(6, _ordinary.length);
+  List<AssistantTurn> get recentContext {
+    final ordinary = _turns.where((t) => !t.local && !t.usesLedger).toList();
+    return List.unmodifiable(ordinary.skip(max(0, ordinary.length - 6)));
+  }
+
+  int get contextCount => recentContext.length;
+
+  void dismissProblem() {
+    if (_problem == null) return;
+    _problem = null;
+    notifyListeners();
+  }
 
   Future<bool> answerLocally(
     String text, {
@@ -261,6 +270,7 @@ class AssistantSession extends ChangeNotifier {
     ModelProviderConfig? approvedProvider,
     required String text,
     required bool includeContext,
+    List<AssistantTurn>? approvedHistory,
     bool withTools = false,
     List<AssistantAttachment> files = const [],
   }) async {
@@ -271,6 +281,17 @@ class AssistantSession extends ChangeNotifier {
         provider == null ||
         approvedProvider != null && !_sameProvider(approvedProvider)) {
       _problem = '连接已更改，请重新确认发送。';
+      notifyListeners();
+      return false;
+    }
+    final recent = includeContext && !withTools
+        ? recentContext
+        : const <AssistantTurn>[];
+    if (includeContext &&
+        !withTools &&
+        approvedHistory != null &&
+        !listEquals(recent, approvedHistory)) {
+      _problem = '对话已更改，请重新确认发送。';
       notifyListeners();
       return false;
     }
@@ -285,11 +306,10 @@ class AssistantSession extends ChangeNotifier {
                   '你不能访问账本或附件，不能执行查询、录入、关联或导出。请勿声称已执行这些操作。'
                   '需要具体单据时，请提示用户在应用里核对。不要索取密钥。',
       },
-      if (includeContext && !withTools)
-        for (final turn in _ordinary.skip(_ordinary.length - contextCount)) ...[
-          {'role': 'user', 'content': turn.question},
-          {'role': 'assistant', 'content': turn.answer},
-        ],
+      for (final turn in recent) ...[
+        {'role': 'user', 'content': turn.question},
+        {'role': 'assistant', 'content': turn.answer},
+      ],
       {'role': 'user', 'content': question},
     ];
     final cancel = _cancel = Completer<void>();
