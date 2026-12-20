@@ -108,21 +108,7 @@ class InvoiceExportNotifier extends Notifier<InvoiceExportState> {
       final invoices = state.hasDateRange
           ? await _repository.getByDateRange(state.startDate!, state.endDate!)
           : await _repository.getAll();
-      final sortedInvoices = invoices.toList()
-        ..sort((left, right) {
-          final leftDate = DateFormatter.resolveLedgerDate(
-            businessDate: left.invoiceDate,
-            createdAt: left.createdAt,
-          );
-          final rightDate = DateFormatter.resolveLedgerDate(
-            businessDate: right.invoiceDate,
-            createdAt: right.createdAt,
-          );
-          if (leftDate == null && rightDate == null) return 0;
-          if (leftDate == null) return 1;
-          if (rightDate == null) return -1;
-          return rightDate.compareTo(leftDate);
-        });
+      final sortedInvoices = invoices.toList()..sort(_mostRecentFirst);
       final selectedInvoices = selectionSnapshot.isEmpty
           ? const <Invoice>[]
           : (await Future.wait(
@@ -217,15 +203,41 @@ class InvoiceExportNotifier extends Notifier<InvoiceExportState> {
     });
   }
 
+  static int _mostRecentFirst(Invoice left, Invoice right) {
+    final leftDate = DateFormatter.resolveLedgerDate(
+      businessDate: left.invoiceDate,
+      createdAt: left.createdAt,
+    );
+    final rightDate = DateFormatter.resolveLedgerDate(
+      businessDate: right.invoiceDate,
+      createdAt: right.createdAt,
+    );
+    if (leftDate != null && rightDate != null) {
+      final byDate = rightDate.compareTo(leftDate);
+      if (byDate != 0) return byDate;
+    } else if (leftDate != rightDate) {
+      return leftDate == null ? 1 : -1;
+    }
+    return (right.id ?? 0).compareTo(left.id ?? 0);
+  }
+
+  /// Replace the visible selection only. Ties follow the same order as the
+  /// ledger so the chosen set is predictable across refreshes.
   void selectHighestAmounts(int count) {
-    final selectable =
-        state.availableInvoices.where((invoice) {
-          final id = invoice.id;
-          return id != null && state.isSelectable(id);
-        }).toList()..sort(
-          (left, right) => right.totalAmount.compareTo(left.totalAmount),
-        );
-    _setSelection({for (final invoice in selectable.take(count)) invoice.id!});
+    if (state.isLoading || state.errorMessage != null || count < 1) return;
+    final selectable = state.availableInvoices.where((invoice) {
+      final id = invoice.id;
+      return id != null && state.isSelectable(id);
+    }).toList();
+    if (count > selectable.length) return;
+    selectable.sort((left, right) {
+      final byAmount = right.totalAmount.compareTo(left.totalAmount);
+      return byAmount != 0 ? byAmount : _mostRecentFirst(left, right);
+    });
+    _setSelection({
+      ...state.selectedInvoiceIds.difference(state.visibleInvoiceIds),
+      for (final invoice in selectable.take(count)) invoice.id!,
+    });
   }
 
   void clearSelection() => _setSelection(const <int>{});

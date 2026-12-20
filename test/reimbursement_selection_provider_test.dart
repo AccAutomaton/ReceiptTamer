@@ -77,6 +77,48 @@ void main() {
     expect(fixture.container.read(exportProvider).allSelectedIds, isEmpty);
   });
 
+  test('按金额快速筛选保留隐藏选择，排除未关联发票，同额优先新票和高编号', () async {
+    final fixture = _Fixture(
+      invoices: [
+        _invoice(101, '2026-07-07'),
+        _invoice(202, '2026-06-15'),
+        const Invoice(id: 3, totalAmount: 300, invoiceDate: '2026-06-05'),
+        const Invoice(id: 2, totalAmount: 300, invoiceDate: '2026-06-10'),
+        const Invoice(id: 4, totalAmount: 300, invoiceDate: '2026-06-10'),
+        const Invoice(id: 5, totalAmount: 400, invoiceDate: '2026-06-12'),
+      ],
+      orderIdsByInvoice: const {
+        101: {1},
+        202: {2},
+        3: {3},
+        2: {4},
+        4: {5, 6},
+      },
+    );
+    addTearDown(fixture.dispose);
+    final notifier = fixture.container.read(invoiceExportProvider.notifier);
+    await notifier.loadAvailableInvoices();
+    notifier.toggleSelection(101);
+    notifier.toggleSelection(202);
+    await notifier.setDateRange(DateTime(2026, 6), DateTime(2026, 6, 30));
+    InvoiceExportState current() =>
+        fixture.container.read(invoiceExportProvider);
+    for (final count in [-1, 0, 5]) {
+      notifier.selectHighestAmounts(count);
+      expect(current().selectedInvoiceIds, {101, 202});
+    }
+    notifier.selectHighestAmounts(1);
+    expect(current().selectedInvoiceIds, {101, 4});
+    expect(current().selectedOrderIds, {1, 5, 6});
+    expect(current().hiddenSelectedCount, 1);
+    expect(current().selectedTotal, 401);
+    notifier.selectHighestAmounts(2);
+    expect(current().selectedInvoiceIds, {101, 4, 2});
+    expect(current().selectedOrderIds, {1, 5, 6, 4});
+    await notifier.clearDateRange();
+    expect(current().selectedInvoiceIds, {101, 4, 2});
+  });
+
   test('发票日期筛选保留隐藏选择，金额与关联订单仍按完整选择计算', () async {
     final fixture = _Fixture(
       invoices: <Invoice>[

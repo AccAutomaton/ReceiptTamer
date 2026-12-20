@@ -32,6 +32,7 @@ import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/glass_surface.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
+import 'invoice_amount_dialog.dart';
 import 'saved_files_screen.dart';
 
 enum _ReimbursementExportBasis { orders, invoices }
@@ -321,6 +322,25 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     );
   }
 
+  Future<void> _selectHighest() async {
+    final before = ref.read(invoiceExportProvider);
+    final revision = ref.read(ledgerDataRevisionProvider);
+    if (before.isLoading || before.selectableCount == 0) return;
+    final count = await showDialog<int>(
+      context: context,
+      builder: (_) => InvoiceAmountDialog(available: before.selectableCount),
+    );
+    if (!mounted || count == null) return;
+    await _enqueueBasisOperation(_ReimbursementExportBasis.invoices, () async {
+      if (revision != ref.read(ledgerDataRevisionProvider) ||
+          !identical(before, ref.read(invoiceExportProvider))) {
+        AppNotice.warning(context, '发票列表已变化，请重新筛选');
+        return;
+      }
+      ref.read(invoiceExportProvider.notifier).selectHighestAmounts(count);
+    });
+  }
+
   Future<void> _showRules() async {
     final result = await showGlassContentBottomSheet<_ReimbursementExportBasis>(
       context: context,
@@ -393,6 +413,18 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         grouped: true,
       ),
       actions: [
+        if (split && _basis == _ReimbursementExportBasis.invoices) ...[
+          HyperTool(
+            symbol: MiuixIcons.os4.filter,
+            tooltip: '快速筛选',
+            persistent: true,
+            onPressed:
+                invoiceState.isLoading || invoiceState.selectableCount == 0
+                ? null
+                : _selectHighest,
+          ),
+          const SizedBox(width: 8),
+        ],
         HyperTool(
           symbol: MiuixIcons.os4.info,
           tooltip: '导出选择规则',
@@ -433,6 +465,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                 onChooseDate: _chooseDateRange,
                 onClearDate: _clearDateRange,
                 onClearSelection: _clearSelection,
+                onSelectHighest: split ? null : _selectHighest,
               ),
             ),
           ],
@@ -565,6 +598,7 @@ class _SelectionControls extends StatelessWidget {
     required this.onChooseDate,
     required this.onClearDate,
     required this.onClearSelection,
+    required this.onSelectHighest,
   });
 
   final _ReimbursementExportBasis basis;
@@ -577,6 +611,7 @@ class _SelectionControls extends StatelessWidget {
   final VoidCallback onChooseDate;
   final VoidCallback onClearDate;
   final VoidCallback onClearSelection;
+  final VoidCallback? onSelectHighest;
 
   @override
   Widget build(BuildContext context) {
@@ -645,8 +680,14 @@ class _SelectionControls extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context).scale(13);
-                final compact = constraints.maxWidth < 4 * (50 + 2.1 * scale);
+                final highest = !isOrderBasis && onSelectHighest != null;
+                final compact =
+                    constraints.maxWidth <
+                    4 * (50 + 2.1 * scale) + (highest ? 50 + 4.1 * scale : 0);
                 return Wrap(
+                  alignment: highest && !hasDate && compact
+                      ? WrapAlignment.spaceBetween
+                      : WrapAlignment.start,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     LedgerFilterChip(
@@ -678,6 +719,15 @@ class _SelectionControls extends StatelessWidget {
                       icon: compact ? null : Icons.clear_rounded,
                       onPressed: selectedCount == 0 ? null : onClearSelection,
                     ),
+                    if (highest)
+                      LedgerFilterChip(
+                        label: '快速筛选',
+                        compact: compact,
+                        icon: compact ? null : Icons.filter_list,
+                        onPressed: selectableCount == 0
+                            ? null
+                            : onSelectHighest,
+                      ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

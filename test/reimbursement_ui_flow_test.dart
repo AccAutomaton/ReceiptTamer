@@ -564,6 +564,63 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('快速筛选保留无效输入，可直接改正，刷新后拦截过期的选择', (tester) async {
+    _usePhoneViewport(tester);
+    final fixture = _Fixture(
+      orders: [_order(1, '2026-07-10'), _order(2, '2026-07-09')],
+      invoices: const [
+        Invoice(id: 12, invoiceDate: '2026-07-09', totalAmount: 20),
+        Invoice(id: 13, invoiceDate: '2026-07-10', totalAmount: 15),
+      ],
+      invoiceIdsByOrder: const {
+        1: {12},
+        2: {13},
+      },
+      orderIdsByInvoice: const {
+        12: {1},
+        13: {2},
+      },
+    );
+    await _openReimbursement(tester, fixture);
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('按发票导出');
+    await tap('快速筛选');
+    final input = find.byType(EditableText);
+    for (final invalid in ['', '0', '-1', '1.2', '0x1', '3']) {
+      await tester.enterText(input, invalid);
+      await tap('确定');
+      expect(find.text('请输入 1 至 2 的整数'), findsOneWidget);
+      expect(tester.widget<EditableText>(input).controller.text, invalid);
+      expect(
+        fixture.container.read(invoiceExportProvider).selectedInvoiceIds,
+        isEmpty,
+      );
+    }
+    await tester.enterText(input, '1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(fixture.container.read(invoiceExportProvider).selectedInvoiceIds, {
+      12,
+    });
+    expect(fixture.container.read(invoiceExportProvider).selectedOrderIds, {1});
+    await tap('快速筛选');
+    await tester.enterText(input, '2');
+    fixture.container.read(ledgerDataRevisionProvider.notifier).markChanged();
+    await tester.pumpAndSettle();
+    await tap('确定');
+    expect(
+      fixture.container.read(invoiceExportProvider).selectedInvoiceIds,
+      isEmpty,
+    );
+    expect(find.text('发票列表已变化，请重新筛选'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('矮横屏的合计不会盖住订单，分屏时合计可以随内容滚走', (tester) async {
     _usePhoneViewport(tester);
     tester.view.physicalSize = const Size(640, 320);
