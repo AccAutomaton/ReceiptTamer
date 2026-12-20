@@ -507,8 +507,92 @@ void main() {
     );
   });
 
+  testWidgets('独立清单退出后丢弃尚未完成的查询', (tester) async {
+    _usePhoneViewport(tester);
+    final fixture = _Fixture();
+    final router = await _openReimbursement(tester, fixture);
+    await tester.pumpAndSettle();
+    final gate = fixture.orders.nextLoadGate = Completer<void>();
+    unawaited(router.push<void>('/export/orders'));
+    await _pumpRoute(tester);
+    expect(fixture.orders.nextLoadGate, isNull);
+    router.pop();
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(ReimbursementPicker), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final invoices in [true, false]) {
     final kind = invoices ? '发票' : '订单';
+    testWidgets('独立选择$kind可另看详情，完成选择或返回不污染主清单', (tester) async {
+      _usePhoneViewport(tester);
+      final fixture = _Fixture(
+        orders: [_order(1, '2026-07-10'), _order(2, '2026-07-11')],
+        invoices: [_invoice(101, '2026-07-10'), _invoice(102, '2026-07-11')],
+        invoiceIdsByOrder: const {
+          1: {101},
+          2: {102},
+        },
+        orderIdsByInvoice: const {
+          101: {1},
+          102: {2},
+        },
+      );
+      final router = await _openReimbursement(tester, fixture);
+      if (invoices) {
+        await tester.tap(find.text('按发票导出'));
+        await tester.pumpAndSettle();
+      }
+      final first = invoices ? 101 : 1;
+      final second = first + 1;
+      final kindKey = invoices ? 'invoice' : 'order';
+      Finder row(int id) => find.byKey(ValueKey('reimbursement-$kindKey-$id'));
+      Set<int> selection(ProviderContainer scope) => invoices
+          ? scope.read(invoiceExportProvider).selectedInvoiceIds
+          : scope.read(exportProvider).allSelectedIds;
+      await tester.tap(row(first));
+      await tester.pumpAndSettle();
+      expect(selection(fixture.container), {first});
+
+      unawaited(router.push<void>('/export/${kindKey}s'));
+      await tester.pumpAndSettle();
+      final inner = ProviderScope.containerOf(
+        tester.element(find.byType(ReimbursementScreen).last),
+        listen: false,
+      );
+      expect(selection(inner), isEmpty);
+      expect(
+        find.byKey(const ValueKey('reimbursement-export-basis')),
+        findsNothing,
+      );
+      final details = find.descendant(
+        of: row(second),
+        matching: find.byTooltip('查看$kind详情'),
+      );
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/${kindKey}s/$second');
+      expect(selection(inner), isEmpty);
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(row(second));
+      await tester.pumpAndSettle();
+      expect(selection(inner), {second});
+      expect(selection(fixture.container), {first});
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExportOptionsScreen), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReimbursementPicker), findsNothing);
+      expect(selection(fixture.container), {first});
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('$kind 刷新失败不冒用旧清单，重试保留有效选择，换账本后清空', (tester) async {
       _usePhoneViewport(tester);
       final fixture = _Fixture(
@@ -1291,6 +1375,10 @@ class _FakeOrderRepository extends OrderRepository {
   }
 
   @override
+  Future<Order?> getById(int id) async =>
+      orders.where((o) => o.id == id).firstOrNull;
+
+  @override
   Future<int> getCount() async => orders.length;
 
   @override
@@ -1398,6 +1486,21 @@ class _FakeInvoiceRepository extends InvoiceRepository {
     }
     return null;
   }
+
+  @override
+  Future<List<int>> getOrderIdsForInvoice(int invoiceId) async =>
+      orderIdsByInvoice[invoiceId]?.toList() ?? [];
+
+  @override
+  Future<List<Invoice>> getByOrderId(
+    int orderId, {
+    int? limit,
+    int? offset,
+  }) async => invoices
+      .where(
+        (invoice) => orderIdsByInvoice[invoice.id]?.contains(orderId) ?? false,
+      )
+      .toList();
 
   @override
   Future<int> getCount() async => invoices.length;

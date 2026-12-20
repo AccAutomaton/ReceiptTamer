@@ -785,6 +785,7 @@ class LedgerEntryRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final Widget? leading;
+  final Widget? trailing;
   final LedgerMark mark;
   final bool showMonth;
 
@@ -801,6 +802,7 @@ class LedgerEntryRow extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.leading,
+    this.trailing,
     this.mark = LedgerMark.order,
     this.showMonth = false,
   });
@@ -812,131 +814,174 @@ class LedgerEntryRow extends StatelessWidget {
         : '$day 日${dateCaption == '日' ? '' : '，$dateCaption'}';
     final theme = Theme.of(context);
     final scale = AppTypography.accessibilityScaleOf(context);
-    return Semantics(
+    Widget semantics(Widget child) => Semantics(
+      container: true,
       button: onTap != null,
       selected: selected,
       label: '$date，$title，$subtitle，$amount，$relationLabel',
       onTap: onTap,
       onLongPress: onLongPress,
-      child: ExcludeSemantics(
-        child: Material(
-          color: selected
+      excludeSemantics: true,
+      child: child,
+    );
+    final layout = LayoutBuilder(
+      builder: (context, constraints) {
+        const actionWidth = 48.0;
+        final contentWidth =
+            constraints.maxWidth - (trailing == null ? 0 : actionWidth);
+        final stacked = contentWidth / scale < 295;
+        const titleSize = 16.0;
+        const titleHeight = 1.35;
+        const rowInset = 13.0;
+        final lineHeight =
+            MediaQuery.textScalerOf(context).scale(titleSize) * titleHeight;
+        final identity = Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontSize: titleSize,
+            fontWeight: FontWeight.w500,
+            height: titleHeight,
+          ),
+        );
+        // Long reference numbers use the entire line below the date and status.
+        final ownLine = !stacked && !showMonth && subtitle.length > 11;
+        final metadata = _buildMetadata(context, showReference: !ownLine);
+        final value = FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            amount,
+            maxLines: 1,
+            softWrap: false,
+            style: AppTypography.amount(
+              context,
+              fontSize: 18,
+            ).copyWith(height: 1.2),
+          ),
+        );
+        final state = _buildRelation(context);
+        final maxRight = (contentWidth * .32).clamp(74.0, 150.0);
+        final body = Padding(
+          padding: EdgeInsets.fromLTRB(
+            leading == null ? 14 : 5,
+            rowInset,
+            trailing == null || stacked ? 16 : 0,
+            rowInset,
+          ),
+          child: Row(
+            crossAxisAlignment: stacked
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            children: [
+              leading == null
+                  ? LedgerGlyph(mark)
+                  : SizedBox(
+                      width: 38,
+                      height: stacked && trailing != null
+                          ? lineHeight.clamp(24.0, double.infinity)
+                          : null,
+                      child: Center(child: leading!),
+                    ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (stacked) ...[
+                      if (trailing == null)
+                        identity
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(right: 32),
+                          child: identity,
+                        ),
+                      const SizedBox(height: 6),
+                      metadata,
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [value, state],
+                      ),
+                    ] else ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: identity),
+                          const SizedBox(width: 10),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: maxRight),
+                            child: value,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: metadata),
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: maxRight),
+                            child: state,
+                          ),
+                        ],
+                      ),
+                      if (ownLine) Text(subtitle, style: _detailStyle(context)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+        final surface = Material(
+          color: selected && (trailing == null || stacked)
               ? AppPalette.selectedFillFor(context)
               : Colors.transparent,
           child: HyperPress(
             onTap: onTap,
             onLongPress: onLongPress,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final stacked = constraints.maxWidth / scale < 295;
-                final identity = Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    height: 1.35,
-                  ),
-                );
-                // Long reference numbers use the entire line below the date and status.
-                final ownLine = !stacked && !showMonth && subtitle.length > 11;
-                final metadata = _buildMetadata(
-                  context,
-                  showReference: !ownLine,
-                );
-                final value = FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    amount,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: AppTypography.amount(
-                      context,
-                      fontSize: 18,
-                    ).copyWith(height: 1.2),
-                  ),
-                );
-                final state = _buildRelation(context);
-                final maxRight = (constraints.maxWidth * .32).clamp(
-                  74.0,
-                  150.0,
-                );
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    leading == null ? 14 : 5,
-                    13,
-                    16,
-                    13,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: stacked
-                        ? CrossAxisAlignment.start
-                        : CrossAxisAlignment.center,
-                    children: [
-                      leading == null
-                          ? LedgerGlyph(mark)
-                          : SizedBox(width: 38, child: Center(child: leading!)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (stacked) ...[
-                              identity,
-                              const SizedBox(height: 6),
-                              metadata,
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                alignment: WrapAlignment.spaceBetween,
-                                children: [value, state],
-                              ),
-                            ] else ...[
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: identity),
-                                  const SizedBox(width: 10),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: maxRight,
-                                    ),
-                                    child: value,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: metadata),
-                                  const SizedBox(width: 8),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: maxRight,
-                                    ),
-                                    child: state,
-                                  ),
-                                ],
-                              ),
-                              if (ownLine)
-                                Text(subtitle, style: _detailStyle(context)),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+            child: body,
           ),
-        ),
-      ),
+        );
+        if (trailing == null) return surface;
+        final entry = semantics(surface);
+        final action = SizedBox.square(dimension: actionWidth, child: trailing);
+        if (stacked) {
+          // Only the title needs to reserve room for the detail action on a
+          // narrow row. Dates, long numbers and amounts can use the full width.
+          return Stack(
+            children: [
+              entry,
+              Positioned(
+                top: (rowInset + (lineHeight - actionWidth) / 2).clamp(
+                  0.0,
+                  double.infinity,
+                ),
+                right: 0,
+                child: action,
+              ),
+            ],
+          );
+        }
+        return ColoredBox(
+          color: selected
+              ? AppPalette.selectedFillFor(context)
+              : Colors.transparent,
+          child: Row(
+            children: [
+              Expanded(child: entry),
+              action,
+            ],
+          ),
+        );
+      },
     );
+    return trailing == null ? semantics(layout) : layout;
   }
 
   TextStyle _detailStyle(BuildContext context) =>

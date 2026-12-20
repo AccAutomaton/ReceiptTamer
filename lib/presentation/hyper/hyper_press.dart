@@ -12,7 +12,6 @@ class HyperPress extends StatelessWidget {
     this.borderRadius,
     this.scale = 1,
     this.autofocus = false,
-    this.mergeSemantics = true,
   });
 
   final Widget child;
@@ -21,9 +20,6 @@ class HyperPress extends StatelessWidget {
   final BorderRadius? borderRadius;
   final double scale;
   final bool autofocus;
-
-  /// Set to false if the child contains a distinct action.
-  final bool mergeSemantics;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +43,6 @@ class HyperPress extends StatelessWidget {
       autofocus: autofocus,
       child: child,
     );
-    return mergeSemantics ? MergeSemantics(child: pressable) : pressable;
+    return MergeSemantics(child: pressable);
   }
 }

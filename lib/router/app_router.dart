@@ -14,9 +14,7 @@ import '../presentation/screens/invoices/invoices_screen.dart';
 import '../presentation/screens/invoices/invoice_detail_screen.dart';
 import '../presentation/screens/invoices/invoice_edit_screen.dart';
 import '../presentation/screens/invoices/order_selector_screen.dart';
-import '../presentation/screens/export/export_screen.dart';
 import '../presentation/screens/export/export_options_screen.dart';
-import '../presentation/screens/export/order_export_screen.dart';
 import '../presentation/screens/export/meal_proof_order_select_screen.dart';
 import '../presentation/screens/export/invoice_quick_select_screen.dart';
 import '../presentation/screens/export/reimbursement_screen.dart';
@@ -239,12 +237,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/export/invoices',
         name: 'export_invoices',
-        builder: (context, state) => const ExportScreen(),
+        builder: (context, state) => const ReimbursementPicker.invoices(),
       ),
       GoRoute(
         path: '/export/orders',
         name: 'export_orders',
-        builder: (context, state) => const OrderExportScreen(),
+        builder: (context, state) => const ReimbursementPicker.orders(),
       ),
       GoRoute(
         path: '/export/options',

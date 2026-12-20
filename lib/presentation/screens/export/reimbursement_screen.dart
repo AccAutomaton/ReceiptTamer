@@ -62,12 +62,34 @@ extension on _ReimbursementExportBasis {
   };
 }
 
+/// Standalone links keep their own date range and selection, even if the
+/// reimbursement tab is already in the navigation stack.
+class ReimbursementPicker extends StatelessWidget {
+  const ReimbursementPicker.orders({super.key})
+    : _basis = _ReimbursementExportBasis.orders;
+  const ReimbursementPicker.invoices({super.key})
+    : _basis = _ReimbursementExportBasis.invoices;
+
+  final _ReimbursementExportBasis _basis;
+
+  @override
+  Widget build(BuildContext context) => ProviderScope(
+    overrides: [
+      exportProvider.overrideWith(ExportNotifier.new),
+      invoiceExportProvider.overrideWith(InvoiceExportNotifier.new),
+    ],
+    child: ReimbursementScreen._fixed(_basis),
+  );
+}
+
 /// 报销材料选择页。
 ///
 /// 报销范围只由用户在本页勾选的记录决定；日期仅是可选列表筛选条件，
 /// 不会建立或保存固定分期。
 class ReimbursementScreen extends ConsumerStatefulWidget {
-  const ReimbursementScreen({super.key});
+  const ReimbursementScreen({super.key}) : _fixedBasis = null;
+  const ReimbursementScreen._fixed(this._fixedBasis);
+  final _ReimbursementExportBasis? _fixedBasis;
 
   @override
   ConsumerState<ReimbursementScreen> createState() =>
@@ -75,7 +97,9 @@ class ReimbursementScreen extends ConsumerStatefulWidget {
 }
 
 class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
-  _ReimbursementExportBasis _basis = _ReimbursementExportBasis.orders;
+  bool get _standalone => widget._fixedBasis != null;
+  late _ReimbursementExportBasis _basis =
+      widget._fixedBasis ?? _ReimbursementExportBasis.orders;
   final Set<_ReimbursementExportBasis> _loadedBases = {};
   final Map<_ReimbursementExportBasis, Future<void>> _basisOperationTails = {};
   final Set<_ReimbursementExportBasis> _queuedAutomaticReloads = {};
@@ -92,7 +116,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_ensureBasisLoaded(_ReimbursementExportBasis.orders));
+      unawaited(_ensureBasisLoaded(_basis));
     });
   }
 
@@ -180,7 +204,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   }
 
   void _changeBasis(_ReimbursementExportBasis basis) {
-    if (_basis == basis) return;
+    if (_standalone || _basis == basis) return;
     setState(() => _basis = basis);
     unawaited(_ensureBasisLoaded(basis));
   }
@@ -359,17 +383,20 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
               ),
             ),
             for (final option in _ReimbursementExportBasis.values)
-              HyperPreference(
-                key: ValueKey('reimbursement-basis-${option.name}'),
-                selected: option == _basis,
-                leading: HyperIcon(option.icon),
-                title: Text(option.label),
-                detail: Text(option.selectionRule),
-                trailing: option == _basis
-                    ? const HyperIcon(Icons.check_rounded)
-                    : null,
-                onTap: () => Navigator.pop(sheet, option),
-              ),
+              if (!_standalone || option == _basis)
+                HyperPreference(
+                  key: ValueKey('reimbursement-basis-${option.name}'),
+                  selected: !_standalone && option == _basis,
+                  leading: HyperIcon(option.icon),
+                  title: Text(option.label),
+                  detail: Text(option.selectionRule),
+                  trailing: !_standalone && option == _basis
+                      ? const HyperIcon(Icons.check_rounded)
+                      : null,
+                  onTap: _standalone
+                      ? null
+                      : () => Navigator.pop(sheet, option),
+                ),
           ],
         ),
       ),
@@ -382,7 +409,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     final orderState = ref.watch(exportProvider);
     final invoiceState = ref.watch(invoiceExportProvider);
     final size = MediaQuery.sizeOf(context);
-    final clearance = GlassNavigationBar.scrollClearance(context);
+    final clearance = _standalone
+        ? MediaQuery.viewPaddingOf(context).bottom + 12
+        : GlassNavigationBar.scrollClearance(context);
     final short =
         size.height <
         620 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 8;
@@ -398,8 +427,18 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       onChanged: _changeBasis,
     );
     return HyperFlow(
-      title: '报销',
-      leading: inToolbar
+      title: _standalone
+          ? (_basis == _ReimbursementExportBasis.orders ? '选择订单' : '选择发票')
+          : '报销',
+      leading: _standalone
+          ? HyperTool(
+              symbol: MiuixIcons.os4.back,
+              persistent: true,
+              tooltip: '返回',
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/export'),
+            )
+          : inToolbar
           ? SizedBox(
               width: (size.width * .4).clamp(192.0, 320.0),
               child: basisSelector,
@@ -447,7 +486,10 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         final controls = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!inToolbar) ...[basisSelector, const SizedBox(height: 4)],
+            if (!_standalone && !inToolbar) ...[
+              basisSelector,
+              const SizedBox(height: 4),
+            ],
             MediaQuery.withClampedTextScaling(
               maxScaleFactor: split && visibleHeight < 195
                   ? 1.24
@@ -545,12 +587,14 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                   fadeTop: false,
                   topMargin: EdgeInsets.zero,
                   topSpacing: 0,
-                  navigationGap: GlassNavigationBar.gap,
+                  navigationGap: _standalone ? 0 : GlassNavigationBar.gap,
                   bottomMargin: EdgeInsets.fromLTRB(
                     14,
                     0,
                     14,
-                    GlassNavigationBar.overlayMargin(context),
+                    _standalone
+                        ? 12
+                        : GlassNavigationBar.overlayMargin(context),
                   ),
                   top: short ? null : header,
                   bottom: inline ? null : bar,
@@ -1030,12 +1074,16 @@ class _OrderSelectionLedger extends StatelessWidget {
     final orderNumber = order.orderNumber.trim();
 
     return Opacity(
-      opacity: !selectable
-          ? 0.78
-          : state.isLoading
-          ? 0.72
-          : 1,
+      opacity: state.isLoading ? .72 : 1,
       child: LedgerEntryRow(
+        trailing: HyperIconAction(
+          tooltip: '查看订单详情',
+          icon: HyperIcon(
+            Icons.chevron_right_rounded,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+          onPressed: state.isLoading ? null : () => context.push('/orders/$id'),
+        ),
         key: ValueKey('reimbursement-order-$id'),
         leading: _SelectionIndicator(
           selected: selected,
@@ -1148,7 +1196,8 @@ class _InvoiceSelectionLedger extends StatelessWidget {
               totalLabel: '本月',
               totalAmount: '${group.items.length} 张',
               entries: [
-                for (final invoice in group.items) _buildInvoiceRow(invoice),
+                for (final invoice in group.items)
+                  _buildInvoiceRow(context, invoice),
               ],
             ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottomClearance)),
@@ -1157,7 +1206,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     );
   }
 
-  Widget _buildInvoiceRow(Invoice invoice) {
+  Widget _buildInvoiceRow(BuildContext context, Invoice invoice) {
     final id = invoice.id;
     if (id == null) return const SizedBox.shrink();
     final date = DateFormatter.resolveLedgerDate(
@@ -1171,12 +1220,18 @@ class _InvoiceSelectionLedger extends StatelessWidget {
     final invoiceNumber = invoice.invoiceNumber.trim();
 
     return Opacity(
-      opacity: !selectable
-          ? 0.78
-          : state.isLoading
-          ? 0.72
-          : 1,
+      opacity: state.isLoading ? .72 : 1,
       child: LedgerEntryRow(
+        trailing: HyperIconAction(
+          tooltip: '查看发票详情',
+          icon: HyperIcon(
+            Icons.chevron_right_rounded,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+          onPressed: state.isLoading
+              ? null
+              : () => context.push('/invoices/$id'),
+        ),
         key: ValueKey('reimbursement-invoice-$id'),
         leading: _SelectionIndicator(selected: selected, enabled: enabled),
         day: date?.day.toString().padLeft(2, '0') ?? '--',
