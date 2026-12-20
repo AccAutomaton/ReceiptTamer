@@ -49,9 +49,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final label in ['模型管理', '模型供应商']) {
-      expect(find.text(label).hitTestable(), findsOneWidget);
-    }
+    expect(find.text('模型管理').hitTestable(), findsOneWidget);
+    expect(find.text('模型供应商'), findsNothing);
     expect(
       tester.getBottomLeft(find.byType(ListView)).dy,
       lessThanOrEqualTo(296),

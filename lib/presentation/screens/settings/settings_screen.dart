@@ -16,7 +16,6 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/project_links.dart';
@@ -215,42 +214,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _identity(theme, short: short),
         SizedBox(height: short ? 6 : 16),
         _caption('模型与数据'),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final stacked =
-                constraints.maxWidth <
-                MediaQuery.textScalerOf(context).scale(17) * 10 + 88;
-            final models = _shortcut(
-              stacked: stacked,
-              short: short,
-              title: '模型管理',
-              hint: '本地识别、模型供应商和用量',
-              color: FeatureIcon.indigo,
-              icon: Icons.memory,
-              onTap: () => context.push('/settings/model-management'),
-            );
-            final providers = _shortcut(
-              stacked: stacked,
-              short: short,
-              title: '模型供应商',
-              hint: '连接、模型和用量',
-              color: FeatureIcon.blue,
-              icon: Icons.cloud_outlined,
-              onTap: () =>
-                  context.push('/settings/model-management?section=provider'),
-            );
-            if (stacked) return _group([models, providers]);
-            return Row(
-              children: [
-                Expanded(child: models),
-                const SizedBox(width: 12),
-                Expanded(child: providers),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 12),
         _group([
+          _row(
+            title: '模型管理',
+            hint: '本地识别、模型供应商和用量',
+            color: FeatureIcon.indigo,
+            icon: Icons.memory,
+            onTap: () => context.push('/settings/model-management'),
+          ),
           _row(
             title: '存储管理',
             hint: '存储占用、缓存与数据',
@@ -410,61 +381,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     textColor: Theme.of(context).colorScheme.onSurfaceVariant,
     insideMargin: const EdgeInsets.fromLTRB(13, 8, 12, 10),
   );
-
-  Widget _shortcut({
-    required bool stacked,
-    required bool short,
-    required String title,
-    required String hint,
-    required Color color,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    if (stacked || short) {
-      final row = _row(
-        title: title,
-        icon: icon,
-        color: color,
-        onTap: onTap,
-        hint: hint,
-      );
-      return stacked ? row : _group([row]);
-    }
-    final theme = Theme.of(context);
-    return MergeSemantics(
-      child: HyperTooltip(
-        message: hint,
-        child: AppCard(
-          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-          margin: EdgeInsets.zero,
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  FeatureIcon(icon, color: color, size: 38),
-                  const Spacer(),
-                  HyperIcon(
-                    Icons.chevron_right_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                    size: 18,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _group(List<Widget> children) => AppCard(
     padding: const EdgeInsets.symmetric(vertical: 4),

@@ -31,7 +31,7 @@
 | `quick_export_golden_test.dart` | 2 | 用餐证明和发票快捷导出 |
 | `receipt_details_golden_test.dart` | 6 | 订单、发票详情的金额、原件状态和关联明细 |
 | `receipt_editor_golden_test.dart` | 6 | 两类手工录入的全部字段、选择原件、识别和保存入口 |
-| `settings_golden_test.dart` | 3 | 设置分组、模型管理和供应商入口 |
+| `settings_golden_test.dart` | 3 | 设置分组、统一的模型管理入口 |
 
 ## 运行
 

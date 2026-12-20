@@ -35,7 +35,7 @@ void main() {
       await tester.settleLedgerGolden();
       expect(tester.takeException(), isNull);
       expect(find.text('模型管理'), findsOneWidget);
-      expect(find.text('模型供应商'), findsOneWidget);
+      expect(find.text('模型供应商'), findsNothing);
       await expectLater(
         find.byKey(ledgerGoldenBoundaryKey),
         matchesGoldenFile('baselines/settings-${variant.fileStem}.png'),
