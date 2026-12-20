@@ -622,6 +622,7 @@ class _InvoiceSelectorCard extends StatelessWidget {
             ? '发票 ${invoice.sellerName.isEmpty ? '未知商家' : invoice.sellerName}，点按选择，使用详情按钮查看详情'
             : '发票 ${invoice.sellerName.isEmpty ? '未知商家' : invoice.sellerName}，未关联订单，当前不可选择，可使用详情按钮查看详情',
         child: HyperPress(
+          mergeSemantics: false,
           onTap: isSelectable ? () => onChanged?.call(!isSelected) : null,
           borderRadius: BorderRadius.circular(AppRadii.card),
           child: Container(

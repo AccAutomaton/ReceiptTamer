@@ -480,7 +480,7 @@ class _SavedFilesScreenState extends State<SavedFilesScreen> {
                   : '${file.formattedSize} · $stamp',
               style: theme.textTheme.bodySmall,
             ),
-      trailing: HyperIconAction(
+      trailingAction: HyperIconAction(
         icon: const HyperIcon(Icons.share),
         onPressed: () => _shareFile(file),
         tooltip: '分享',

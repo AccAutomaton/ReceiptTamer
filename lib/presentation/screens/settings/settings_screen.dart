@@ -14,6 +14,7 @@ import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
@@ -207,15 +208,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
+    final short = PreferencePage.isCompact(context);
     return PreferencePage(
       title: '设置',
       children: [
-        _identity(theme),
-        const SizedBox(height: 16),
+        _identity(theme, short: short),
+        SizedBox(height: short ? 6 : 16),
         _caption('模型与数据'),
         LayoutBuilder(
           builder: (context, constraints) {
+            final stacked =
+                constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(17) * 10 + 88;
             final models = _shortcut(
+              stacked: stacked,
+              short: short,
               title: '模型管理',
               hint: '本地识别、模型供应商和用量',
               color: FeatureIcon.indigo,
@@ -223,6 +230,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               onTap: () => context.push('/settings/model-management'),
             );
             final providers = _shortcut(
+              stacked: stacked,
+              short: short,
               title: '模型供应商',
               hint: '连接、模型和用量',
               color: FeatureIcon.blue,
@@ -230,13 +239,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               onTap: () =>
                   context.push('/settings/model-management?section=provider'),
             );
-            if (constraints.maxWidth <
-                MediaQuery.textScalerOf(context).scale(17) * 10 + 88) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [models, const SizedBox(height: 10), providers],
-              );
-            }
+            if (stacked) return _group([models, providers]);
             return Row(
               children: [
                 Expanded(child: models),
@@ -325,7 +328,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Widget _identity(ThemeData theme) {
+  Widget _identity(ThemeData theme, {required bool short}) {
     final text = theme.textTheme;
     final update = HyperAction(
       tone: HyperTone.secondary,
@@ -350,14 +353,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: Row(
         children: [
-          HyperPress(
-            scale: .95,
+          Semantics(
+            container: true,
+            label: 'ReceiptTamer 图标',
+            button: true,
             onTap: _handleLogoTap,
-            borderRadius: BorderRadius.circular(21),
-            child: const MiuixSurface(
-              cornerRadius: 21,
-              color: Colors.white,
-              child: ReceiptIcon(size: 66, color: Color(0xFF006874)),
+            excludeSemantics: true,
+            child: HyperPress(
+              scale: .95,
+              onTap: _handleLogoTap,
+              borderRadius: BorderRadius.circular(21),
+              child: MiuixSurface(
+                cornerRadius: 21,
+                color: Colors.white,
+                child: ReceiptIcon(
+                  size: short ? 52 : 66,
+                  color: const Color(0xFF006874),
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 15),
@@ -399,41 +412,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   );
 
   Widget _shortcut({
+    required bool stacked,
+    required bool short,
     required String title,
     required String hint,
     required Color color,
     required IconData icon,
     required VoidCallback onTap,
   }) {
-    final theme = Theme.of(context);
-    return HyperTooltip(
-      message: hint,
-      child: AppCard(
-        padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-        margin: EdgeInsets.zero,
+    if (stacked || short) {
+      final row = _row(
+        title: title,
+        icon: icon,
+        color: color,
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                FeatureIcon(icon, color: color, size: 38),
-                const Spacer(),
-                HyperIcon(
-                  Icons.chevron_right_rounded,
-                  color: theme.colorScheme.onSurfaceVariant,
-                  size: 18,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w500,
+        hint: hint,
+      );
+      return stacked ? row : _group([row]);
+    }
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: HyperTooltip(
+        message: hint,
+        child: AppCard(
+          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+          margin: EdgeInsets.zero,
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  FeatureIcon(icon, color: color, size: 38),
+                  const Spacer(),
+                  HyperIcon(
+                    Icons.chevron_right_rounded,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    size: 18,
+                  ),
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -453,15 +480,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     required VoidCallback onTap,
     String? hint,
   }) {
-    final row = MiuixArrowPreference(
-      title: title,
-      insideMargin: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      startAction: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 6),
-        child: FeatureIcon(icon, color: color),
-      ),
-      onClick: onTap,
+    return HyperPreference(
+      title: Text(title),
+      tooltip: hint,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+      leading: FeatureIcon(icon, color: color),
+      trailing: const HyperIcon(Icons.chevron_right_rounded, size: 17),
+      onTap: onTap,
     );
-    return hint == null ? row : HyperTooltip(message: hint, child: row);
   }
 }

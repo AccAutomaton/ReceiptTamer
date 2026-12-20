@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,11 +7,87 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 void main() {
+  testWidgets('整行只提供一个命名的操作，末尾移除按钮与预览可分别触发', (tester) async {
+    final events = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              HyperPreference(
+                title: const Text('发票原件'),
+                tooltip: '预览或手动录入',
+                selected: true,
+                onTap: () => events.add('预览'),
+                trailingAction: HyperIconAction(
+                  tooltip: '移除发票',
+                  icon: const HyperIcon(Icons.close),
+                  onPressed: () => events.add('移除'),
+                ),
+              ),
+              HyperDisclosure(
+                title: const Text('导出详情'),
+                onExpansionChanged: (v) => events.add('展开 $v'),
+                children: const [Text('明细表')],
+              ),
+              HyperPress(
+                onTap: () => events.add('更多'),
+                child: const Text('查看更多'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // Match only nodes exported to the platform, ignoring merged descendants.
+    final targets = find.semantics
+        .byPredicate(
+          (s) =>
+              !s.isMergedIntoParent &&
+              s.getSemanticsData().hasAction(SemanticsAction.tap),
+        )
+        .evaluate();
+    SemanticsFinder action(String label) => find.semantics.byPredicate(
+      (s) => !s.isMergedIntoParent && s.getSemanticsData().label == label,
+    );
+    expect(
+      targets.map((s) => s.getSemanticsData().label),
+      unorderedEquals(['发票原件', '移除发票', '导出详情', '查看更多']),
+    );
+    final primary = action('发票原件');
+    expect(
+      primary.evaluate().single,
+      isSemantics(isSelected: true, hasTapAction: true),
+    );
+    expect(primary.evaluate().single.getSemanticsData().tooltip, '预览或手动录入');
+    final disclosure = action('导出详情');
+    expect(
+      disclosure.evaluate().single,
+      isSemantics(isExpanded: false, hasExpandedState: true),
+    );
+    for (final target in [
+      primary,
+      action('移除发票'),
+      disclosure,
+      action('查看更多'),
+    ]) {
+      tester.semantics.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(disclosure.evaluate().single, isSemantics(isExpanded: true));
+    expect(find.text('明细表'), findsOneWidget);
+    await tester.tap(find.byTooltip('移除发票'));
+    await tester.tap(find.text('发票原件'));
+    await tester.pumpAndSettle();
+    expect(events, ['预览', '移除', '展开 true', '更多', '移除', '预览']);
+  });
+
   testWidgets('读屏把工具键与相邻标题分开，文字按钮只有一个操作目标', (tester) async {
     var presses = 0;
     await tester.pumpWidget(

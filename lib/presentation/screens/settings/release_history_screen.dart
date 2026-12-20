@@ -149,15 +149,15 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
       ),
       body: SafeArea(
         top: false,
-        bottom: false,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: ScrollEdgeFog(
               fadeTopToTransparent: true,
               topHeight: 12,
-              showBottom: false,
-              child: _body(theme, MediaQuery.viewPaddingOf(context).bottom),
+              showBottom: MediaQuery.paddingOf(context).bottom > 0,
+              bottomHeight: 14,
+              child: _body(theme),
             ),
           ),
         ),
@@ -165,12 +165,12 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
     );
   }
 
-  Widget _body(ThemeData theme, double bottom) {
+  Widget _body(ThemeData theme) {
     if (_releases.isEmpty) {
       if (_pendingPage != null) return const Center(child: HyperProgress());
       return Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.only(top: 12, bottom: bottom + 12),
+          padding: const EdgeInsets.symmetric(vertical: 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -197,7 +197,7 @@ class _ReleaseHistoryScreenState extends State<ReleaseHistoryScreen> {
       child: ListView.builder(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottom),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         itemCount:
             _releases.length + (_nextPage != null || _error != null ? 1 : 0),
         itemBuilder: (context, i) {

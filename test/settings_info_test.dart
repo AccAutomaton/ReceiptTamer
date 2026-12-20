@@ -1,11 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show CachingAssetBundle;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_theme.dart';
 import 'package:receipt_tamer/presentation/screens/settings/info_screen.dart';
+import 'package:receipt_tamer/presentation/screens/settings/settings_screen.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 class _IntermittentBundle extends CachingAssetBundle {
   int calls = 0;
@@ -21,6 +24,44 @@ class _IntermittentBundle extends CachingAssetBundle {
 }
 
 void main() {
+  testWidgets('短横屏模型入口可直接点按，设置滚动区域避让系统手势条', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.viewPadding = tester.view.padding;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    PackageInfo.setMockInitialValues(
+      appName: 'ReceiptTamer',
+      packageName: 'app',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const HyperTheme(child: SettingsScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['模型管理', '模型供应商']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    expect(
+      tester.getBottomLeft(find.byType(ListView)).dy,
+      lessThanOrEqualTo(296),
+    );
+    await tester.scrollUntilVisible(find.text('在 GitHub 上查看'), 140);
+    await tester.pumpAndSettle();
+    expect(find.text('在 GitHub 上查看').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('开源信息可按组件和许可内容查找、展开和清除搜索', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

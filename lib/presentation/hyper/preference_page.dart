@@ -1,6 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/common/scroll_edge_fog.dart';
 import 'hyper_canvas.dart';
 import 'hyper_flow.dart';
 
@@ -19,11 +20,17 @@ class PreferencePage extends StatelessWidget {
   final Future<void> Function()? onRefresh;
   final Color tint;
 
+  static bool isCompact(BuildContext context) =>
+      MediaQuery.sizeOf(context).height < 500;
+
   @override
   Widget build(BuildContext context) {
+    final compact = isCompact(context);
+    final safe = MediaQuery.paddingOf(context);
     return Scaffold(
       body: HyperFlow(
         title: title,
+        pinContent: compact,
         background: HyperCanvas(grouped: true, tint: tint, height: 355),
         leading: ModalRoute.of(context)?.impliesAppBarDismissal == true
             ? HyperTool(
@@ -34,20 +41,34 @@ class PreferencePage extends StatelessWidget {
               )
             : null,
         onRefresh: onRefresh,
-        content: (context, top) => Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(
-                16,
-                top + 8,
-                16,
-                MediaQuery.viewPaddingOf(context).bottom + 28,
+        content: (context, top) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            safe.left,
+            compact ? top : 0,
+            safe.right,
+            safe.bottom,
+          ),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ScrollEdgeFog(
+                showTop: false,
+                showBottom: safe.bottom > 0,
+                bottomHeight: 14,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    compact ? 4 : top + 8,
+                    16,
+                    28,
+                  ),
+                  children: children,
+                ),
               ),
-              children: children,
             ),
           ),
         ),

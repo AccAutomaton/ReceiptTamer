@@ -1,8 +1,8 @@
-import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 
@@ -153,70 +153,46 @@ class GlassActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final leading = Padding(
-      padding: const EdgeInsetsDirectional.only(end: 7),
-      child: FeatureIcon(icon, color: color, size: 38),
+    final label = Text(
+      title,
+      style: const TextStyle(fontWeight: FontWeight.w500),
     );
-    const inset = EdgeInsets.symmetric(horizontal: 10, vertical: 12);
-    if (value == null) {
-      return MiuixArrowPreference(
-        title: title,
-        startAction: leading,
-        insideMargin: inset,
-        onClick: onTap,
-      );
-    }
-    // Give both strings their intrinsic widths before falling back to two
-    // rows. Independent flex columns can break both strings at the same time.
-    final detail = Text(
-      value!,
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-    );
-    return MiuixBasicComponent(
-      insideMargin: inset,
-      startAction: leading,
-      onClick: onTap,
-      role: MiuixBasicComponentRole.button,
-      content: [
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                title,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w500,
-                ),
+    final detail = value == null
+        ? null
+        : Text(
+            value!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          );
+    return HyperPreference(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      leading: FeatureIcon(icon, color: color, size: 38),
+      trailing: const HyperIcon(Icons.chevron_right_rounded, size: 17),
+      onTap: onTap,
+      // Keep a short label and value together if there is space for both.
+      title: detail == null
+          ? label
+          : SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  label,
+                  if (keepValueTogether)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: detail,
+                    )
+                  else
+                    detail,
+                ],
               ),
-              if (keepValueTogether)
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: detail,
-                )
-              else
-                detail,
-            ],
-          ),
-        ),
-      ],
-      endActions: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 5),
-          child: HyperIcon(
-            Icons.chevron_right,
-            size: 17,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+            ),
     );
   }
 }

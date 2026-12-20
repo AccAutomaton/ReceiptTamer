@@ -194,7 +194,6 @@ class _InfoScreenState extends State<InfoScreen> {
         ),
         body: SafeArea(
           top: false,
-          bottom: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
@@ -212,7 +211,8 @@ class _InfoScreenState extends State<InfoScreen> {
                   : document == null
                   ? const Center(child: HyperProgress())
                   : ScrollEdgeFog(
-                      showBottom: false,
+                      showBottom: MediaQuery.paddingOf(context).bottom > 0,
+                      bottomHeight: 14,
                       fadeTopToTransparent: true,
                       topHeight: 12,
                       child: widget.licenses
@@ -226,12 +226,7 @@ class _InfoScreenState extends State<InfoScreen> {
     },
   );
 
-  EdgeInsets get _padding => EdgeInsets.fromLTRB(
-    16,
-    12,
-    16,
-    MediaQuery.viewPaddingOf(context).bottom + 20,
-  );
+  static const _padding = EdgeInsets.fromLTRB(16, 12, 16, 20);
 
   Widget _policy(_Document document) {
     final theme = Theme.of(context);
@@ -315,7 +310,7 @@ class _InfoScreenState extends State<InfoScreen> {
               if (_query.isNotEmpty)
                 HyperPreference(
                   title: Text('$_query · ${matches.length} 项'),
-                  trailing: HyperIconAction(
+                  trailingAction: HyperIconAction(
                     tooltip: '清空搜索',
                     icon: const HyperIcon(Icons.close),
                     onPressed: () => _filter(''),
