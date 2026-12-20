@@ -22,6 +22,7 @@ import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
+import 'package:receipt_tamer/presentation/hyper/tab_header.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
@@ -258,7 +259,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('订单列表'), findsOneWidget);
+    expect(find.widgetWithText(TabHeader, '订单'), findsOneWidget);
     final navigation = tester.widget<GlassNavigationBar>(
       find.byType(GlassNavigationBar),
     );

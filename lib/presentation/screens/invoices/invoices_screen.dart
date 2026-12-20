@@ -28,7 +28,7 @@ class InvoicesScreen extends ConsumerWidget {
       source: repository,
       invoice: true,
       scoped: id != null,
-      title: shop == null || shop.isEmpty ? '发票列表' : '$shop 的发票',
+      title: shop == null || shop.isEmpty ? '发票' : '$shop 的发票',
       onAdd: () => context.push(
         id == null ? '/invoices/new' : '/invoices/new?orderId=$id',
       ),

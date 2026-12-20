@@ -443,7 +443,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('订单列表'), findsOneWidget);
+    expect(find.text('订单'), findsOneWidget);
     expect(find.widgetWithText(LedgerFilterChip, '月份'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(LedgerFilterChip, '月份'));
@@ -486,7 +486,7 @@ void main() {
     expect(find.byType(LedgerMonthSheetSliver), findsNWidgets(2));
   });
 
-  testWidgets('发票列表提供月份筛选并可从选中项恢复全部', (tester) async {
+  testWidgets('发票页提供月份筛选并可从选中项恢复全部', (tester) async {
     _setViewport(tester);
 
     await tester.pumpWidget(
@@ -501,7 +501,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('发票列表'), findsOneWidget);
+    expect(find.text('发票'), findsOneWidget);
     expect(find.widgetWithText(LedgerFilterChip, '月份'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(LedgerFilterChip, '未关联 0'));

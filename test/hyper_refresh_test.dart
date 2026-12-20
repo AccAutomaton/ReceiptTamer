@@ -105,7 +105,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: HyperFlow(
-              title: '订单列表',
+              title: '四字标题',
               mainTab: true,
               pinContent: pinned,
               actions: [
@@ -125,7 +125,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final title = tester.getRect(find.text('订单列表'));
+        final title = tester.getRect(find.text('四字标题'));
         final search = tester.getRect(find.byTooltip('搜索'));
         final filter = tester.getRect(find.byTooltip('筛选'));
         if (centered) {

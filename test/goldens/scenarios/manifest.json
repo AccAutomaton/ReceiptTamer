@@ -38,7 +38,7 @@
       "id": "02-orders",
       "kind": "route",
       "location": "/orders",
-      "title": "订单列表",
+      "title": "订单",
       "fixture": "ledger_july_redacted_v1",
       "states": ["ready", "initial-loading", "search-dialog", "filter-sheet", "month-filter", "clear-filter", "sticky-month", "empty", "error", "month-fast-scroll"]
     },
@@ -46,7 +46,7 @@
       "id": "03-invoices",
       "kind": "route",
       "location": "/invoices",
-      "title": "发票列表",
+      "title": "发票",
       "fixture": "ledger_july_redacted_v1",
       "states": ["ready", "initial-loading", "search-dialog", "filter-sheet", "month-filter", "clear-filter", "sticky-month", "order-filter", "empty", "error", "month-fast-scroll"]
     },

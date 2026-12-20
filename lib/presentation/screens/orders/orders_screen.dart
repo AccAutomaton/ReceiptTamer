@@ -18,7 +18,7 @@ class OrdersScreen extends ConsumerWidget {
     return LedgerList<Order>(
       source: repository,
       invoice: false,
-      title: '订单列表',
+      title: '订单',
       onAdd: () => context.push('/orders/new'),
       load: (filter) => switch (filter.kind) {
         LedgerFilterKind.all => repository.getAll(),
