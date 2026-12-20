@@ -3,10 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 
@@ -18,26 +16,18 @@ import '../../widgets/common/glass_alert_dialog.dart';
 import 'model_provider_editor.dart';
 import 'model_provider_usage.dart';
 
-/// Connecting an account does not change how the two entry forms work.
+/// The verified connection supplies both assistant and form recognition.
 class ModelProviderCard extends StatefulWidget {
   const ModelProviderCard({
     super.key,
     required this.adapter,
     required this.enabled,
-    required this.recognition,
-    required this.sendImages,
-    required this.onRecognitionChanged,
-    required this.onImagesChanged,
     required this.onConnectionChanged,
     required this.onBusy,
   });
 
   final DeepSeekAdapter adapter;
   final bool enabled;
-  final bool recognition;
-  final bool sendImages;
-  final ValueChanged<bool> onRecognitionChanged;
-  final ValueChanged<bool> onImagesChanged;
   final Future<void> Function() onConnectionChanged;
   final ValueChanged<bool> onBusy;
 
@@ -46,6 +36,8 @@ class ModelProviderCard extends StatefulWidget {
 }
 
 enum _Area { header, editor, keys, legacy }
+
+enum _Removal { revokeUploads, disconnect }
 
 class _ModelProviderCardState extends State<ModelProviderCard>
     with AutomaticKeepAliveClientMixin {
@@ -242,7 +234,8 @@ class _ModelProviderCardState extends State<ModelProviderCard>
   }
 
   Future<void> _confirmRemoval({required bool legacy}) async {
-    final confirmed = await showDialog<bool>(
+    final connectionId = legacy ? null : _account?.connectionId;
+    final action = await showDialog<_Removal>(
       context: context,
       builder: (dialogContext) => GlassAlertDialog(
         scrollable: true,
@@ -258,15 +251,26 @@ class _ModelProviderCardState extends State<ModelProviderCard>
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
+          if (connectionId != null)
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _Removal.revokeUploads),
+              child: const Text('仅撤销上传授权'),
+            ),
           HyperAction(
             backgroundColor: Theme.of(dialogContext).colorScheme.error,
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () => Navigator.pop(dialogContext, _Removal.disconnect),
             child: Text(legacy ? '删除' : '断开'),
           ),
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || action == null) return;
+    if (action == _Removal.revokeUploads) {
+      if (connectionId != null) await _revoke(connectionId);
+      return;
+    }
     await _run(
       legacy ? widget.adapter.removeLegacy : widget.adapter.disconnect,
       area: legacy ? _Area.legacy : _Area.keys,
@@ -395,7 +399,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
               ),
             ),
           ],
-        ], padBottom: !showEditor),
+        ], padding: EdgeInsets.fromLTRB(18, 18, 18, showEditor ? 0 : 18)),
         if (account != null && !editing) ...[
           if (provider.isDeepSeek) ...[
             const SizedBox(height: 12),
@@ -409,58 +413,6 @@ class _ModelProviderCardState extends State<ModelProviderCard>
           ),
           const SizedBox(height: 12),
           _group([
-            HyperToggleRow(
-              contentPadding: EdgeInsets.zero,
-              value: widget.recognition,
-              onChanged: _enabled ? widget.onRecognitionChanged : null,
-              title: const Text('用于订单和发票识别'),
-            ),
-            if (widget.recognition && account.supportsImages)
-              HyperToggleRow(
-                contentPadding: EdgeInsets.zero,
-                value: widget.sendImages,
-                onChanged: _enabled ? widget.onImagesChanged : null,
-                title: const Text('直接发送图片'),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HyperIcon(
-                    Icons.lock_outline_rounded,
-                    size: 17,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      [
-                        widget.recognition ? '云端识别已替代本地模型。' : '开启后云端识别将替代本地模型。',
-                        if (account.supportsImages && widget.sendImages)
-                          '授权后会发送原图，PDF 只发送文字。'
-                        else if (account.supportsImages)
-                          '只发送本机提取的文字。图片需另行授权，PDF 只发送文字。'
-                        else
-                          '只发送本机提取的文字。',
-                      ].join(),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: HyperAction(
-                tone: HyperTone.text,
-                onPressed: _enabled
-                    ? () => _revoke(account.connectionId!)
-                    : null,
-                child: const Text('撤销表单上传授权'),
-              ),
-            ),
-            const HyperDivider(),
             ?_feedback(_Area.keys),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -488,7 +440,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
                 ),
               ],
             ),
-          ]),
+          ], padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
         ],
         if (account != null && account.hasLegacy) ...[
           const SizedBox(height: 12),
@@ -531,10 +483,13 @@ class _ModelProviderCardState extends State<ModelProviderCard>
     );
   }
 
-  Widget _group(List<Widget> children, {bool padBottom = true}) => AppCard(
+  Widget _group(
+    List<Widget> children, {
+    EdgeInsets padding = const EdgeInsets.all(18),
+  }) => AppCard(
     semanticContainer: false,
     margin: EdgeInsets.zero,
-    padding: EdgeInsets.fromLTRB(18, 18, 18, padBottom ? 18 : 0),
+    padding: padding,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,

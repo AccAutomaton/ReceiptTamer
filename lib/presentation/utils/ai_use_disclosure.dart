@@ -83,7 +83,7 @@ Future<bool> confirmCloudUploadIfNeeded(
       destination.hasQuery ||
       destination.hasFragment ||
       (image && !config.cloud.isMultimodal)) {
-    AppNotice.warning(context, '请在模型管理中重新确认供应商和上传设置。');
+    AppNotice.warning(context, '请在模型管理中检查供应商连接和模型能力。');
     return false;
   }
 
@@ -105,7 +105,7 @@ Future<bool> confirmCloudUploadIfNeeded(
         '本次会把${_contentDescription(content)}发送到\n\n'
         '$endpoint\n${config.cloud.modelName}\n\n'
         '${_privacyDescription(content)}可能产生费用。\n\n'
-        '确认后，当前连接可继续识别订单和发票的${image ? "图片" : "文字"}。可在模型管理中撤销授权。',
+        '确认后，当前连接可继续识别订单和发票的${image ? "图片" : "文字"}。可在「断开连接」中仅撤销上传授权。',
       ),
       actions: [
         HyperAction(

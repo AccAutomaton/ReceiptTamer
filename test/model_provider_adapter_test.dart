@@ -204,7 +204,7 @@ void main() {
   });
 
   test(
-    'custom image requests require opt-in and respect provider restrictions',
+    'custom image capability follows reported modalities with a manual fallback',
     () async {
       List<String>? modalities;
       fx.intercept = (r) async => r.method == 'GET'
@@ -236,6 +236,10 @@ void main() {
       expect(restricted.supportsImages, isFalse);
       await expectLater(photo(restricted), rejected);
       expect(fx.requests.where((r) => r.method == 'POST'), hasLength(1));
+      modalities = ['text', 'image'];
+      final reported = await fx.adapter.configure(custom);
+      expect(reported.supportsImages, isTrue);
+      expect(await photo(reported), '答复');
     },
   );
 

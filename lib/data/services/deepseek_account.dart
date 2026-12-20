@@ -282,16 +282,6 @@ class _AccountStore {
     }
   }
 
-  bool recognitionAllowed(bool image) {
-    final config = LlmBackendConfig.readPreferences(
-      prefs.getString(LlmBackendConfig.preferenceKey),
-    );
-    return config['backendType'] == LlmBackendType.openAiCompatible.name &&
-        config['connectionId'] == id &&
-        (!image ||
-            (config['image'] == true && _data['supportsImages'] == true));
-  }
-
   Future<void> activate(
     String nextKey,
     ModelProviderConfig nextProvider,

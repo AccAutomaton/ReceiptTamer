@@ -5,8 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/llm_backend.dart';
 import 'deepseek_adapter.dart';
 
-/// Preferences store only the form's local selection and the opaque ID of the
-/// connected account the user opted in to. Changing credentials invalidates it.
+/// A verified connection supplies the recognition backend and image capability.
+/// Preferences only remember the local choice to restore after disconnection.
 class LlmConfigService {
   LlmConfigService({DeepSeekAdapter? adapter})
     : adapter = adapter ?? DeepSeekAdapter.instance;
@@ -21,6 +21,17 @@ class LlmConfigService {
       // A device storage problem must not block manual input or local MNN.
       account = const DeepSeekAccount();
     }
+    if (account.connected) {
+      return LlmBackendConfig(
+        backendType: LlmBackendType.openAiCompatible,
+        connectionId: account.connectionId,
+        cloud: OpenAiCompatibleConfig(
+          endpoint: account.provider.endpoint,
+          modelName: account.provider.model,
+          isMultimodal: account.supportsImages,
+        ),
+      );
+    }
     try {
       final data = LlmBackendConfig.readPreferences(
         prefs.getString(LlmBackendConfig.preferenceKey),
@@ -28,21 +39,10 @@ class LlmConfigService {
       final choice = LlmBackendTypeCodec.fromName(
         data['backendType'] as String?,
       );
-      final matches =
-          account.connected && account.connectionId == data['connectionId'];
       return LlmBackendConfig(
-        backendType: choice == LlmBackendType.openAiCompatible && !matches
-            ? LlmBackendType.unset
-            : choice,
-        connectionId: account.connectionId,
-        cloud: account.connected
-            ? OpenAiCompatibleConfig(
-                endpoint: account.provider.endpoint,
-                modelName: account.provider.model,
-                isMultimodal:
-                    matches && account.supportsImages && data['image'] == true,
-              )
-            : const OpenAiCompatibleConfig(),
+        backendType: choice == LlmBackendType.localMnn
+            ? LlmBackendType.localMnn
+            : LlmBackendType.unset,
       );
     } catch (_) {
       return const LlmBackendConfig();
@@ -58,22 +58,21 @@ class LlmConfigService {
     if (previous.containsKey('cloud') || previous.containsKey('cloudConfigs')) {
       await adapter.account();
     }
-    var method = config.backendType;
-    if (method == LlmBackendType.openAiCompatible) {
-      if (config.connectionId == null) {
-        method = LlmBackendType.unset;
-      } else if ((await adapter.account()).connectionId !=
-          config.connectionId) {
+    if (config.backendType == LlmBackendType.openAiCompatible &&
+        config.connectionId != null) {
+      if ((await adapter.account()).connectionId != config.connectionId) {
         throw const DeepSeekException('连接已变更，请重新确认');
       }
+      // A cloud snapshot must never replace the saved offline choice.
+      return;
     }
+    final local = config.backendType == LlmBackendType.localMnn;
     final ok = await prefs.setString(
       LlmBackendConfig.preferenceKey,
       jsonEncode({
         'schema': 2,
-        'backendType': method.name,
-        'connectionId': config.connectionId,
-        'image': config.cloud.isMultimodal && config.connectionId != null,
+        'backendType':
+            (local ? LlmBackendType.localMnn : LlmBackendType.unset).name,
       }),
     );
     if (!ok) {

@@ -27,13 +27,6 @@ void main() {
 
   Future<LlmBackendConfig> authorize(String key) async {
     final account = await fixture.adapter.connect(key);
-    final config = await settings.load();
-    await settings.save(
-      config.copyWith(
-        backendType: LlmBackendType.openAiCompatible,
-        cloud: config.cloud.copyWith(isMultimodal: true),
-      ),
-    );
     final grants = AiUseDisclosureService();
     for (final image in [false, true]) {
       await grants.rememberRecognitionConsent(

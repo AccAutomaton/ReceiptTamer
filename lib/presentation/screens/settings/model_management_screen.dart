@@ -110,10 +110,6 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     if (config.backendType == LlmBackendType.localMnn && !status.installed) {
       return config.copyWith(backendType: LlmBackendType.unset);
     }
-    if (config.backendType == LlmBackendType.openAiCompatible &&
-        config.connectionId == null) {
-      return config.copyWith(backendType: LlmBackendType.unset);
-    }
     return config;
   }
 
@@ -134,28 +130,24 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     }
   }
 
-  Future<void> _toggleBackend(LlmBackendType backendType, bool enabled) async {
-    if (enabled) {
-      if (backendType == LlmBackendType.localMnn &&
-          _modelStatus?.installed != true) {
-        await _showInstallOptions(enable: true);
-        return;
-      }
-      if (backendType == LlmBackendType.openAiCompatible &&
-          !_canEnableExternalModel()) {
-        return;
-      }
+  Future<void> _toggleLocalModel(bool enabled) async {
+    if (_llmConfig.connectionId != null) return;
+    if (enabled && _modelStatus?.installed != true) {
+      await _showInstallOptions(enable: true);
+      return;
     }
+    final previous = _llmConfig.backendType;
+    final next = enabled ? LlmBackendType.localMnn : LlmBackendType.unset;
+    await _saveConfig(_llmConfig.copyWith(backendType: next));
+    if (!mounted || _llmConfig.backendType != next) return;
+    await _syncLocalModelLifecycle(previous, next);
+  }
 
-    final previousType = _llmConfig.backendType;
-    final nextType = enabled
-        ? backendType
-        : _llmConfig.backendType == backendType
-        ? LlmBackendType.unset
-        : _llmConfig.backendType;
-    await _saveConfig(_llmConfig.copyWith(backendType: nextType));
-    if (!mounted || _llmConfig.backendType != nextType) return;
-    await _syncLocalModelLifecycle(previousType, nextType);
+  Future<void> _connectionChanged() async {
+    final previous = _llmConfig.backendType;
+    await _loadState();
+    if (!mounted || previous == _llmConfig.backendType) return;
+    await _syncLocalModelLifecycle(previous, _llmConfig.backendType);
   }
 
   Future<void> _syncLocalModelLifecycle(
@@ -170,18 +162,6 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     if (previousType == LlmBackendType.localMnn) {
       await llmService?.dispose();
     }
-  }
-
-  bool _canEnableExternalModel() {
-    if (_llmConfig.connectionId == null) {
-      AppNotice.warning(
-        context,
-        '请先配置模型供应商',
-        duration: const Duration(seconds: 4),
-      );
-      return false;
-    }
-    return true;
   }
 
   Future<void> _showInstallOptions({bool enable = false}) async {
@@ -213,7 +193,7 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
           return;
         }
         if (enable || _llmConfig.backendType == LlmBackendType.localMnn) {
-          await _toggleBackend(LlmBackendType.localMnn, true);
+          await _toggleLocalModel(true);
           if (!mounted || _llmConfig.backendType != LlmBackendType.localMnn) {
             return;
           }
@@ -251,11 +231,8 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
     try {
       final deleted = await _modelAssetService.deleteDownloadedModel();
       if (!mounted) return;
-      if (_llmConfig.backendType == LlmBackendType.localMnn) {
-        await _saveConfig(
-          _llmConfig.copyWith(backendType: LlmBackendType.unset),
-        );
-      }
+      // Remove the offline choice even while a cloud connection is active.
+      await _llmConfigService.save(const LlmBackendConfig());
       if (!mounted) return;
       await _loadState();
       if (!mounted) return;
@@ -307,13 +284,25 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildCardHeader(
-              icon: Icons.memory,
-              title: '本地模型',
-              enabled: _llmConfig.backendType == LlmBackendType.localMnn,
-              onEnabledChanged: _busy || status == null
-                  ? null
-                  : (value) => _toggleBackend(LlmBackendType.localMnn, value),
+            Row(
+              children: [
+                const FeatureIcon(
+                  Icons.memory,
+                  color: FeatureIcon.indigo,
+                  size: 38,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text('本地模型', style: theme.textTheme.titleLarge),
+                ),
+                if (_llmConfig.connectionId == null)
+                  HyperSwitch(
+                    value: _llmConfig.backendType == LlmBackendType.localMnn,
+                    onChanged: _busy || status == null
+                        ? null
+                        : _toggleLocalModel,
+                  ),
+              ],
             ),
             const SizedBox(height: 12),
             _buildInfoRow('模型名称', _llmConfig.local.modelName),
@@ -397,37 +386,11 @@ class _ModelManagementScreenState extends ConsumerState<ModelManagementScreen> {
   Widget _buildExternalModelCard() => ModelProviderCard(
     adapter: DeepSeekAdapter.instance,
     enabled: !_isSaving && !_isLoading && !_isModelActionRunning,
-    recognition: _llmConfig.backendType == LlmBackendType.openAiCompatible,
-    sendImages: _llmConfig.cloud.isMultimodal,
     onBusy: (busy) {
       if (mounted) setState(() => _accountBusy = busy);
     },
-    onConnectionChanged: _loadState,
-    onRecognitionChanged: (value) =>
-        _toggleBackend(LlmBackendType.openAiCompatible, value),
-    onImagesChanged: (value) => _saveConfig(
-      _llmConfig.copyWith(
-        cloud: _llmConfig.cloud.copyWith(isMultimodal: value),
-      ),
-    ),
+    onConnectionChanged: _connectionChanged,
   );
-
-  Widget _buildCardHeader({
-    required IconData icon,
-    required String title,
-    required bool enabled,
-    required ValueChanged<bool>? onEnabledChanged,
-  }) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        FeatureIcon(icon, color: FeatureIcon.indigo, size: 38),
-        const SizedBox(width: 12),
-        Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
-        HyperSwitch(value: enabled, onChanged: onEnabledChanged),
-      ],
-    );
-  }
 
   Widget _buildInfoRow(String label, String value, {Color? color}) {
     final theme = Theme.of(context);

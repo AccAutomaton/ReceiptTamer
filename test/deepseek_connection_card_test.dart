@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/data/services/ai_use_disclosure_service.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/settings/model_provider_usage.dart';
 import 'package:receipt_tamer/data/services/llm_config_service.dart';
@@ -13,11 +14,10 @@ import 'goldens/harness/ledger_golden_harness.dart' show loadLedgerGoldenFonts;
 import 'support/deepseek_fakes.dart';
 
 void main() {
-  testWidgets('连接和刷新不启用识别，替换失败保留原连接，断开须确认', (tester) async {
+  testWidgets('连接后直接提供密钥操作，撤销授权不影响连接，断开须确认', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final fixture = DeepSeekFixture();
     addTearDown(fixture.adapter.dispose);
-    final choices = <bool>[];
     var changes = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -28,11 +28,7 @@ void main() {
               ModelProviderCard(
                 adapter: fixture.adapter,
                 enabled: true,
-                recognition: false,
-                sendImages: false,
                 onBusy: (_) {},
-                onRecognitionChanged: choices.add,
-                onImagesChanged: choices.add,
                 onConnectionChanged: () async {
                   changes++;
                 },
@@ -68,11 +64,14 @@ void main() {
 
     await enter('手动输入密钥', 'sk-synthetic-connection-test');
     expect(changes, 1);
-    expect(choices, isEmpty);
     expect(find.text('22.12 CNY'), findsOneWidget);
     expect(find.text('尚无请求'), findsOneWidget);
     final id = (await fixture.adapter.account()).connectionId;
     expect(id, isNotNull);
+    expect(find.text('用于订单和发票识别'), findsNothing);
+    expect(find.text('直接发送图片'), findsNothing);
+    expect(find.text('撤销表单上传授权'), findsNothing);
+    expect(find.text('仅撤销上传授权'), findsNothing);
     await tap('本月');
     expect(fixture.requests, hasLength(2));
     fixture.available = false;
@@ -82,10 +81,17 @@ void main() {
     expect(tester.getCenter(error).dy, inInclusiveRange(0, 600));
     expect(
       tester.getTopLeft(error).dy,
-      greaterThan(tester.getTopLeft(find.text('撤销表单上传授权')).dy),
+      lessThan(tester.getTopLeft(find.text('更换密钥')).dy),
     );
     expect((await fixture.adapter.account()).connectionId, id);
-    expect(choices, isEmpty);
+    final grants = AiUseDisclosureService();
+    await grants.rememberRecognitionConsent(id!, image: true);
+    await grants.rememberRecognitionConsent(id, image: false);
+    await tap('断开连接');
+    await tap('仅撤销上传授权');
+    expect((await fixture.adapter.account()).connectionId, id);
+    expect(await grants.hasRecognitionConsent(id, image: true), isFalse);
+    expect(await grants.hasRecognitionConsent(id, image: false), isFalse);
     await tap('断开连接');
     await tap('取消');
     expect((await fixture.adapter.account()).connected, isTrue);
@@ -117,11 +123,7 @@ void main() {
               ModelProviderCard(
                 adapter: fx.adapter,
                 enabled: true,
-                recognition: false,
-                sendImages: false,
                 onBusy: (_) {},
-                onRecognitionChanged: (_) {},
-                onImagesChanged: (_) {},
                 onConnectionChanged: () async {},
               ),
             ],
@@ -253,11 +255,7 @@ void main() {
               ModelProviderCard(
                 adapter: fx.adapter,
                 enabled: true,
-                recognition: false,
-                sendImages: false,
                 onBusy: (_) {},
-                onRecognitionChanged: (_) {},
-                onImagesChanged: (_) {},
                 onConnectionChanged: () async {},
               ),
             ],

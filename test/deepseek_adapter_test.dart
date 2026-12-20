@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/services/ai_use_disclosure_service.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
@@ -220,13 +219,6 @@ void main() {
       final configService = LlmConfigService(adapter: adapter);
       final service = LlmService(configService: configService);
       final grants = AiUseDisclosureService();
-      final config = await configService.load();
-      await configService.save(
-        config.copyWith(
-          backendType: LlmBackendType.openAiCompatible,
-          cloud: config.cloud.copyWith(isMultimodal: true),
-        ),
-      );
       Future<OcrResult> text() =>
           service.extractStructuredDataFromText('金额 31.50', OcrType.order);
       Future<OcrResult> photo() => service.extractStructuredDataFromImage(

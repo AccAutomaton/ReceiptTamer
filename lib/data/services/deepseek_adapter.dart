@@ -152,12 +152,13 @@ class DeepSeekAdapter extends ChangeNotifier {
     }
     if (selected == null) throw const DeepSeekException('当前密钥的模型列表中没有这个模型 ID');
     final inputs = selected['input_modalities'];
-    final supportsImages = provider.isDeepSeek
-        ? (inputs is List
-              ? inputs.contains('image')
-              : provider.model == modelId)
-        : provider.images &&
-              (inputs == null || inputs is List && inputs.contains('image'));
+    // An explicit capability list takes precedence over the fallback for
+    // compatible endpoints that do not publish input modalities.
+    final supportsImages = inputs is List
+        ? inputs.contains('image')
+        : provider.isDeepSeek
+        ? provider.model == modelId
+        : inputs == null && provider.images;
     final result = await _local((store) async {
       if (intent != _intent) throw _changed;
       await store.activate(
@@ -218,8 +219,7 @@ class DeepSeekAdapter extends ChangeNotifier {
     required LlmRequest request,
   }) => _recognize(connectionId, request, once: false);
 
-  /// One attachment from a confirmed assistant batch. This does not enable
-  /// cloud recognition for forms or persist a grant for future attachments.
+  /// Consent for one assistant attachment does not authorize future uploads.
   Future<String> recognizeOnce({
     required String connectionId,
     required LlmRequest request,
@@ -340,8 +340,8 @@ class DeepSeekAdapter extends ChangeNotifier {
           id,
           image: image,
         );
-        if (!consent || !store.recognitionAllowed(image)) {
-          throw const DeepSeekException('请先选择并确认本次云端识别方式');
+        if (!consent) {
+          throw const DeepSeekException('请先确认本次云端识别的上传授权');
         }
       }
       if (cancelled) throw _cancelled;

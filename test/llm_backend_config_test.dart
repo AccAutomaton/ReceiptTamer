@@ -71,7 +71,10 @@ void main() {
       expect(account.connected, true);
       expect(account.canReuseLegacy, false);
       expect(account.hasLegacy, true);
-      expect((await service.load()).backendType, LlmBackendType.unset);
+      expect(
+        (await service.load()).backendType,
+        LlmBackendType.openAiCompatible,
+      );
       expect(fx.requests.map((r) => r.url.path), ['/user/balance', '/models']);
       for (final req in fx.requests) {
         expect(req.method, 'GET');
@@ -133,27 +136,54 @@ void main() {
     },
   );
 
-  test(
-    'credential changes invalidate cloud selection and image grants',
-    () async {
-      final a = await fx.adapter.connect('sk-one');
-      final config = await service.load();
-      expect(config.connectionId, a.connectionId);
-      await service.save(
-        config.copyWith(
-          backendType: LlmBackendType.openAiCompatible,
-          cloud: config.cloud.copyWith(isMultimodal: true),
-        ),
+  test('连接后自动识别，旧开关、旧连接 ID 和重新加载均不改变当前模型能力', () async {
+    final account = await fx.adapter.connect('sk-one');
+    final prefs = await SharedPreferences.getInstance();
+    for (final previous in [
+      {'backendType': 'unset', 'connectionId': account.connectionId},
+      {'backendType': 'openAiCompatible', 'connectionId': 'old'},
+    ]) {
+      await prefs.setString(
+        pref,
+        jsonEncode({'schema': 2, ...previous, 'image': false}),
       );
-      final old = await service.load();
-      expect(old.cloud.isMultimodal, true);
-      final b = await fx.adapter.connect('sk-two');
-      expect(b.connectionId, isNot(a.connectionId));
-      final next = await service.load();
-      expect(next.cloud.isMultimodal, false);
-      expect(next.backendType, LlmBackendType.unset);
-      await expectLater(service.save(old), throwsA(isA<DeepSeekException>()));
-      expect(fx.vault.value, isNot(contains('sk-one')));
-    },
-  );
+      final config = await LlmConfigService(adapter: fx.adapter).load();
+      expect(config.backendType, LlmBackendType.openAiCompatible);
+      expect(config.connectionId, account.connectionId);
+      expect(config.cloud.isMultimodal, isTrue);
+    }
+    expect(fx.requests, hasLength(2));
+    await fx.adapter.disconnect();
+    expect((await service.load()).isConfigured, isFalse);
+  });
+
+  test('云端优先，断开恢复本地选择，删除本地模型后不再恢复', () async {
+    await service.save(
+      const LlmBackendConfig(backendType: LlmBackendType.localMnn),
+    );
+    await fx.adapter.connect('sk-one');
+    expect((await service.load()).backendType, LlmBackendType.openAiCompatible);
+    await fx.adapter.disconnect();
+    expect((await service.load()).backendType, LlmBackendType.localMnn);
+    await fx.adapter.connect('sk-two');
+    await service.save(const LlmBackendConfig());
+    expect((await service.load()).backendType, LlmBackendType.openAiCompatible);
+    await fx.adapter.disconnect();
+    expect((await service.load()).backendType, LlmBackendType.unset);
+  });
+
+  test('更换密钥自动选择新连接，旧快照不能覆盖新连接', () async {
+    final a = await fx.adapter.connect('sk-one');
+    final old = await service.load();
+    expect(old.connectionId, a.connectionId);
+    expect(old.cloud.isMultimodal, isTrue);
+    final b = await fx.adapter.connect('sk-two');
+    expect(b.connectionId, isNot(a.connectionId));
+    final next = await service.load();
+    expect(next.connectionId, b.connectionId);
+    expect(next.cloud.isMultimodal, isTrue);
+    expect(next.backendType, LlmBackendType.openAiCompatible);
+    await expectLater(service.save(old), throwsA(isA<DeepSeekException>()));
+    expect(fx.vault.value, isNot(contains('sk-one')));
+  });
 }
