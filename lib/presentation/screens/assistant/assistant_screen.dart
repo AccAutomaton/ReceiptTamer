@@ -67,6 +67,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _scroll = ScrollController();
   final _answerStart = GlobalKey();
   final _taskAnchor = GlobalKey();
+  final _welcomeTasks = GlobalKey();
   final _composerKey = GlobalKey();
   final _viewport = GlobalKey();
   int _scrollEpoch = 0;
@@ -581,14 +582,34 @@ class _AssistantScreenState extends State<AssistantScreen> {
       .join('、');
 
   Widget _reminders(List<LinkBatch> batches) {
+    final compact =
+        MediaQuery.sizeOf(context).width - 128 <
+        MediaQuery.textScalerOf(context).scale(17) * 13;
     final focus = batches.where((b) => b.id == _selectedId).firstOrNull;
     Widget item(LinkBatch batch) => HyperPreference(
       key: batch.id == _selectedId ? _taskAnchor : ValueKey(batch.id),
       selected: _selectedId == batch.id,
-      leading: const HyperIcon(Icons.link_rounded),
-      title: Text(
-        '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal([batch])}',
-      ),
+      leading: compact ? null : const HyperIcon(Icons.link_rounded),
+      title: compact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('核对关联'),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    Text('${batch.invoices.length} 张发票'),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_billTotal([batch])),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : Text(
+              '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal([batch])}',
+            ),
       detail: Text(
         _billNames(batch),
         maxLines: batches.length == 1 ? 2 : null,
@@ -615,7 +636,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  Widget _taskCards() => Column(
+  void _showWelcomeTasks() {
+    final target = _welcomeTasks.currentContext;
+    if (target == null) return;
+    _inputFocus.unfocus();
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  Widget _taskCards({Key? key}) => Column(
+    key: key,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (_tasks.links.isNotEmpty) _reminders(_tasks.links),
@@ -643,7 +680,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final hasTasks = _tasks.pending.isNotEmpty || _tasks.links.isNotEmpty;
     if (turns.isEmpty && !pending && problem == null && _files.isEmpty) {
       return AssistantWelcome(
-        tasks: hasTasks ? _taskCards() : null,
+        tasks: hasTasks ? _taskCards(key: _welcomeTasks) : null,
+        onShowTasks: _showWelcomeTasks,
         controller: hasTasks ? _scroll : null,
         bottomClearance: bottomClearance,
         onPick: _pick,

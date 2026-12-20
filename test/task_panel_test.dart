@@ -239,8 +239,16 @@ void main() {
     hub.pending.add(_Task('review', 'waiting'));
     await open(tester, scale: 1.85);
     expect(find.text('6 批 · ¥60.06'), findsOneWidget);
+    for (final label in ['添加订单或发票', '写一段催票消息', '本月未关联订单', '查看任务']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('查看任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('待关联发票 · 6 张').hitTestable(), findsOneWidget);
     await tap(tester, '待关联发票 · 6 张');
     expect(find.text('#6 销售方6'), findsOneWidget);
+    expect(find.text('1 张发票'), findsNWidgets(6));
+    expect(find.text('¥10.01'), findsNWidgets(6));
     await tap(tester, '待关联发票 · 6 张');
     hub.open('batch-4');
     await tester.pumpAndSettle();
@@ -322,6 +330,23 @@ void main() {
     expect(find.text('待核对订单'), findsOneWidget);
     expect(find.text('核对订单'), findsOneWidget);
     expect(find.text('待核对发票'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('矮横屏有待办时，先展示上传和提问，点查看任务直达待办', (tester) async {
+    hub.pending.add(_Task('batch', 'waiting'));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.reset);
+    await open(tester, scale: 1.85);
+    for (final label in ['添加订单或发票', '写一段催票消息', '本月未关联订单', '查看任务']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(find.text(label)).dy, lessThan(236));
+    }
+    await tester.tap(find.text('查看任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('待核对').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

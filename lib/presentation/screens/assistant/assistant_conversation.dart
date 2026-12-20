@@ -20,6 +20,7 @@ class AssistantWelcome extends StatelessWidget {
     required this.bottomClearance,
     required this.onPick,
     required this.onPrompt,
+    required this.onShowTasks,
     this.tasks,
     this.controller,
   });
@@ -28,6 +29,7 @@ class AssistantWelcome extends StatelessWidget {
   final VoidCallback onPick;
   final ValueChanged<String> onPrompt;
   final Widget? tasks;
+  final VoidCallback onShowTasks;
   final ScrollController? controller;
 
   @override
@@ -50,6 +52,17 @@ class AssistantWelcome extends StatelessWidget {
         final vertical = constraints.maxWidth < (labelSize * 7 + 56) * 2 + 10;
 
         final landscape = constraints.maxWidth >= 500 && space < 300;
+        final compactTasks =
+            tasks != null && (space < 540 || vertical || labelSize > 17);
+        final jump = HyperAction(
+          tone: HyperTone.secondary,
+          onPressed: onShowTasks,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          minimumSize: const Size(48, 46),
+          radius: 26,
+          icon: const HyperIcon(Icons.keyboard_arrow_down_rounded, size: 18),
+          child: const Text('查看任务'),
+        );
         Widget fit(Widget child) =>
             landscape ? FittedBox(fit: BoxFit.scaleDown, child: child) : child;
         Widget suggestion(
@@ -93,29 +106,26 @@ class AssistantWelcome extends StatelessWidget {
           ),
           textAlign: TextAlign.center,
         );
-        final add = DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(32),
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: dark ? .08 : .16),
-                blurRadius: 20,
-                offset: const Offset(0, 7),
-                spreadRadius: -4,
-              ),
-            ],
+        final add = HyperAction(
+          onPressed: onPick,
+          radius: 32,
+          minimumSize: Size(48, landscape ? 52 : 61),
+          icon: const HyperIcon(Icons.note_add_outlined, size: 25),
+          textStyle: theme.textTheme.titleMedium?.copyWith(
+            fontSize: landscape ? 16 : 18,
           ),
-          child: HyperAction(
-            onPressed: onPick,
-            radius: 32,
-            minimumSize: Size(48, landscape ? 52 : 61),
-            icon: const HyperIcon(Icons.note_add_outlined, size: 25),
-            textStyle: theme.textTheme.titleMedium?.copyWith(
-              fontSize: landscape ? 16 : 18,
-            ),
-            child: fit(const Text('添加订单或发票')),
-          ),
+          child: fit(const Text('添加订单或发票')),
         );
+        final privacyStyle = theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+        );
+        final splitPrivacy =
+            !landscape &&
+            constraints.maxWidth - 22 <
+                MediaQuery.textScalerOf(
+                      context,
+                    ).scale(privacyStyle?.fontSize ?? 12) *
+                    13;
         final privacy = Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -128,10 +138,9 @@ class AssistantWelcome extends StatelessWidget {
             Flexible(
               child: fit(
                 Text(
-                  '单据留本机，文字确认后发送',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
+                  splitPrivacy ? '单据留本机\n文字确认后发送' : '单据留本机，文字确认后发送',
+                  textAlign: TextAlign.center,
+                  style: privacyStyle,
                 ),
               ),
             ),
@@ -140,7 +149,6 @@ class AssistantWelcome extends StatelessWidget {
         final content = SingleChildScrollView(
           controller: controller,
           clipBehavior: tasks == null ? Clip.hardEdge : Clip.none,
-          reverse: tasks != null,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: tasks == null
               ? EdgeInsets.only(bottom: bottomClearance)
@@ -154,7 +162,16 @@ class AssistantWelcome extends StatelessWidget {
                   Row(
                     children: [
                       AssistantAura(height: (space - 64).clamp(25.0, 50.0)),
-                      Expanded(child: fit(greeting)),
+                      Expanded(
+                        child: compactTasks
+                            ? ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: (space - 64).clamp(26, 48),
+                                ),
+                                child: fit(jump),
+                              )
+                            : fit(greeting),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(flex: 2, child: privacy),
                     ],
@@ -171,10 +188,27 @@ class AssistantWelcome extends StatelessWidget {
                   ),
                 ] else ...[
                   SizedBox(height: tight ? 4 : 12),
-                  AssistantAura(height: avatar),
-                  const SizedBox(height: 12),
-                  greeting,
-                  SizedBox(height: tight ? 20 : 36),
+                  if (compactTasks)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const AssistantAura(height: 52),
+                        const SizedBox(width: 14),
+                        Flexible(child: jump),
+                      ],
+                    )
+                  else ...[
+                    AssistantAura(height: avatar),
+                    const SizedBox(height: 12),
+                    greeting,
+                  ],
+                  SizedBox(
+                    height: compactTasks
+                        ? 12
+                        : tight
+                        ? 20
+                        : 36,
+                  ),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 460),
                     child: Column(
