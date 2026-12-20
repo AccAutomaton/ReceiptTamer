@@ -14,6 +14,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 import 'assistant_refresh.dart';
@@ -51,6 +52,8 @@ class RewindScreen extends StatefulWidget {
 class _RewindScreenState extends State<RewindScreen> {
   final _generation = LedgerCoordinator.generation;
   List<JournalEntry>? _history;
+  final _expanded = <String, bool>{};
+  int? _loadedRevision;
   late bool _chat = widget.conversation || widget.initialKeep != null;
   bool _loading = false;
   bool _saving = false;
@@ -85,8 +88,12 @@ class _RewindScreenState extends State<RewindScreen> {
       _error = null;
     });
     try {
+      final revision = LedgerCoordinator.revision;
       final history = await widget.journal.history();
-      if (mounted) _history = history;
+      if (mounted) {
+        _history = history;
+        _loadedRevision = revision;
+      }
     } catch (_) {
       _error = '无法读取操作历史，请稍后重试。';
     } finally {
@@ -100,6 +107,8 @@ class _RewindScreenState extends State<RewindScreen> {
       Navigator.of(context).pop();
       return;
     }
+    final refresh =
+        _error != null || _loadedRevision != LedgerCoordinator.revision;
     setState(() {
       _point = null;
       _selection = null;
@@ -107,7 +116,7 @@ class _RewindScreenState extends State<RewindScreen> {
       _mode = _Mode.both;
       _redo = false;
     });
-    if (!_chat) _load();
+    if (!_chat && refresh) _load();
   }
 
   void _chooseTurn(int keep) {
@@ -128,7 +137,12 @@ class _RewindScreenState extends State<RewindScreen> {
   }
 
   Future<void> _confirm(List<JournalEntry> entries) async {
-    if (_saving || _loading || _error != null || _expired) return;
+    if (_saving ||
+        _loading ||
+        _error != null && _mode != _Mode.chat ||
+        _expired) {
+      return;
+    }
     final point = _point;
     if (point != null && !point.validFor(widget.session)) return;
     final branch = widget.session.branch;
@@ -231,7 +245,9 @@ class _RewindScreenState extends State<RewindScreen> {
                 builder: (_, _) => _expired && !_saving
                     ? const Center(child: Text('账本或对话已切换，请返回后重新选择。'))
                     : ListView(
-                        key: ValueKey((_chat, _preview)),
+                        key: _preview
+                            ? const ValueKey('rewind-preview')
+                            : PageStorageKey(('history', _chat)),
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                         children: [
                           if (!_preview && widget.batch == null)
@@ -300,9 +316,15 @@ class _RewindScreenState extends State<RewindScreen> {
   Iterable<Widget> _conversation() sync* {
     final turns = widget.session.turns;
     yield _historyHeading('当前对话 · ${turns.length} 轮');
-    if (turns.isEmpty) yield const Text('还没有可回退的消息。');
+    if (turns.isEmpty) {
+      yield const EmptyState(
+        icon: Icons.chat_bubble_outline,
+        title: '还没有可回退的消息',
+      );
+    }
     for (final (i, turn) in turns.indexed.toList().reversed) {
       yield AppCard(
+        margin: const EdgeInsets.only(top: 8),
         padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -364,9 +386,9 @@ class _RewindScreenState extends State<RewindScreen> {
       groups.removeWhere((key, _) => key != widget.batch);
     }
     if (groups.isEmpty) {
-      yield Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
-        child: Text(widget.batch == null ? '暂无可回退的操作。' : '这批记录已不可用。'),
+      yield EmptyState(
+        icon: Icons.history,
+        title: widget.batch == null ? '暂无可回退的操作' : '这批记录已不可用',
       );
     }
     for (final group in groups.values) {
@@ -376,13 +398,20 @@ class _RewindScreenState extends State<RewindScreen> {
       final day = DateFormatter.formatStorage(first.time);
       final clock = TimeOfDay.fromDateTime(first.time).format(context);
       yield AppCard(
+        margin: const EdgeInsets.only(top: 8),
         padding: EdgeInsets.zero,
         child: HyperDisclosure(
           key: ValueKey(first.batch),
-          initiallyExpanded: widget.batch != null,
+          initiallyExpanded: _expanded[first.batch] ?? groups.length == 1,
+          onExpansionChanged: (open) => _expanded[first.batch] = open,
           title: Text('$day  $clock'),
           detail: Text(
-            '第 ${first.turn} 轮 · 生效 ${active.length} 项 · 已撤销 ${inactive.length} 项',
+            [
+              '第 ${first.turn} 轮',
+              if (active.isNotEmpty) '生效 ${active.length} 项',
+              if (inactive.isNotEmpty) '已撤销 ${inactive.length} 项',
+              if (group.any((e) => e.manuallyChanged)) '含手动变更',
+            ].join(' · '),
           ),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
           children: [
@@ -406,20 +435,50 @@ class _RewindScreenState extends State<RewindScreen> {
             ),
             for (final entry in group) ...[
               const HyperDivider(),
-              Text(entry.label),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: () => _chooseOperations([entry], !entry.active),
-                  child: Text(entry.active ? '撤销这一步' : '重做这一步'),
-                ),
-              ),
+              _operation(entry),
             ],
           ],
         ),
       );
     }
+  }
+
+  Widget _operation(JournalEntry entry) {
+    final theme = Theme.of(context);
+    final label = Text(
+      entry.label,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: entry.active ? null : theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final action = HyperAction(
+      tone: HyperTone.text,
+      onPressed: () => _chooseOperations([entry], !entry.active),
+      child: Text(entry.active ? '撤销这一步' : '重做这一步'),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: LayoutBuilder(
+        builder: (context, size) {
+          if (size.maxWidth < MediaQuery.textScalerOf(context).scale(16) * 16) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                label,
+                Align(alignment: AlignmentDirectional.centerEnd, child: action),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: 6),
+              action,
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Widget _previewGroup({
@@ -459,10 +518,13 @@ class _RewindScreenState extends State<RewindScreen> {
             .isNotEmpty;
     final available = point == null || point.validFor(widget.session);
     final restore = point != null && _mode != _Mode.ledger;
-    final entries = _mode == _Mode.chat ? <JournalEntry>[] : items;
+    final requested = _mode == _Mode.chat ? <JournalEntry>[] : items;
+    final scope = RewindSelection(requested, history, redo: _redo);
+    final entries = scope.entries;
     final enabled =
         available &&
-        _error == null &&
+        !scope.blocked &&
+        (_error == null || _mode == _Mode.chat) &&
         (!missing || _mode == _Mode.chat) &&
         (restore || entries.isNotEmpty) &&
         !_saving;
@@ -500,7 +562,16 @@ class _RewindScreenState extends State<RewindScreen> {
           Text(
             '${_redo ? '重做' : '撤销'} ${entries.length} 项 · 单据和受管文件 ${entries.where((e) => e.kind != 'link').length} 份 · 关联 ${entries.where((e) => e.kind == 'link').length} 条',
           ),
-          for (final entry in entries) Text(entry.label),
+          for (final entry in requested) Text(entry.label),
+          if (scope.together.isNotEmpty) ...[
+            Text(
+              _redo ? '同时恢复同批单据' : '同时解除同批关联',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            for (final entry in scope.together) Text(entry.label),
+          ],
         ],
       ],
     );
@@ -522,7 +593,20 @@ class _RewindScreenState extends State<RewindScreen> {
       title: '需处理',
       icon: Icons.info_outline,
       children: [
-        if (entries.isNotEmpty) ...[
+        if (scope.protected.isNotEmpty)
+          Text(
+            '下列记录已有手动变更，无法覆盖。',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        for (final entry in scope.protected) Text(entry.label),
+        if (scope.external.isNotEmpty)
+          Text(
+            _redo ? '请先重做其他批次的单据' : '请先撤销其他批次的关联',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        for (final entry in scope.external)
+          Text('第 ${entry.turn} 轮 · ${entry.label}'),
+        if (entries.isNotEmpty && !scope.blocked) ...[
           const Text('若记录有后续修改、其他关联或缺失文件，整次操作会中止。导出材料如有变化请重新生成。'),
           if (entries.any((e) => e.kind == 'link'))
             const Text('关联变化可能影响同票其他订单的分摊。'),
@@ -530,9 +614,10 @@ class _RewindScreenState extends State<RewindScreen> {
         if (restore) const Text('对话只在本机内存中保留。已发出的内容和模型费用无法撤回。'),
         if (missing) const Text('部分操作历史已不可用，无法同步恢复账本。仅回退对话会保留全部账目。'),
         if (!available) const Text('对话已切换，请返回重新选择。'),
+        if (scope.blocked && point != null) const Text('可切换到“仅对话”保留全部账目。'),
       ],
     );
-    if (_error != null) {
+    if (_error != null && _mode != _Mode.chat) {
       yield Text(
         _error!,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -545,7 +630,9 @@ class _RewindScreenState extends State<RewindScreen> {
       yield HyperAction(
         onPressed: enabled ? () => _confirm(entries) : null,
         child: Text(
-          _redo
+          scope.together.isNotEmpty
+              ? '${_redo ? "一并重做" : "一并撤销"} ${entries.length} 项'
+              : _redo
               ? '确认重做'
               : restore
               ? '确认回退'

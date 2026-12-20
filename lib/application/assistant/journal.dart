@@ -40,17 +40,29 @@ const _links = 'invoice_order_relations';
 const _lifetime = Duration(days: 30);
 
 class JournalEntry {
-  JournalEntry._(Map<String, Object?> row, this.ledger, this.root)
-    : seq = row['seq'] as int,
-      batch = row['batch'] as String,
-      op = row['op'] as String,
-      branch = row['branch'] as String,
-      turn = row['turn'] as int,
-      kind = row['kind'] as String,
-      active = row['active'] == 1,
-      time = DateTime.fromMillisecondsSinceEpoch(row['at_ms'] as int),
-      _payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>,
-      _stamp = jsonDecode(row['stamp'] as String) as Map<String, dynamic>;
+  JournalEntry._(
+    Map<String, Object?> row,
+    this.ledger,
+    this.root, {
+    Map<String, int>? versions,
+  }) : seq = row['seq'] as int,
+       batch = row['batch'] as String,
+       op = row['op'] as String,
+       branch = row['branch'] as String,
+       turn = row['turn'] as int,
+       kind = row['kind'] as String,
+       active = row['active'] == 1,
+       time = DateTime.fromMillisecondsSinceEpoch(row['at_ms'] as int),
+       _payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>,
+       _stamp = jsonDecode(row['stamp'] as String) as Map<String, dynamic> {
+    manuallyChanged =
+        versions != null &&
+        _stamp.entries.any((ref) => (versions[ref.key] ?? 0) != ref.value);
+  }
+
+  // Preview only. The replay transaction independently validates every version.
+  late final bool manuallyChanged;
+  Iterable<String> get references => _stamp.keys;
   final int seq, turn;
   final String batch, branch, kind, op, ledger;
   final bool active;
@@ -145,9 +157,15 @@ class AssistantJournal {
     final root = await _root;
     await _reconcile(db, root, _now());
     final ledger = await AssistantSchema.identity(db);
+    final records = await db.query(_table, orderBy: 'seq DESC');
+    if (records.isEmpty) return <JournalEntry>[];
+    final versions = {
+      for (final row in await db.query('assistant_versions'))
+        row['ref'] as String: row['manual'] as int,
+    };
     return [
-      for (final row in await db.query(_table, orderBy: 'seq DESC'))
-        JournalEntry._(row, ledger, root),
+      for (final row in records)
+        JournalEntry._(row, ledger, root, versions: versions),
     ];
   });
 

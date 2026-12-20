@@ -54,6 +54,10 @@ class _Entry extends Fake implements JournalEntry {
   int get turn => 1;
   @override
   String get kind => 'order';
+  @override
+  bool get manuallyChanged => false;
+  @override
+  Iterable<String> get references => ['o$seq'];
 }
 
 class _Journal extends AssistantJournal {
@@ -235,6 +239,34 @@ void main() {
     expect(find.text('该记录已被手工修改'), findsOneWidget);
     expect(session.turns.single.batch, 'old');
     expect(restored, isNull);
+  });
+
+  testWidgets('账本冲突后切换仅对话可恢复草稿，不再写入账本', (tester) async {
+    journal.conflict = true;
+    await preview(tester);
+    await tester.scrollUntilVisible(find.text('确认回退'), 240);
+    await tap(tester, '确认回退');
+    expect(find.text('该记录已被手工修改'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('仅对话'), -240);
+    await tap(tester, '仅对话');
+    expect(find.text('该记录已被手工修改'), findsNothing);
+    await tap(tester, '确认回退');
+    expect(journal.calls, hasLength(1));
+    expect(restored, '整理 old');
+  });
+
+  testWidgets('取消回退仍在展开批次，长单据在大字屏可达', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await preview(tester, receipt: true, scale: 2);
+    await tap(tester, '重做这一步');
+    await tester.scrollUntilVisible(find.text('取消'), 240);
+    await tap(tester, '取消');
+    expect(find.text('重做这一步'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(journal.calls, isEmpty);
   });
 
   testWidgets('仅回退对话明确保留数量，不调用写操作', (tester) async {

@@ -6,6 +6,7 @@ import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_duplicates.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/pairing.dart';
+import 'package:receipt_tamer/application/assistant/rewind.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
 import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
@@ -104,6 +105,35 @@ void main() {
     expect(await intakeDigest(entries.last.path!), drafts.first.hash);
     expect(await File(undone.last.path!).exists(), isFalse);
   });
+  test('单步预览只带必要的同批依赖，重做关联只恢复缺少的单据', () async {
+    await journal.commit(plan);
+    final entries = await journal.history();
+    final row = entries.last;
+    final undo = RewindSelection([row], entries, redo: false);
+    expect(undo.blocked, isFalse);
+    expect(undo.entries, hasLength(2));
+    expect(undo.together.single.label, '发票 #1 关联订单 #1');
+    final bill = entries.singleWhere((e) => e.kind == 'invoice');
+    expect(
+      RewindSelection([bill], entries, redo: false).together,
+      hasLength(2),
+    );
+    await journal.change(undo.entries, redo: false);
+    expect(await count('orders'), 1);
+    expect(await count('invoices'), 1);
+    expect(await count('invoice_order_relations'), 1);
+    final now = await journal.history();
+    final redo = RewindSelection(
+      [now.singleWhere((e) => !e.active && e.kind == 'link')],
+      now,
+      redo: true,
+    );
+    expect(redo.blocked, isFalse);
+    expect(redo.together.single.seq, row.seq);
+    await journal.change(redo.entries, redo: true);
+    expect(await count('orders'), 2);
+    expect(await count('invoice_order_relations'), 2);
+  });
   test('后续批次只撤销发票与两条关联，保留第一轮订单和无关人工录入', () async {
     final orders = await prepare(drafts.take(2).toList(), withLinks: false);
     await journal.commit(orders);
@@ -114,6 +144,11 @@ void main() {
     );
     final entries = await journal.history();
     final prior = entries.where((e) => e.turn == 1).toList();
+    final scope = RewindSelection(prior, entries, redo: false);
+    expect(scope.blocked, isTrue);
+    expect(scope.external, hasLength(2));
+    expect(scope.together, isEmpty);
+    expect(scope.entries, prior);
     await expectLater(journal.change(prior, redo: false), conflict);
     await journal.change(
       entries.where((e) => e.turn == 2).toList(),
@@ -130,6 +165,13 @@ void main() {
     for (final n in ['临时名', '门店']) {
       await db.update('orders', {'shop_name': n}, where: 'id=1');
     }
+    final fresh = await journal.history();
+    final scope = RewindSelection(fresh, fresh, redo: false);
+    expect(scope.blocked, isTrue);
+    expect(
+      scope.protected.map((e) => e.kind),
+      unorderedEquals(['order', 'link']),
+    );
     await expectLater(journal.change(entries, redo: false), conflict);
     expect(await count('orders'), 2);
     expect(await count('invoice_order_relations'), 2);
