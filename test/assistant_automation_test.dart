@@ -168,6 +168,53 @@ void main() {
     expect(await db.query('orders'), isEmpty);
   });
 
+  test('撤销再重做发票恢复同一条关联提醒，手动移除后不再出现', () async {
+    await learning.setAutoSave(true);
+    await save([(await group(0)).last]);
+    final initial = (await journal.pendingLinks()).single;
+    Future<void> replay(bool redo) async {
+      await journal.change(await journal.history(), redo: redo);
+    }
+
+    await replay(false);
+    expect(await journal.pendingLinks(), isEmpty);
+    await replay(true);
+    final returned = (await journal.pendingLinks()).single;
+    expect(returned.id, initial.id);
+    expect(returned.invoices, initial.invoices);
+    await journal.dismissLinks(returned);
+    await replay(false);
+    await replay(true);
+    expect(await journal.pendingLinks(), isEmpty);
+  });
+
+  test('合开发票撤到最后一条关联才恢复提醒，重做收起，显式移除不会复活', () async {
+    await learning.setAutoSave(true);
+    await save(await group(1));
+    final initial = (await journal.pendingLinks()).single;
+    await select(initial);
+    Future<void> step(bool redo) async {
+      final entry = (await journal.history()).firstWhere(
+        (e) => e.kind == 'link' && e.active != redo,
+      );
+      await journal.change([entry], redo: redo);
+    }
+
+    await step(false);
+    expect(await journal.pendingLinks(), isEmpty);
+    await step(false);
+    expect((await journal.pendingLinks()).single.invoices, initial.invoices);
+    await step(true);
+    expect(await journal.pendingLinks(), isEmpty);
+    await step(true);
+    await step(false);
+    await step(false);
+    await journal.dismissLinks((await journal.pendingLinks()).single);
+    await step(true);
+    await step(false);
+    expect(await journal.pendingLinks(), isEmpty);
+  });
+
   test('移除提醒只作用于核对过的发票。改名、新增或改批次后旧确认失效', () async {
     await learning.setAutoSave(true);
     final bill = (await group(3)).last;

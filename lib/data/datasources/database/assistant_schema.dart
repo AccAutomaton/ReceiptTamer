@@ -69,6 +69,11 @@ abstract final class AssistantSchema {
     await db.execute('''CREATE TABLE IF NOT EXISTS assistant_replay_basis (
       seq INTEGER PRIMARY KEY REFERENCES assistant_journal(seq) ON DELETE CASCADE,
       delivery INTEGER, billable INTEGER)''');
+    // Inactive reminders only survive for the duration of their journal step.
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_replay_pending (
+      seq INTEGER NOT NULL REFERENCES assistant_journal(seq) ON DELETE CASCADE,
+      batch TEXT NOT NULL, invoice_id INTEGER NOT NULL,
+      PRIMARY KEY(seq, batch, invoice_id))''');
     await db.execute(
       '''CREATE TABLE IF NOT EXISTS assistant_pending_links (
       batch TEXT NOT NULL, invoice_id INTEGER NOT NULL, PRIMARY KEY(batch,invoice_id))''',
@@ -130,6 +135,7 @@ abstract final class AssistantSchema {
     await clearLearning(db);
     await db.delete('assistant_save');
     await db.delete('assistant_pending_links');
+    await db.delete('assistant_replay_pending');
     await db.delete('assistant_journal');
     await db.delete('assistant_versions');
     await db.update('assistant_state', {

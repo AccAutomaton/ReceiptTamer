@@ -133,6 +133,61 @@ extension JournalAutomation on AssistantJournal {
   }
 }
 
+Future<String?> _pendingBatch(DatabaseExecutor tx, int invoice) async {
+  final rows = await tx.query(
+    'assistant_pending_links',
+    columns: ['batch'],
+    where: 'invoice_id=?',
+    whereArgs: [invoice],
+    limit: 1,
+  );
+  return rows.firstOrNull?['batch'] as String?;
+}
+
+// Capture only a reminder which is actually live at the moment the invoice
+// disappears or becomes linked. A user's explicit dismissal has no inverse.
+Future<void> _holdReminder(DatabaseExecutor tx, int seq, int invoice) async {
+  await tx.rawInsert(
+    '''
+    INSERT INTO assistant_replay_pending(seq,batch,invoice_id)
+    SELECT ?,batch,invoice_id FROM assistant_pending_links WHERE invoice_id=?
+  ''',
+    [seq, invoice],
+  );
+  await tx.delete(
+    'assistant_pending_links',
+    where: 'invoice_id=?',
+    whereArgs: [invoice],
+  );
+}
+
+Future<void> _returnReminder(
+  DatabaseExecutor tx,
+  JournalEntry step,
+  int invoice,
+) async {
+  if (step._link && await _has(tx, 'invoice_id', invoice)) return;
+  // The final link removed can differ from the first one recorded.
+  const scope = '''invoice_id=? AND seq IN
+      (SELECT seq FROM assistant_journal WHERE batch=? AND kind=?)''';
+  final args = [invoice, step.batch, step.kind];
+  final rows = await tx.query(
+    'assistant_replay_pending',
+    where: scope,
+    whereArgs: args,
+  );
+  if (rows.isEmpty) return;
+  if (await _pendingBatch(tx, invoice) == null) {
+    for (final row in rows) {
+      await tx.insert('assistant_pending_links', {
+        'batch': row['batch'],
+        'invoice_id': invoice,
+      });
+    }
+  }
+  await tx.delete('assistant_replay_pending', where: scope, whereArgs: args);
+}
+
 bool _sameGroup(PairChoice? a, PairChoice? b) {
   if (a == null || b == null || a.orders.length != b.orders.length) {
     return false;

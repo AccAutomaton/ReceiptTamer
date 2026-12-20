@@ -291,13 +291,13 @@ class AssistantJournal {
         }
         final selected = auto == null ? plan.selected : suggestions;
         await tx.update('assistant_state', {'applying': 1});
-        Future<void> record(
+        Future<int> record(
           String op,
           String kind,
           Map<String, Object?> payload,
           List<String> refs,
         ) async {
-          await tx.insert(_table, {
+          return tx.insert(_table, {
             'op': op,
             'batch': plan.batch,
             'branch': plan.branch,
@@ -363,7 +363,7 @@ class AssistantJournal {
           if (link.key > 0 && await _has(tx, 'invoice_id', invoice)) {
             throw _occupied;
           }
-          for (final item in link.value.orders) {
+          for (final (position, item) in link.value.orders.indexed) {
             final order = resolve(item.key, false);
             if (!used.add(order) || await _has(tx, 'order_id', order)) {
               throw _occupied;
@@ -373,18 +373,16 @@ class AssistantJournal {
               'invoice_id': invoice,
               'order_id': order,
             }, conflictAlgorithm: ConflictAlgorithm.abort);
-            await record(
+            final seq = await record(
               op,
               'link',
               {'invoice': invoice, 'order': order},
               ['i$invoice', 'o$order'],
             );
+            if (position == 0) {
+              await _holdReminder(tx, seq, invoice);
+            }
           }
-          await tx.delete(
-            'assistant_pending_links',
-            where: 'invoice_id=?',
-            whereArgs: [invoice],
-          );
         }
         final bills = {
           for (final e in accepted.entries)
@@ -400,11 +398,8 @@ class AssistantJournal {
             final key = preview.invoice.key;
             if (selected.containsKey(key)) continue;
             final invoice = resolve(key, true);
-            await tx.delete(
-              'assistant_pending_links',
-              where: 'invoice_id=?',
-              whereArgs: [invoice],
-            );
+            // Keep the originating batch of an existing reminder.
+            if (await _pendingBatch(tx, invoice) != null) continue;
             await tx.insert('assistant_pending_links', {
               'batch': plan.batch,
               'invoice_id': invoice,

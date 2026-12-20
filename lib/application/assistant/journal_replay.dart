@@ -60,6 +60,7 @@ Future<void> _replay(
                 throw _occupied;
               }
             }
+            await _holdReminder(tx, entry.seq, bill);
             await tx.insert(_links, {
               'invoice_id': bill,
               'order_id': order,
@@ -71,6 +72,7 @@ Future<void> _replay(
               whereArgs: [bill, order],
             );
             if (count != 1) throw _occupied;
+            await _returnReminder(tx, entry, bill);
           }
         } else {
           final table = entry._invoice ? 'invoices' : 'orders';
@@ -86,7 +88,9 @@ Future<void> _replay(
               entry._row,
               conflictAlgorithm: ConflictAlgorithm.abort,
             );
-            if (!entry._invoice) {
+            if (entry._invoice) {
+              await _returnReminder(tx, entry, entry._id);
+            } else {
               // Read from the transaction, never from a previously opened
               // history view. The user may have cleared all learning meanwhile.
               await tx.rawInsert(
@@ -112,7 +116,9 @@ Future<void> _replay(
                 )) {
               throw _occupied;
             }
-            if (!entry._invoice) {
+            if (entry._invoice) {
+              await _holdReminder(tx, entry.seq, entry._id);
+            } else {
               await tx.rawInsert(
                 '''
                 INSERT INTO assistant_replay_basis(seq,delivery,billable)

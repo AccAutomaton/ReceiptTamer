@@ -534,6 +534,7 @@ void main() {
           'assistant_save',
           'assistant_order_basis',
           'assistant_replay_basis',
+          'assistant_replay_pending',
           'assistant_learning',
           'assistant_grants',
           'assistant_pending_links',
@@ -1336,6 +1337,11 @@ Future<void> _addPrivateReceipt(Database db) async {
     'payload': 'SECRET_PREVIOUS_VALUE',
     'stamp': 'before',
     'at_ms': 1,
+  });
+  await db.insert('assistant_replay_pending', {
+    'seq': seq,
+    'batch': 'SECRET_REPLAY_PENDING',
+    'invoice_id': 1,
   });
   await db.insert('assistant_replay_basis', {
     'seq': seq,
