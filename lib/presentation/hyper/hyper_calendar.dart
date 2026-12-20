@@ -17,6 +17,8 @@ Future<DateTime?> showHyperDatePicker({
   required DateTime lastDate,
   DateTime? initialDate,
   String? title,
+  bool Function(DateTime)? selectableDayPredicate,
+  String unavailableDayMessage = '该日期不可选',
 }) {
   final start = DateUtils.dateOnly(firstDate);
   final end = DateUtils.dateOnly(lastDate);
@@ -25,6 +27,8 @@ Future<DateTime?> showHyperDatePicker({
     context: context,
     builder: (_) => _CalendarDialog(
       title: title,
+      selectableDayPredicate: selectableDayPredicate,
+      unavailableDayMessage: unavailableDayMessage,
       start: start,
       end: end,
       initial: initial.isBefore(start)
@@ -41,12 +45,16 @@ class _CalendarDialog extends StatefulWidget {
     required this.start,
     required this.end,
     required this.initial,
+    required this.selectableDayPredicate,
+    required this.unavailableDayMessage,
     this.title,
   });
   final String? title;
   final DateTime start;
   final DateTime end;
   final DateTime initial;
+  final bool Function(DateTime)? selectableDayPredicate;
+  final String unavailableDayMessage;
 
   @override
   State<_CalendarDialog> createState() => _CalendarDialogState();
@@ -66,8 +74,11 @@ class _CalendarDialogState extends State<_CalendarDialog> {
     super.dispose();
   }
 
+  bool _selectable(DateTime day) =>
+      widget.selectableDayPredicate?.call(day) ?? true;
+
   bool _validate() {
-    if (!_typing) return true;
+    if (!_typing) return _selectable(_date);
     final raw = _controller.text.trim();
     final match = RegExp(
       r'^(\d{4})(?:[-./年](\d{1,2})[-./月](\d{1,2})日?|(\d{2})(\d{2}))$',
@@ -78,6 +89,10 @@ class _CalendarDialogState extends State<_CalendarDialog> {
       final day = int.parse(match[3] ?? match[5]!);
       final parsed = DateTime(year, month, day);
       if (parsed.year == year && parsed.month == month && parsed.day == day) {
+        if (!_selectable(parsed)) {
+          setState(() => _error = widget.unavailableDayMessage);
+          return false;
+        }
         if (!parsed.isBefore(widget.start) && !parsed.isAfter(widget.end)) {
           _date = parsed;
           return true;
@@ -109,32 +124,78 @@ class _CalendarDialogState extends State<_CalendarDialog> {
     });
   }
 
+  // Preserve the day when possible, otherwise use the last available day
+  // in the chosen month. Never enable a jump into an empty month.
+  DateTime? _dayInMonth(DateTime month) {
+    final first = DateUtils.isSameMonth(month, widget.start)
+        ? widget.start.day
+        : 1;
+    final last = DateUtils.isSameMonth(month, widget.end)
+        ? widget.end.day
+        : DateUtils.getDaysInMonth(month.year, month.month);
+    final preferred = DateTime(
+      month.year,
+      month.month,
+      _date.day.clamp(first, last),
+    );
+    if (_selectable(preferred)) return preferred;
+    for (var day = last; day >= first; day--) {
+      final date = DateTime(month.year, month.month, day);
+      if (_selectable(date)) return date;
+    }
+    return null;
+  }
+
   Future<void> _jump() async {
     final month = await showHyperPeriodPicker(
       context,
       current: _displayed,
       first: widget.start,
       last: widget.end,
+      selectableMonthPredicate: (month) => _dayInMonth(month) != null,
     );
     if (!mounted || month == null) return;
-    final day = math.min(
-      _date.day,
-      DateUtils.getDaysInMonth(month.year, month.month),
-    );
-    final proposed = DateTime(month.year, month.month, day);
+    final date = _dayInMonth(month);
+    if (date == null) return;
     setState(() {
-      _date = proposed.isBefore(widget.start)
-          ? widget.start
-          : proposed.isAfter(widget.end)
-          ? widget.end
-          : proposed;
-      _displayed = _date;
+      _date = date;
+      _displayed = date;
       _calendarKey++;
     });
   }
 
   void _confirm() {
     if (_validate()) Navigator.pop(context, _date);
+  }
+
+  bool get _singleMonth =>
+      widget.selectableDayPredicate != null &&
+      DateUtils.isSameMonth(widget.start, widget.end);
+
+  MiuixDatePickerColors? _calendarColors(BuildContext context) {
+    if (widget.selectableDayPredicate == null) return null;
+    final colors = MiuixDatePickerColors.defaultColors(context);
+    final disabled = MediaQuery.highContrastOf(context)
+        ? colors.disabledDayColor
+        : colors.dayColor.withValues(alpha: .38);
+    // Miuix otherwise outlines today even when it cannot be selected.
+    final today = DateUtils.dateOnly(DateTime.now());
+    return MiuixDatePickerColors(
+      backgroundColor: colors.backgroundColor,
+      headerColor: colors.headerColor,
+      weekdayColor: colors.weekdayColor,
+      weekendWeekdayColor: colors.weekendWeekdayColor,
+      dayColor: colors.dayColor,
+      weekendDayColor: colors.weekendDayColor,
+      outOfMonthDayColor: colors.outOfMonthDayColor,
+      selectedDayColor: colors.selectedDayColor,
+      selectedDayTextColor: colors.selectedDayTextColor,
+      todayBorderColor: _selectable(today)
+          ? colors.todayBorderColor
+          : Colors.transparent,
+      disabledDayColor: disabled,
+      navigationIconColor: _singleMonth ? disabled : colors.navigationIconColor,
+    );
   }
 
   @override
@@ -273,8 +334,10 @@ class _CalendarDialogState extends State<_CalendarDialog> {
                       initialDate: _date,
                       firstDate: widget.start,
                       lastDate: widget.end,
+                      selectableDayPredicate: widget.selectableDayPredicate,
                       showOutOfMonthDays: false,
-                      onHeaderTap: _jump,
+                      colors: _calendarColors(context),
+                      onHeaderTap: _singleMonth ? null : _jump,
                       onDateChanged: (value) => setState(() => _date = value),
                     ),
                   ),
@@ -300,6 +363,7 @@ Future<DateTime?> showHyperPeriodPicker(
   required DateTime first,
   required DateTime last,
   bool yearOnly = false,
+  bool Function(DateTime)? selectableMonthPredicate,
 }) {
   int year = current.year.clamp(first.year, last.year);
   int month = current.month;
@@ -310,6 +374,7 @@ Future<DateTime?> showHyperPeriodPicker(
         final minMonth = year == first.year ? first.month : 1;
         final maxMonth = year == last.year ? last.month : 12;
         final selectedMonth = month.clamp(minMonth, maxMonth);
+        final period = DateTime(year, selectedMonth);
         final size = MediaQuery.sizeOf(context);
         final split = size.width >= 440 && size.height < 460;
         final title = Text(yearOnly ? '选择年份' : '选择月份');
@@ -345,8 +410,9 @@ Future<DateTime?> showHyperPeriodPicker(
             child: const Text('取消'),
           ),
           HyperAction(
-            onPressed: () =>
-                Navigator.pop(context, DateTime(year, selectedMonth)),
+            onPressed: selectableMonthPredicate?.call(period) == false
+                ? null
+                : () => Navigator.pop(context, period),
             child: const Text('确定'),
           ),
         ];

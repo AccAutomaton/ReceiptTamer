@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
@@ -23,6 +24,7 @@ void main() {
     WidgetTester tester, {
     double scale = 1,
     bool fakeFiles = false,
+    MemoryChat? history,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -35,7 +37,7 @@ void main() {
         ),
         home: AssistantScreen(
           adapter: chat,
-          history: MemoryChat(),
+          history: history ?? MemoryChat(),
           pickFiles: fakeFiles
               ? () async => const [
                   AssistantAttachment('/cache/private.pdf'),
@@ -139,6 +141,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('回到最新'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('没有历史时不能打开聊天日历', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('按日期查找'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MiuixDatePicker), findsNothing);
+    expect(find.text('回到最新'), findsNothing);
+  });
+
+  testWidgets('聊天日历仅可选有记录的本地日期，手动输入也不能跳到空日', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 900);
+    addTearDown(tester.view.reset);
+    await open(
+      tester,
+      history: MemoryChat([
+        ChatEntry(1, DateTime(2024, 3, 10, 0, 1), 'user', '当日第一条', {}),
+        ChatEntry(2, DateTime(2024, 3, 10, 23, 59), 'user', '当日最后一条', {}),
+        ChatEntry(3, DateTime(2024, 3, 15, 12), 'user', '最近一条', {}),
+      ]),
+    );
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    final calendar = find.byTooltip('按日期查找');
+    final confirm = find.text('确定');
+    await tap(calendar);
+    expect(find.textContaining('15日 星期'), findsOneWidget);
+    await tap(find.text('12'));
+    expect(find.textContaining('15日 星期'), findsOneWidget);
+    await tap(find.text('10'));
+    await tap(confirm);
+    expect(find.text('当日第一条'), findsOneWidget);
+    expect(find.text('当日最后一条'), findsOneWidget);
+    expect(find.text('最近一条'), findsNothing);
+    await tap(calendar);
+    expect(find.textContaining('10日 星期'), findsOneWidget);
+    await tap(find.byTooltip('手动输入日期'));
+    final field = find.byType(MiuixTextField);
+    await tester.enterText(field, '2024-03-12');
+    await tap(confirm);
+    expect(find.text('当天没有聊天记录'), findsOneWidget);
+    await tap(find.byTooltip('显示日历'));
+    expect(find.text('当天没有聊天记录'), findsOneWidget);
+    await tester.enterText(field, '20240315');
+    await tap(confirm);
+    expect(find.text('最近一条'), findsOneWidget);
+    expect(find.text('当日第一条'), findsNothing);
   });
 
   testWidgets('旧清除标记仅合并同日相邻项，跨日或有消息间隔时仍显示', (tester) async {

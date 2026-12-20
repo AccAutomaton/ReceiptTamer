@@ -62,6 +62,32 @@ void main() {
     expect(await result, DateTime(2024, 2, 29));
   });
 
+  testWidgets('受限日历不能跳转到整月无记录的月份，跨月预选有效日', (tester) async {
+    final context = await _host(tester);
+    final first = DateTime(2024, 1, 9);
+    final last = DateTime(2024, 3, 28);
+    final result = showHyperDatePicker(
+      context: context,
+      initialDate: first,
+      firstDate: first,
+      lastDate: last,
+      selectableDayPredicate: {first, last}.contains,
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('2024年 1月'));
+    final months = find.byType(MiuixNumberPicker).last;
+    await tester.drag(months, const Offset(0, -56));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('确定').hitTestable());
+    expect(months, findsOneWidget);
+    await tester.drag(months, const Offset(0, -56));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('确定').hitTestable());
+    expect(find.textContaining('28日 星期'), findsOneWidget);
+    await _tap(tester, find.text('确定'));
+    expect(await result, last);
+  });
+
   testWidgets('窄横屏的年月滚轮可直接取消或确认，不用滚动弹窗', (tester) async {
     final context = await _host(
       tester,

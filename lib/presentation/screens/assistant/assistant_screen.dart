@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import '../../../application/assistant/harness_session.dart';
@@ -238,17 +239,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _calendar() async {
+    if (_session.entries.isEmpty) return;
     _inputFocus.unfocus();
-    final current = DateTime.now();
-    final first = _session.entries.firstOrNull?.time ?? current;
+    final generation = LedgerCoordinator.generation;
+    final days = SplayTreeSet<DateTime>.of(
+      _session.entries.map((entry) => DateUtils.dateOnly(entry.time)),
+    );
     final date = await showHyperDatePicker(
       context: context,
       title: '聊天记录',
-      firstDate: DateTime(first.year, first.month, 1),
-      lastDate: current,
-      initialDate: _day ?? current,
+      firstDate: days.first,
+      lastDate: days.last,
+      initialDate: days.contains(_day) ? _day : days.last,
+      selectableDayPredicate: days.contains,
+      unavailableDayMessage: '当天没有聊天记录',
     );
-    if (date != null && mounted) {
+    if (date != null && mounted && generation == LedgerCoordinator.generation) {
       setState(() => _day = date);
       _bottom();
     }
@@ -443,7 +449,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         children: [
           HyperIconAction(
             tooltip: '按日期查找',
-            onPressed: _calendar,
+            onPressed: _session.entries.isEmpty ? null : _calendar,
             icon: const HyperIcon(Icons.calendar_today_outlined),
           ),
           SizedBox(width: gap),
