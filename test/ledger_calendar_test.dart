@@ -62,6 +62,44 @@ void main() {
     expect(await result, DateTime(2024, 2, 29));
   });
 
+  testWidgets('窄横屏的年月滚轮可直接取消或确认，不用滚动弹窗', (tester) async {
+    final context = await _host(
+      tester,
+      textScale: 2,
+      size: const Size(480, 320),
+    );
+    for (final yearOnly in [false, true]) {
+      final result = showHyperPeriodPicker(
+        context,
+        current: DateTime(2024, 8),
+        first: DateTime(2022),
+        last: DateTime(2024, 11),
+        yearOnly: yearOnly,
+      );
+      await tester.pumpAndSettle();
+      final wheels = find.byType(MiuixNumberPicker);
+      expect(wheels, findsNWidgets(yearOnly ? 1 : 2));
+      expect(find.text('确定').hitTestable(), findsOneWidget);
+      expect(find.text('取消').hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(find.text('确定')).right,
+        lessThan(tester.getRect(wheels.first).left),
+      );
+      await tester.drag(wheels.first, const Offset(0, 52));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(yearOnly ? '取消' : '确定'));
+      await tester.pumpAndSettle();
+      final period = await result;
+      if (yearOnly) {
+        expect(period, isNull);
+      } else {
+        expect(period!.year, lessThan(2024));
+        expect(period.month, 8);
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('按日区间可跨月反向选择闰日，两端都包含在结果里', (tester) async {
     final context = await _host(tester);
     final result = LedgerRangePicker.dates(

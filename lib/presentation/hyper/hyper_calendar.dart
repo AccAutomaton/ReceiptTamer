@@ -290,45 +290,92 @@ Future<DateTime?> showHyperPeriodPicker(
         final minMonth = year == first.year ? first.month : 1;
         final maxMonth = year == last.year ? last.month : 12;
         final selectedMonth = month.clamp(minMonth, maxMonth);
-        return GlassAlertDialog(
-          title: Text(yearOnly ? '选择年份' : '选择月份'),
-          content: Row(
-            children: [
+        final size = MediaQuery.sizeOf(context);
+        final split = size.width >= 440 && size.height < 460;
+        final title = Text(yearOnly ? '选择年份' : '选择月份');
+        final wheels = Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: _PeriodWheel(
+                label: '年',
+                min: first.year,
+                max: last.year,
+                value: year,
+                onChanged: (v) => update(() => year = v),
+              ),
+            ),
+            if (!yearOnly)
               Expanded(
-                flex: 3,
+                flex: 2,
                 child: _PeriodWheel(
-                  label: '年',
-                  min: first.year,
-                  max: last.year,
-                  value: year,
-                  onChanged: (v) => update(() => year = v),
+                  label: '月',
+                  min: minMonth,
+                  max: maxMonth,
+                  value: selectedMonth,
+                  onChanged: (v) => update(() => month = v),
                 ),
               ),
-              if (!yearOnly)
-                Expanded(
-                  flex: 2,
-                  child: _PeriodWheel(
-                    label: '月',
-                    min: minMonth,
-                    max: maxMonth,
-                    value: selectedMonth,
-                    onChanged: (v) => update(() => month = v),
+          ],
+        );
+        final buttons = [
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          HyperAction(
+            onPressed: () =>
+                Navigator.pop(context, DateTime(year, selectedMonth)),
+            child: const Text('确定'),
+          ),
+        ];
+        if (!split) {
+          return GlassAlertDialog(
+            title: title,
+            content: wheels,
+            actions: buttons,
+          );
+        }
+        // Dragging over the wheel changes its value. Keep both actions
+        // accessible without having to scroll the enclosing dialog.
+        return GlassAlertDialog(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 10,
+          ),
+          content: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.45,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 136,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: DefaultTextStyle.merge(
+                            style: Theme.of(context).textTheme.titleLarge,
+                            child: title,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      HyperDialogActions(child: buttons.first),
+                      const SizedBox(height: 8),
+                      HyperDialogActions(child: buttons.last),
+                    ],
                   ),
                 ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(child: wheels),
+              ],
+            ),
           ),
-          actions: [
-            HyperAction(
-              tone: HyperTone.text,
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            HyperAction(
-              onPressed: () =>
-                  Navigator.pop(context, DateTime(year, selectedMonth)),
-              child: const Text('确定'),
-            ),
-          ],
         );
       },
     ),
@@ -374,6 +421,12 @@ class _PeriodWheel extends StatelessWidget {
               onValueChanged: onChanged,
               label: format,
               textStyle: TextStyle(fontSize: font),
+              visibleItemCount:
+                  MediaQuery.sizeOf(context).height < 360 ||
+                      (MediaQuery.sizeOf(context).width < 440 &&
+                          MediaQuery.sizeOf(context).height < 500)
+                  ? 3
+                  : 5,
               itemHeight: math.max(48, font * 1.45),
             ),
           ),
