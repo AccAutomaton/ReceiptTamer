@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -175,7 +176,9 @@ void main() {
       expect(last.hitTestable(), findsOneWidget);
       expect(
         tester.getRect(last).bottom,
-        lessThanOrEqualTo(dock.top - GlassNavigationBar.gap),
+        lessThanOrEqualTo(
+          dock.top - GlassNavigationBar.gap + precisionErrorTolerance,
+        ),
       );
       expect(tester.takeException(), isNull);
     });

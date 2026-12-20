@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_design_tokens.dart';
 import 'hyper_theme.dart';
 import 'hyper_tooltip.dart';
+import 'tab_header.dart';
 
 /// A large-title page with an edge-to-edge scrollable below the floating bar.
 /// Pass [top] to the *first* sliver only. Changing the list padding as the
@@ -22,6 +23,7 @@ class HyperFlow extends StatefulWidget {
     this.background,
     this.onRefresh,
     this.pinContent = false,
+    this.mainTab = false,
     this.compactControls,
   });
 
@@ -33,6 +35,7 @@ class HyperFlow extends StatefulWidget {
 
   /// Reserve only the current bar height for filter rows outside the scrollable.
   final bool pinContent;
+  final bool mainTab;
   final Widget? compactControls;
   final Future<void> Function()? onRefresh;
 
@@ -41,7 +44,15 @@ class HyperFlow extends StatefulWidget {
 }
 
 class _HyperFlowState extends State<HyperFlow> {
-  final _behavior = miuixScrollBehavior(snapOnRelease: false);
+  late final _behavior = miuixScrollBehavior(
+    snapOnRelease: false,
+    state: widget.mainTab
+        ? MiuixTopAppBarState(
+            initialHeightOffsetLimit:
+                TabHeader.foldedHeight - TabHeader.expandedHeight,
+          )
+        : null,
+  );
 
   @override
   void dispose() {
@@ -63,165 +74,143 @@ class _HyperFlowState extends State<HyperFlow> {
     final large = system.scale(34).clamp(30.0, 44.0);
     const line = 1.29;
     final compact =
-        widget.pinContent && MediaQuery.sizeOf(context).height < 590;
+        (widget.mainTab || widget.pinContent) &&
+        MediaQuery.sizeOf(context).height < 590;
     final width =
         MediaQuery.sizeOf(context).width -
         MediaQuery.paddingOf(context).horizontal;
     final narrow = width < 350;
-    final gap = narrow ? 4.0 : 8.0;
+    final inline =
+        widget.mainTab &&
+        compact &&
+        TabHeader.useInlineLayout(context, widget.compactControls);
+    final gap = narrow || inline ? 4.0 : 8.0;
     final count = widget.actions.length;
     final actions = <Widget>[
       for (var index = 0; index < count; index++) ...[
         if (index > 0) SizedBox(width: gap),
         widget.actions[index],
       ],
-      if (!narrow && count > 0) const SizedBox(width: 6),
+      if (!widget.mainTab && !narrow && count > 0) const SizedBox(width: 6),
     ];
-    // MiuixSmallTopAppBar centres the title in a Stack, independently of
-    // the buttons. Reserve equal space at both ends so they do not overlap.
+    // A centred title needs matching space on both sides. Allow for the
+    // font's tracking as well as the gap before the first button.
+    final titleClearance = widget.mainTab ? TabHeader.titleGap + 1 : 6.0;
     final end =
         MiuixTopAppBarDefaults.actionIconPadding +
         count * HyperTool.dimension +
         (count - 1) * gap +
-        (narrow ? 0 : 6);
+        (widget.mainTab || narrow ? 0 : 6);
     final limit = count > 1 && widget.title.isNotEmpty
-        ? ((width - 2 * (end + 6)) / widget.title.characters.length).clamp(
-            17.0,
-            24.0,
-          )
+        ? ((width - 2 * (end + titleClearance)) /
+                  widget.title.characters.length)
+              .clamp(17.0, 24.0)
         : 24.0;
     final small = system.scale(19).clamp(17.0, limit);
-    final top =
-        MediaQuery.paddingOf(context).top +
-        (compact
-            ? MiuixTopAppBarDefaults.smallTopAppBarCenterHeight
-            : MiuixTopAppBarDefaults.collapsedHeight +
-                  large * line +
-                  MiuixTopAppBarDefaults.largeTitleBottomPadding);
+    final barHeight = switch ((widget.mainTab, compact)) {
+      (true, true) => TabHeader.compactHeight(context),
+      (true, false) => TabHeader.expandedHeight,
+      (false, true) => MiuixTopAppBarDefaults.smallTopAppBarCenterHeight,
+      (false, false) =>
+        MiuixTopAppBarDefaults.collapsedHeight +
+            large * line +
+            MiuixTopAppBarDefaults.largeTitleBottomPadding,
+    };
+    final top = MediaQuery.paddingOf(context).top + barHeight;
     final solid = MediaQuery.highContrastOf(context);
 
-    // Miuix measures top-bar text without a scaler. Apply the platform scale
-    // once here to keep the drawn and measured baselines identical.
-    final normalBar = MediaQuery.withNoTextScaling(
-      child: MiuixTheme(
-        data: mi.copyWith(
-          textStyles: mi.textStyles.copy(
-            title1: mi.textStyles.title1.copyWith(
-              fontSize: large,
-              height: line,
-            ),
-            title3: mi.textStyles.title3.copyWith(
-              fontSize: small,
-              height: 1.25,
-            ),
-          ),
-        ),
-        child: compact
-            ? MiuixSmallTopAppBar(
-                title: widget.title,
-                color: Colors.transparent,
-                navigationIcon: widget.leading,
-                actions: actions,
-              )
-            : ListenableBuilder(
-                listenable: _behavior.state,
-                builder: (context, _) {
-                  // The behavior reports positive scroll pixels. The glass
-                  // bar defaults to expecting negative offsets.
-                  final scrolled =
-                      _behavior.state.contentOffset > .5 ||
-                      _behavior.state.heightOffset < -.5;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      // Sample the page directly, outside the bar's mask
-                      // layer. Only the overlapping title needs live blur.
-                      if (scrolled && !solid && !widget.pinContent)
-                        Positioned.fill(
-                          child: ClipRect(
-                            child: BackdropFilter(
-                              filter: ui.ImageFilter.blur(
-                                sigmaX: 10,
-                                sigmaY: 10,
-                              ),
-                              child: const ColoredBox(
-                                color: Colors.transparent,
-                              ),
-                            ),
-                          ),
-                        ),
-                      MiuixGlassTopAppBar(
-                        isContentScrolled: scrolled,
-                        // The library caches title width by string. Recreate that
-                        // measurement when system typography changes at runtime.
-                        key: ValueKey((large, small, mi.fontWeightAdjustment)),
-                        title: widget.title,
-                        scrollBehavior: _behavior,
-                        navigationIcon: widget.leading,
-                        actions: actions,
-                        buttonSize: 48,
-                        bandBlurRadius: 0,
-                        largeTitleBlurRadius:
-                            MediaQuery.disableAnimationsOf(context) ? 0 : 6,
-                        bandOverhang: 14,
-                        bandBrush: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: [0, solid ? .86 : .73, 1],
-                          colors: [
-                            mi.colors.background.withValues(
-                              alpha: solid ? 1 : .90,
-                            ),
-                            mi.colors.background.withValues(
-                              alpha: solid ? 1 : .74,
-                            ),
-                            mi.colors.background.withValues(alpha: 0),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-      ),
+    final band = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: [0, solid ? .86 : .73, 1],
+      colors: [
+        mi.colors.background.withValues(alpha: solid ? 1 : .90),
+        mi.colors.background.withValues(alpha: solid ? 1 : .74),
+        mi.colors.background.withValues(alpha: 0),
+      ],
     );
-    final controls = widget.compactControls;
-    final bar = compact && controls != null
-        ? SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
-              child: SizedBox(
-                height: HyperTool.dimension,
-                child: Row(
-                  children: [
-                    if (widget.leading != null) widget.leading!,
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.title,
-                        textScaler: TextScaler.noScaling,
-                        style: mi.textStyles.title3.copyWith(
-                          fontSize: small.clamp(17, 18),
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: 1.25,
-                        child: controls,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ...actions,
-                  ],
+    final bar = ListenableBuilder(
+      listenable: _behavior.state,
+      builder: (context, _) {
+        // The behavior reports positive scroll pixels. The glass
+        // bar defaults to expecting negative offsets.
+        final scrolled =
+            _behavior.state.contentOffset > .5 ||
+            _behavior.state.heightOffset < -.5;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Sample the page directly, outside the bar's mask
+            // layer. Only the overlapping title needs live blur.
+            if (scrolled && !solid && !widget.pinContent)
+              Positioned.fill(
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: const ColoredBox(color: Colors.transparent),
+                  ),
                 ),
               ),
-            ),
-          )
-        : normalBar;
+            if (widget.mainTab)
+              TabHeader(
+                title: widget.title,
+                actions: actions,
+                compact: compact,
+                controls: widget.compactControls,
+                scroll: _behavior.state,
+                large: large,
+                small: small,
+                isContentScrolled: scrolled && (!compact || !widget.pinContent),
+                band: band,
+              )
+            else
+              MediaQuery.withNoTextScaling(
+                child: MiuixTheme(
+                  data: mi.copyWith(
+                    textStyles: mi.textStyles.copy(
+                      title1: mi.textStyles.title1.copyWith(
+                        fontSize: large,
+                        height: line,
+                      ),
+                      title3: mi.textStyles.title3.copyWith(
+                        fontSize: small,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                  child: compact
+                      ? MiuixSmallTopAppBar(
+                          title: widget.title,
+                          color: Colors.transparent,
+                          navigationIcon: widget.leading,
+                          actions: actions,
+                        )
+                      : MiuixGlassTopAppBar(
+                          isContentScrolled: scrolled,
+                          // The library caches title width by string. Recreate that
+                          // measurement when system typography changes at runtime.
+                          key: ValueKey((
+                            large,
+                            small,
+                            mi.fontWeightAdjustment,
+                          )),
+                          title: widget.title,
+                          scrollBehavior: _behavior,
+                          navigationIcon: widget.leading,
+                          actions: actions,
+                          buttonSize: 48,
+                          bandBlurRadius: 0,
+                          largeTitleBlurRadius:
+                              MediaQuery.disableAnimationsOf(context) ? 0 : 6,
+                          bandOverhang: 14,
+                          bandBrush: band,
+                        ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
     return Material(
       color: mi.colors.background,
       child: Stack(
@@ -237,7 +226,7 @@ class _HyperFlowState extends State<HyperFlow> {
                   onNotification: (event) {
                     // A shorter list may clamp the position to the top during
                     // layout without sending another drag to the Miuix bar.
-                    if (!widget.pinContent &&
+                    if ((widget.mainTab || !widget.pinContent) &&
                         event.depth == 0 &&
                         event.metrics.axis == Axis.vertical &&
                         event.metrics.extentBefore == 0) {

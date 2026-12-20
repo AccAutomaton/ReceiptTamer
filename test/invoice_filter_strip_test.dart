@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/tab_header.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provider.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoices_screen.dart';
@@ -97,8 +98,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final strip = find.byType(LedgerFilterStrip);
-    final appBarFinder = find.byType(MiuixGlassTopAppBar);
-    final appBar = tester.widget<MiuixGlassTopAppBar>(appBarFinder);
+    final appBarFinder = find.byType(TabHeader);
+    final appBar = tester.widget<TabHeader>(appBarFinder);
     final firstChip = find.byType(LedgerFilterChip).first;
     final initialTop = tester.getTopLeft(strip).dy;
     final initialFirstChipLeft = tester.getTopLeft(firstChip).dx;
@@ -111,7 +112,21 @@ void main() {
     );
     final edgeFog = tester.widget<ScrollEdgeFog>(find.byType(ScrollEdgeFog));
 
-    expect(appBar.scrollBehavior, isNotNull, reason: '滚动时大标题必须跟随列表收起');
+    expect(appBar.scroll.collapsedFraction, 0);
+    final title = find.descendant(
+      of: appBarFinder,
+      matching: find.text(appBar.title),
+    );
+    final search = find.byTooltip('搜索');
+    expect(tester.getTopLeft(title).dx, tester.getTopLeft(strip).dx);
+    expect(
+      tester.getCenter(title).dy,
+      closeTo(tester.getCenter(search).dy, .01),
+    );
+    expect(
+      tester.getTopRight(find.byTooltip('筛选')).dx,
+      tester.getTopRight(strip).dx,
+    );
     expect(
       tester.getRect(strip).top,
       closeTo(tester.getRect(appBarFinder).bottom, 0.01),
@@ -154,6 +169,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(scrollView.controller!.offset, greaterThan(0));
+    expect(appBar.scroll.collapsedFraction, 1);
+    expect(tester.getCenter(title).dx, tester.getCenter(strip).dx);
+    expect(
+      tester.getCenter(title).dy,
+      closeTo(tester.getCenter(search).dy, .01),
+    );
     expect(tester.getTopLeft(strip).dy, lessThan(initialTop));
     expect(
       tester.getTopLeft(strip).dy,

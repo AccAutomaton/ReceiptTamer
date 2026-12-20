@@ -30,6 +30,7 @@ class LedgerPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return HyperFlow(
       title: title,
+      mainTab: !scoped,
       pinContent: true,
       compactControls: toolbarFilters,
       background: HyperCanvas(

@@ -107,6 +107,7 @@ class HomeScreen extends ConsumerWidget {
     final short = MediaQuery.sizeOf(context).height < 520;
     return HyperFlow(
       title: '首页',
+      mainTab: true,
       pinContent: short,
       background: const HyperCanvas(),
       actions: [

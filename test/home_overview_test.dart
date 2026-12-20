@@ -9,6 +9,7 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/presentation/hyper/tab_header.dart';
 import 'package:receipt_tamer/presentation/providers/home_overview_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
@@ -138,7 +139,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CustomScrollView), findsOneWidget);
-      expect(find.byType(MiuixGlassTopAppBar), findsOneWidget);
+      expect(find.byType(TabHeader), findsOneWidget);
       expect(find.byType(MiuixPullToRefresh), findsOneWidget);
       expect(find.text('用餐证明导出'), findsOneWidget);
       expect(find.text('待关联订单'), findsOneWidget);
@@ -322,7 +323,7 @@ void main() {
       tester.getSemantics(dial).getSemanticsData().hint,
       '已关联 4 笔 · 待关联 43%',
     );
-    final bar = find.byType(MiuixGlassTopAppBar);
+    final bar = find.byType(TabHeader);
     final expanded = tester.getSize(bar).height;
     final add = find.byKey(const ValueKey('home-add-action'));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
@@ -400,9 +401,8 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(_testApp(router: router));
     await tester.pumpAndSettle();
-    bool? glass() => tester
-        .widget<MiuixGlassTopAppBar>(find.byType(MiuixGlassTopAppBar))
-        .isContentScrolled;
+    bool? glass() =>
+        tester.widget<TabHeader>(find.byType(TabHeader)).isContentScrolled;
     expect(glass(), isFalse);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -480));
     await tester.pumpAndSettle();

@@ -5,6 +5,60 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 
 void main() {
+  testWidgets('主页面在窄屏大字下保持同排，短屏切换与筛选栏是否固定无关', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    for (final pinned in [false, true]) {
+      for (final (size, centered) in const [
+        (Size(320, 710), false),
+        (Size(320, 552), true),
+        (Size(480, 320), false),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: HyperFlow(
+              title: '订单列表',
+              mainTab: true,
+              pinContent: pinned,
+              actions: [
+                HyperTool(
+                  symbol: MiuixIcons.os4.search,
+                  tooltip: '搜索',
+                  onPressed: () {},
+                ),
+                HyperTool(
+                  symbol: MiuixIcons.os4.filter,
+                  tooltip: '筛选',
+                  onPressed: () {},
+                ),
+              ],
+              content: (_, top) => const SizedBox.shrink(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final title = tester.getRect(find.text('订单列表'));
+        final search = tester.getRect(find.byTooltip('搜索'));
+        final filter = tester.getRect(find.byTooltip('筛选'));
+        if (centered) {
+          expect(title.center.dx, size.width / 2);
+        } else {
+          expect(title.left, 16);
+        }
+        expect(title.center.dy, closeTo(search.center.dy, .01));
+        expect(search.left - title.right, greaterThanOrEqualTo(8));
+        expect(filter.right, size.width - 16);
+        expect(filter.size, const Size.square(48));
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
   testWidgets('紧凑四字标题与两枚工具键在大字下保持间距和独立点击区域', (tester) async {
     tester.view.physicalSize = const Size(320, 540);
     tester.view.devicePixelRatio = 1;

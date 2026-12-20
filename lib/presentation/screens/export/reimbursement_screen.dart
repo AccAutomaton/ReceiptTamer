@@ -458,12 +458,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/export'),
             )
-          : inToolbar
-          ? SizedBox(
-              width: (size.width * .4).clamp(192.0, 320.0),
-              child: basisSelector,
-            )
           : null,
+      mainTab: !_standalone,
+      compactControls: inToolbar && !_standalone ? basisSelector : null,
       pinContent: true,
       background: const HyperCanvas(
         tint: Color(0xFF8DE4C6),
