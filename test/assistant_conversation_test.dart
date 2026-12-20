@@ -280,6 +280,27 @@ void main() {
     expect(find.text('查账并发送'), findsNothing);
   });
 
+  test('刷新展示名不重置当前对话，后续回复使用新名称', () async {
+    final session = AssistantSession(chat);
+    addTearDown(session.dispose);
+    await session.refresh();
+    final branch = session.branch;
+    final original = session.provider;
+    Future<bool> ask() => session.send(
+      approvedConnection: session.connectionId!,
+      approvedProvider: original,
+      text: '核对',
+      includeContext: false,
+    );
+    expect(await ask(), isTrue);
+    chat.provider = const ModelProviderConfig(displayName: 'DeepSeek 新名称');
+    await session.refresh();
+    expect(session.branch, branch);
+    expect(session.turns, hasLength(1));
+    expect(await ask(), isTrue);
+    expect(session.turns.last.modelLabel, 'DeepSeek 新名称');
+  });
+
   test('对话预览只含最近六轮普通消息，内容变化后旧的授权失效', () async {
     final session = AssistantSession(chat);
     addTearDown(session.dispose);

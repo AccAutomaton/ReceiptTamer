@@ -109,8 +109,9 @@ void main() {
       expect(request.url.toString(), 'https://api.example.com/v1/models');
       return jsonResponse({
         'data': [
-          {'id': 'alpha'},
-          {'id': 'beta'},
+          {'id': 'alpha', 'name': 'Alpha Mini'},
+          {'id': 'beta', 'name': 'Beta Pro'},
+          {'id': 'beta-2', 'name': 'Beta Pro'},
         ],
       });
     };
@@ -139,7 +140,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    expect(find.text(DeepSeekAdapter.modelId), findsOneWidget);
     expect(find.text('官网获取密钥'), findsOneWidget);
     expect(find.bySemanticsLabel('前往官网获取密钥'), findsOneWidget);
 
@@ -180,7 +181,7 @@ void main() {
     expect(find.text('请填写有效的模型 ID'), findsNothing);
     await tap(find.byType(AppSelectField<bool>));
     await tap(find.text('DeepSeek').last);
-    expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    expect(find.text(DeepSeekAdapter.modelId), findsOneWidget);
     expect(find.text('官网获取密钥'), findsOneWidget);
     expect(find.bySemanticsLabel('前往官网获取密钥'), findsOneWidget);
     await tap(find.byType(AppSelectField<bool>));
@@ -202,7 +203,7 @@ void main() {
     await tester.enterText(secret, 'synthetic-custom-model-key');
     await tester.pump();
     await tap(find.text('验证并连接'));
-    expect(find.text('已连接 · alpha'), findsOneWidget);
+    expect(find.text('已连接 · Alpha Mini'), findsOneWidget);
     expect(find.text('账户余额'), findsNothing);
     final config = LlmConfigService(adapter: fx.adapter);
     final initial = await config.load();
@@ -210,7 +211,8 @@ void main() {
     expect(initial.cloud.modelName, 'alpha');
     await tap(find.text('切换模型或供应商'));
     await tap(find.byType(AppSelectField<String>));
-    await tap(find.text('beta').last);
+    expect(find.text('Beta Pro (beta-2)'), findsWidgets);
+    await tap(find.text('Beta Pro (beta)').last);
     final address = find.byType(TextField).first;
     await tester.enterText(address, 'https://different.example.com/v1');
     await tester.pumpAndSettle();
@@ -221,10 +223,10 @@ void main() {
     );
     await tester.enterText(address, 'https://api.example.com/v1/');
     await tester.pumpAndSettle();
-    expect(find.text('beta'), findsOneWidget);
+    expect(find.text('Beta Pro (beta)'), findsOneWidget);
     expect(fx.requests, hasLength(1));
     await tap(find.text('验证并切换模型'));
-    expect(find.text('已连接 · beta'), findsOneWidget);
+    expect(find.text('已连接 · Beta Pro'), findsOneWidget);
     final next = await config.load();
     expect(next.cloud.modelName, 'beta');
     expect(next.connectionId, isNot(initial.connectionId));

@@ -238,8 +238,13 @@ class AssistantSession extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (epoch != _refreshEpoch ||
-        id == _connectionId && _sameProvider(provider)) {
+    if (epoch != _refreshEpoch) return;
+    if (id == _connectionId && _sameProvider(provider)) {
+      // A catalog rename must not cancel a turn or discard its history.
+      if (_provider?.modelLabel != provider?.modelLabel) {
+        _provider = provider;
+        notifyListeners();
+      }
       return;
     }
     _resetConnection(id, provider);
@@ -249,8 +254,7 @@ class AssistantSession extends ChangeNotifier {
   bool _sameProvider(ModelProviderConfig? other) =>
       _provider?.endpoint == other?.endpoint &&
       _provider?.model == other?.model &&
-      _provider?.label == other?.label &&
-      _provider?.modelLabel == other?.modelLabel;
+      _provider?.isDeepSeek == other?.isDeepSeek;
 
   void _resetConnection(String? id, ModelProviderConfig? provider) {
     _cancelPending();

@@ -121,11 +121,22 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
         ? _error!.message
         : null;
     final choices = <String>{
-      if (_official) DeepSeekAdapter.modelId,
+      if (_official && !same) DeepSeekAdapter.modelId,
       if (same) ...widget.account.modelIds,
       if (same) _original.model,
       '',
     };
+    final labels = {
+      for (final id in choices)
+        id: id.isEmpty
+            ? '手动输入模型 ID'
+            : same
+            ? widget.account.modelNames[id] ?? id
+            : id,
+    };
+    // Providers can return the same display name for multiple model IDs.
+    final seen = <String>{};
+    final repeated = labels.values.where((name) => !seen.add(name)).toSet();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -170,11 +181,12 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             options: choices.toList(),
             enabled: enabled,
             isExpanded: true,
-            displayValue: (id) => id.isEmpty
-                ? '手动输入模型 ID'
-                : _official && id == DeepSeekAdapter.modelId
-                ? const ModelProviderConfig().modelLabel
-                : id,
+            displayValue: (id) {
+              final name = labels[id]!;
+              return id.isNotEmpty && repeated.contains(name) && name != id
+                  ? '$name ($id)'
+                  : name;
+            },
             onChanged: (id) {
               if (id == null || id == draft.model) return;
               _edit(

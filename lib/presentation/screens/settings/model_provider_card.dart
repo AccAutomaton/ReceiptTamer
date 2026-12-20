@@ -332,18 +332,7 @@ class _ModelProviderCardState extends State<ModelProviderCard>
             const SizedBox(height: 6),
             if (largeType || provider.modelLabel.length > 22) ...[
               Text('已连接', style: theme.textTheme.bodySmall),
-              if (provider.isDeepSeek &&
-                  provider.model == DeepSeekAdapter.modelId)
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    provider.modelLabel,
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                )
-              else
-                Text(provider.modelLabel, style: theme.textTheme.bodyLarge),
+              Text(provider.modelLabel, style: theme.textTheme.bodyLarge),
             ] else
               Text(
                 '已连接 · ${provider.modelLabel}',

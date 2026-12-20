@@ -26,6 +26,9 @@ class DeepSeekAdapter extends ChangeNotifier {
   static final instance = DeepSeekAdapter();
   static const host = 'api.deepseek.com';
   static const modelId = 'deepseek-flash';
+  static final _invalidName = RegExp(
+    r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]',
+  );
   static const keyUrl = 'https://platform.deepseek.com/api_keys';
   static const _changed = DeepSeekException('连接已变更，请重新确认');
   static const _offline = DeepSeekException('暂时无法连接模型服务，请检查网络后再试');
@@ -139,6 +142,7 @@ class DeepSeekAdapter extends ChangeNotifier {
     final models = (await _request(provider, key, '/models'))['data'];
     if (models is! List) throw _models;
     final ids = {provider.model};
+    final names = <String, String>{};
     Map? selected;
     for (final item in models.whereType<Map>()) {
       final id = item['id'];
@@ -148,7 +152,16 @@ class DeepSeekAdapter extends ChangeNotifier {
         continue;
       }
       if (id == provider.model) selected ??= item;
-      if (ids.length < 100) ids.add(id);
+      if (ids.length >= 100 && !ids.contains(id)) continue;
+      ids.add(id);
+      final name = item['name'];
+      if (name is String &&
+          name.length <= 256 &&
+          name.trim().isNotEmpty &&
+          !name.contains(key) &&
+          !_invalidName.hasMatch(name)) {
+        names.putIfAbsent(id, () => name.trim());
+      }
     }
     if (selected == null) throw const DeepSeekException('当前密钥的模型列表中没有这个模型 ID');
     final inputs = selected['input_modalities'];
@@ -165,6 +178,7 @@ class DeepSeekAdapter extends ChangeNotifier {
         key,
         provider,
         ids.toList(growable: false),
+        names,
         balances,
         available,
         supportsImages,

@@ -14,15 +14,17 @@ class ModelProviderConfig {
     this.isDeepSeek = true,
     this.endpoint = 'https://api.deepseek.com',
     this.model = DeepSeekAdapter.modelId,
+    this.displayName,
     this.images = false,
   });
 
   final bool isDeepSeek, images;
   final String endpoint, model;
+  final String? displayName;
 
   String get label =>
       isDeepSeek ? 'DeepSeek' : Uri.tryParse(endpoint)?.host ?? '';
-  String get modelLabel => _priced ? 'DeepSeek V4.1 Flash' : model;
+  String get modelLabel => displayName ?? model;
   bool get _priced => isDeepSeek && model == DeepSeekAdapter.modelId;
   bool _sameEndpoint(ModelProviderConfig other) =>
       other.isDeepSeek == isDeepSeek && other.endpoint == endpoint;
@@ -79,6 +81,7 @@ class ModelProviderConfig {
       isDeepSeek: isDeepSeek,
       endpoint: normalized,
       model: selected,
+      displayName: displayName,
       images: !isDeepSeek && images,
     );
   }
@@ -142,6 +145,7 @@ class DeepSeekAccount {
     this.connectionId,
     this.provider = const ModelProviderConfig(),
     this.modelIds = const [],
+    this.modelNames = const {},
     this.balances = const [],
     this.available = true,
     this.supportsImages = true,
@@ -154,6 +158,7 @@ class DeepSeekAccount {
   final String? connectionId;
   final ModelProviderConfig provider;
   final List<String> modelIds;
+  final Map<String, String> modelNames;
   final List<DeepSeekBalance> balances;
   final bool available;
   final bool supportsImages;
@@ -212,6 +217,7 @@ class _AccountStore {
       isDeepSeek: value['isDeepSeek'] as bool,
       endpoint: value['endpoint'] as String,
       model: value['model'] as String,
+      displayName: (_data['modelNames'] as Map?)?[value['model']] as String?,
       images: value['images'] as bool,
     ).validated();
   }
@@ -286,6 +292,7 @@ class _AccountStore {
     String nextKey,
     ModelProviderConfig nextProvider,
     List<String> modelIds,
+    Map<String, String> modelNames,
     List<DeepSeekBalance> balances,
     bool available,
     bool supportsImages,
@@ -303,6 +310,7 @@ class _AccountStore {
       'key': nextKey,
       'provider': nextProvider._encode(),
       'modelIds': modelIds,
+      'modelNames': modelNames,
       'balances': [for (final b in balances) b._encode()],
       'available': available,
       'supportsImages': supportsImages,
@@ -361,6 +369,9 @@ class _AccountStore {
       provider: selected,
       modelIds: List<String>.unmodifiable(
         _data['modelIds'] as List? ?? const [],
+      ),
+      modelNames: Map<String, String>.unmodifiable(
+        _data['modelNames'] as Map? ?? const {},
       ),
       available: available,
       supportsImages: supportsImages,

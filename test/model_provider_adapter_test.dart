@@ -59,6 +59,40 @@ void main() {
     },
   });
 
+  test('官方模型名称可刷新，连接、请求和计费始终使用原始 ID', () async {
+    const id = DeepSeekAdapter.modelId;
+    final original = await fx.adapter.connect(secret);
+    var name = 'DeepSeek 官方展示名';
+    fx.intercept = (r) async => switch (r.url.path) {
+      '/user/balance' => jsonResponse({
+        'is_available': true,
+        'balance_infos': jsonDecode(fx.vault.value!)['balances'],
+      }),
+      '/models' => jsonResponse({
+        'data': [
+          {'id': id, 'name': name},
+          {'id': 'other', 'name': '另一模型'},
+        ],
+      }),
+      _ => answer(cacheSplit: true),
+    };
+    final oldVault = jsonDecode(fx.vault.value!) as Map;
+    oldVault.remove('modelNames');
+    fx.vault.value = jsonEncode(oldVault);
+    expect((await fx.adapter.account()).provider.modelLabel, id);
+    final fresh = await fx.adapter.refresh();
+    expect(fresh.provider.modelLabel, name);
+    expect(fresh.modelNames['other'], '另一模型');
+    expect((await fx.adapter.account()).provider.modelLabel, name);
+    name = '官方新名称';
+    final renamed = await fx.adapter.refresh();
+    expect(renamed.provider.modelLabel, name);
+    expect(renamed.connectionId, original.connectionId);
+    expect(await ask(renamed), '答复');
+    expect(jsonDecode(fx.requests.last.body)['model'], id);
+    expect((await fx.adapter.account()).today.estimatedCny, isNotNull);
+  });
+
   test('normalize only unambiguous HTTPS API roots and model IDs', () {
     final provider = const ModelProviderConfig(
       isDeepSeek: false,
@@ -68,7 +102,7 @@ void main() {
     expect(provider.endpoint, base);
     expect(provider.label, 'gateway.invalid');
     expect(provider.modelLabel, model);
-    expect(const ModelProviderConfig().modelLabel, 'DeepSeek V4.1 Flash');
+    expect(const ModelProviderConfig().modelLabel, DeepSeekAdapter.modelId);
     expect(const ModelProviderConfig(endpoint: base).validated, rejected);
     for (final endpoint in [
       'http://gateway.invalid',
@@ -302,9 +336,14 @@ void main() {
           {'id': 10},
           {'id': 'malformed id'},
           {'id': 'echo-$secret'},
-          for (int i = 0; i < 125; i++) {'id': 'choice-$i'},
-          {'id': model},
-          {'id': model},
+          {'id': 'blank', 'name': '   '},
+          {'id': 'leak', 'name': 'echo-$secret'},
+          {'id': 'control', 'name': 'a\nb'},
+          {'id': 'other', 'name': 42},
+          for (int i = 0; i < 125; i++)
+            {'id': 'choice-$i', 'name': 'Choice $i'},
+          {'id': model, 'name': '  兼容模型  '},
+          {'id': model, 'name': 'duplicate'},
         ],
       });
       final created = await fx.adapter.configure(custom, key: secret);
@@ -316,6 +355,12 @@ void main() {
       expect(created.modelIds.join(), isNot(contains(secret)));
       final reloaded = await fx.adapter.account();
       expect(reloaded.modelIds, created.modelIds);
+      expect(reloaded.provider.modelLabel, '兼容模型');
+      expect(reloaded.modelNames['choice-0'], 'Choice 0');
+      expect(reloaded.modelNames.keys, everyElement(isIn(reloaded.modelIds)));
+      for (final id in ['blank', 'leak', 'control', 'other']) {
+        expect(reloaded.modelNames, isNot(contains(id)));
+      }
       final prefs = await SharedPreferences.getInstance();
       expect(
         prefs.getKeys().map(prefs.get).join(),
