@@ -141,9 +141,19 @@ void main() {
     final f = await File(
       '${root.path}/input.png',
     ).writeAsBytes([137, 80, 78, 71, 1]);
-    model.tool('orders_search', (_) => {});
-    await session.send('看看图片', [AssistantAttachment(f.path)]);
-    final point = session.entries.firstWhere((e) => e.isTool);
+    model.tool('add_order', (s) {
+      final content = (jsonDecode(s) as List)[1]['content'] as List;
+      final text = content.first['text'] as String;
+      return {
+        'file_id': jsonDecode(text.substring(text.indexOf('{')))['file_id'],
+        'name': '青禾小馆',
+        'amount_cents': 2680,
+        'meal': 'lunch',
+        'date': '2026-03-01',
+      };
+    });
+    await session.send('保存订单', [AssistantAttachment(f.path)]);
+    final point = session.entries.singleWhere((e) => e.hasLedgerChange);
     final dir = await ChatHistory(journal).attachmentFolder();
     final first = (await dir.list().single).path;
     await session.send('再看看', [AssistantAttachment(f.path)]);
@@ -194,6 +204,7 @@ void main() {
     await session.send('关联订单', []);
     expect(session.entries[1].data['result']['error'], contains('发票不存在'));
     expect(session.entries[2].data['result']['displayed'], true);
+    expect(session.entries.where((e) => e.hasLedgerChange), isEmpty);
     expect(session.entries.last.body, '完成');
     expect(
       validChatWidget({

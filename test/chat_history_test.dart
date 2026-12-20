@@ -47,7 +47,7 @@ void main() {
     );
   }
 
-  test('以工具为回滚点，跨重启逆序恢复金额、合开及文件，不清掉更早的对话', () async {
+  test('以写入为回滚点，跨重启逆序恢复金额、合开及文件，不清掉更早的对话', () async {
     await chat.append('user', '处理单据');
     final earlier = await insert(1);
     final point = await insert(2);
@@ -70,9 +70,33 @@ void main() {
     expect(await db.query('invoice_order_relations'), isEmpty);
     expect((await chat.journal.history()).where((e) => e.active), hasLength(1));
   });
-  test('只读工具也能回滚，保护手改和新消息，失败时整段保留', () async {
-    final point = await chat.append('tool', '查询');
-    await insert(1);
+  test('查询不能截断聊天，也不能借用后续写入的批次回滚', () async {
+    final query = await chat.append('tool', '查询');
+    await expectLater(
+      chat.rewind(query, query.id),
+      throwsA(isA<JournalConflict>()),
+    );
+    final write = await insert(1);
+    final wrongBatch = ChatEntry(
+      query.id,
+      query.time,
+      query.kind,
+      query.body,
+      query.data,
+      write.batch,
+    );
+    for (final point in [query, wrongBatch]) {
+      await expectLater(
+        chat.rewind(point, write.id),
+        throwsA(isA<JournalConflict>()),
+      );
+    }
+    expect(await chat.load(), hasLength(2));
+    expect(await db.query('orders'), hasLength(1));
+  });
+  test('写入回滚保护手改和新消息，失败时整段保留', () async {
+    await chat.append('tool', '查询');
+    final point = await insert(1);
     final last = await insert(2);
     await expectLater(
       chat.rewind(point, point.id),

@@ -6,7 +6,7 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/chat_message.dart';
 
 void main() {
-  testWidgets('ChatKit 卡片和嵌套列表原生展示，窄屏大字保留工具详情和回滚入口', (tester) async {
+  testWidgets('ChatKit 卡片和嵌套列表原生展示，窄屏大字保留详情且没有回滚入口', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 700);
     addTearDown(tester.view.resetPhysicalSize);
@@ -55,7 +55,7 @@ void main() {
     expect(find.text('本月账单'), findsOneWidget);
     expect(find.text('店铺小计'), findsOneWidget);
     expect(find.text('¥30.80'), findsOneWidget);
-    expect(find.text('回滚到此处'), findsOneWidget);
+    expect(find.text('回滚到此处'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('详情'));
     await tester.pumpAndSettle();

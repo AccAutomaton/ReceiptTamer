@@ -171,7 +171,7 @@ class _ToolMessageState extends State<_ToolMessage> {
     final failed = result.containsKey('error');
     final icon = failed
         ? Icons.error_outline_rounded
-        : e.batch != null
+        : e.hasLedgerChange
         ? Icons.check_circle_outline_rounded
         : Icons.manage_search_rounded;
     final small = theme.textTheme.bodySmall?.copyWith(
@@ -289,12 +289,13 @@ class _ToolMessageState extends State<_ToolMessage> {
                     style: small,
                   ),
                 ),
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: widget.onRollback,
-                icon: const HyperIcon(Icons.undo_rounded, size: 16),
-                child: const Text('回滚到此处'),
-              ),
+              if (e.hasLedgerChange)
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: widget.onRollback,
+                  icon: const HyperIcon(Icons.undo_rounded, size: 16),
+                  child: const Text('回滚到此处'),
+                ),
             ],
           ),
         ],

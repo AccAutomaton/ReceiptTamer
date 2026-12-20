@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
@@ -8,7 +10,7 @@ import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.da
 import 'support/chat_fakes.dart';
 
 void main() {
-  testWidgets('回滚直接从工具消息发起，取消不更改对话，确认后保留之前的提问', (tester) async {
+  testWidgets('仅已写入的工具消息能回滚，确认后保留先前的查询结果', (tester) async {
     final model = ChatModel();
     addTearDown(model.dispose);
     final history = MemoryChat();
@@ -18,23 +20,34 @@ void main() {
       'args': <String, dynamic>{},
       'result': <String, dynamic>{'total_cents': 3520},
     });
-    await history.append('assistant', '共一张');
+    history.rows.add(
+      ChatEntry(3, DateTime.now(), 'tool', '已修改发票 #1', {
+        'tool': 'edit_record',
+        'args': <String, dynamic>{},
+        'result': <String, dynamic>{'kind': 'invoice', 'id': 1},
+      }, 'write-1'),
+    );
+    await history.append('assistant', '已修改');
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: AssistantScreen(history: history, adapter: model),
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: AssistantScreen(history: history, adapter: model),
+        ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('合计 ¥35.20'), findsOneWidget);
     for (final button in ['取消', '确认回滚']) {
-      expect(history.rows, hasLength(3));
+      expect(history.rows, hasLength(4));
+      expect(find.text('回滚到此处'), findsOneWidget);
       await tester.tap(find.text('回滚到此处'));
       await tester.pumpAndSettle();
       await tester.tap(find.text(button));
       await tester.pumpAndSettle();
     }
-    expect(history.rows.single.kind, 'user');
+    expect(history.rows.map((e) => e.kind), ['user', 'tool']);
+    expect(find.text('合计 ¥35.20'), findsOneWidget);
     expect(find.text('今天的发票'), findsOneWidget);
     expect(find.text('回滚到此处'), findsNothing);
     expect(model.requests, isEmpty);

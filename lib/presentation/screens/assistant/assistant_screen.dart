@@ -89,7 +89,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final latest = _session.entries.lastOrNull;
     if (latest != null && _last != latest.id) {
       _last = latest.id;
-      if (latest.batch != null && _session.busy) {
+      if (latest.hasLedgerChange && _session.busy) {
         unawaited(refreshLedger(context));
       }
       if (_session.busy && _day == null) _bottom();
@@ -231,11 +231,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _rollback(ChatEntry point) async {
-    if (!_free) return;
+    if (!_free || !point.hasLedgerChange) return;
     _inputFocus.unfocus();
     final tail = _session.entries.where((e) => e.id >= point.id).toList();
     final writes = tail
-        .where((e) => e.batch != null)
+        .where((e) => e.hasLedgerChange)
         .map((e) => e.body)
         .toList();
     final confirm = await showGlassContentBottomSheet<bool>(
@@ -245,13 +245,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
       builder: (sheet) => _DecisionSheet(
         title: '回滚到此处？',
         description: [
-          '移除这次调用及之后的 ${tail.length} 条记录。',
-          if (writes.isEmpty)
-            '账本保持原样。'
-          else ...[
-            '同时撤销 ${writes.length} 次账本操作',
-            ...writes,
-          ],
+          '移除从此处起的 ${tail.length} 条聊天记录，同时撤销 ${writes.length} 次账本操作。',
+          ...writes,
         ].join('\n'),
         primary: '确认回滚',
         onPrimary: () => Navigator.pop(sheet, true),
@@ -261,7 +256,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     try {
       await _session.rewind(point, tail.last.id);
       if (!mounted) return;
-      if (writes.isNotEmpty) await refreshLedger(context);
+      await refreshLedger(context);
       if (mounted) {
         setState(() => _day = null);
         _bottom();

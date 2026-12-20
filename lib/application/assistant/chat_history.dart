@@ -19,6 +19,8 @@ class ChatEntry {
   final ChatData data;
   final String? batch;
   bool get isTool => kind == 'tool';
+  // Only the transaction that commits a ledger change can attach a batch.
+  bool get hasLedgerChange => isTool && batch?.isNotEmpty == true;
   bool get boundary => kind == 'clear' || kind == 'summary';
 
   factory ChatEntry.fromRow(Map<String, Object?> row) => ChatEntry(
@@ -369,7 +371,7 @@ class ChatHistory {
   /// Roll back *including* the selected call. Check the exact visible suffix,
   /// so a concurrent reply or an expired receipt can never be silently lost.
   Future<void> rewind(ChatEntry point, int lastId) => run((db) async {
-    if (!point.isTool) throw _stale;
+    if (!point.hasLedgerChange) throw const JournalConflict('只有已写入账本的操作可以回滚');
     final tail = await db.query(
       _timeline,
       where: 'id>=?',
@@ -378,6 +380,8 @@ class ChatHistory {
     );
     if (tail.isEmpty ||
         tail.first['id'] != point.id ||
+        tail.first['kind'] != 'tool' ||
+        tail.first['batch'] != point.batch ||
         tail.last['id'] != lastId) {
       throw _stale;
     }
@@ -389,24 +393,20 @@ class ChatHistory {
       }
     }
 
-    if (batches.isEmpty) {
-      await db.transaction(truncate);
-    } else {
-      final changes = (await journal.history())
-          .where((e) => batches.contains(e.batch) && e.active)
-          .toList();
-      if (changes.map((e) => e.batch).toSet().length != batches.length) {
-        throw const JournalConflict('部分操作已超过 30 天或不可用，未回滚');
-      }
-      await _replay(
-        db,
-        await journal._root,
-        changes,
-        false,
-        journal._now(),
-        onReplayed: truncate,
-      );
+    final changes = (await journal.history())
+        .where((e) => batches.contains(e.batch) && e.active)
+        .toList();
+    if (changes.map((e) => e.batch).toSet().length != batches.length) {
+      throw const JournalConflict('部分操作已超过 30 天或不可用，未回滚');
     }
+    await _replay(
+      db,
+      await journal._root,
+      changes,
+      false,
+      journal._now(),
+      onReplayed: truncate,
+    );
     if (tail.any((row) => row['kind'] == 'user')) {
       // The transaction already succeeded. Cleanup cannot invalidate it.
       try {
