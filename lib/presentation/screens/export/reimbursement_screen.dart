@@ -10,9 +10,9 @@ import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 
 import '../../../core/services/log_config.dart';
 import '../../../core/services/log_service.dart';
@@ -29,7 +29,6 @@ import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/date_range_picker.dart';
 import '../../widgets/common/empty_state.dart';
 import '../../widgets/common/floating_overlay_layout.dart';
-import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/glass_surface.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
@@ -56,11 +55,6 @@ extension on _ReimbursementExportBasis {
   String get selectionRule => switch (this) {
     _ReimbursementExportBasis.orders => '同票订单一并选中',
     _ReimbursementExportBasis.invoices => '关联订单自动带入',
-  };
-
-  IconData get icon => switch (this) {
-    _ReimbursementExportBasis.orders => Icons.receipt_long_outlined,
-    _ReimbursementExportBasis.invoices => Icons.description_outlined,
   };
 }
 
@@ -382,45 +376,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     });
   }
 
-  Future<void> _showRules() async {
-    final result = await showGlassContentBottomSheet<_ReimbursementExportBasis>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      builder: (sheet) => SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          key: const ValueKey('reimbursement-basis-picker'),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Text(
-                '导出选择规则',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            for (final option in _ReimbursementExportBasis.values)
-              if (!_standalone || option == _basis)
-                HyperPreference(
-                  key: ValueKey('reimbursement-basis-${option.name}'),
-                  selected: !_standalone && option == _basis,
-                  leading: HyperIcon(option.icon),
-                  title: Text(option.label),
-                  detail: Text(option.selectionRule),
-                  trailing: !_standalone && option == _basis
-                      ? const HyperIcon(Icons.check_rounded)
-                      : null,
-                  onTap: _standalone
-                      ? null
-                      : () => Navigator.pop(sheet, option),
-                ),
-          ],
-        ),
-      ),
-    );
-    if (mounted && result != null) _changeBasis(result);
-  }
-
   @override
   Widget build(BuildContext context) {
     final orderState = ref.watch(exportProvider);
@@ -487,12 +442,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                 : _selectHighest,
           ),
         ],
-        HyperTool(
-          symbol: MiuixIcons.os4.info,
-          tooltip: '导出选择规则',
-          persistent: true,
-          onPressed: _showRules,
-        ),
         HyperTool(
           symbol: MiuixIcons.os4.folder,
           tooltip: '导出记录',
@@ -874,12 +823,22 @@ class _SelectionControls extends StatelessWidget {
                 child: Builder(
                   builder: (context) {
                     final total = Text(countLabel, style: labelStyle);
-                    final selected = Text(
-                      summary,
-                      key: const ValueKey('reimbursement-selection-summary'),
-                      style: labelStyle?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w500,
+                    final selected = HyperTooltip(
+                      message: basis.selectionRule,
+                      positionDelegate: (anchor) => positionDependentBox(
+                        size: anchor.overlaySize,
+                        childSize: anchor.tooltipSize,
+                        target: anchor.target,
+                        preferBelow: false,
+                        verticalOffset: anchor.targetSize.height / 2 + 8,
+                      ),
+                      child: Text(
+                        summary,
+                        key: const ValueKey('reimbursement-selection-summary'),
+                        style: labelStyle?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     );
                     if (hiddenSelectedCount == 0 &&

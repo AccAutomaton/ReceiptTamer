@@ -408,22 +408,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 240));
     expect(cascadeNotice, findsNothing);
 
-    await tester.tap(find.byTooltip('导出选择规则'));
+    expect(find.byTooltip('导出选择规则'), findsNothing);
+    final selected = find.byKey(
+      const ValueKey('reimbursement-selection-summary'),
+    );
+    await tester.longPress(selected);
     await tester.pumpAndSettle();
-    final basisPicker = find.byKey(
-      const ValueKey('reimbursement-basis-picker'),
-    );
-    expect(basisPicker, findsOneWidget);
-    expect(tester.getCenter(basisPicker).dx, closeTo(206, 0.5));
     expect(
-      tester.getTopLeft(basisPicker).dy,
-      greaterThan(tester.getBottomLeft(basisControl).dy),
+      tester.getBottomLeft(find.text('同票订单一并选中')).dy,
+      lessThan(tester.getTopLeft(selected).dy),
     );
-    expect(find.text('同票订单一并选中'), findsOneWidget);
-    expect(find.text('关联订单自动带入'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('reimbursement-basis-invoices')),
-    );
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
 
     expect(find.text('按发票导出'), findsOneWidget);
@@ -432,6 +427,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('关联 2 笔订单'), findsOneWidget);
+    await tester.longPress(selected);
+    await tester.pumpAndSettle();
+    expect(find.text('关联订单自动带入'), findsOneWidget);
 
     final firstInvoice = find.byKey(
       const ValueKey('reimbursement-invoice-101'),
@@ -978,19 +976,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('报销规则末项和导出目录覆盖主导航，返回后保留导出依据', (tester) async {
+  testWidgets('报销页直接切换导出方式，导出记录覆盖主导航且返回保留导出方式', (tester) async {
     _usePhoneViewport(tester);
     tester.view.padding = const FakeViewPadding(bottom: 24);
     addTearDown(tester.view.resetPadding);
     await _openReimbursement(tester, _Fixture());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('导出选择规则'));
-    await tester.pumpAndSettle();
-    final option = find.byKey(const ValueKey('reimbursement-basis-invoices'));
-    expect(option.hitTestable(), findsOneWidget);
-    expect(tester.getBottomRight(option).dy, lessThan(915 - 24));
-    await tester.tap(option);
+    await tester.tap(find.text('按发票导出'));
     await tester.pumpAndSettle();
     expect(find.text('添加发票'), findsOneWidget);
 

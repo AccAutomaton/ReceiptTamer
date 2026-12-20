@@ -9,11 +9,13 @@ class HyperTooltip extends StatelessWidget {
     required this.message,
     required this.child,
     this.triggerMode = TooltipTriggerMode.longPress,
+    this.positionDelegate,
   });
 
   final String message;
   final Widget child;
   final TooltipTriggerMode triggerMode;
+  final TooltipPositionDelegate? positionDelegate;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +24,7 @@ class HyperTooltip extends StatelessWidget {
     return RawTooltip(
       semanticsTooltip: message,
       triggerMode: triggerMode,
+      positionDelegate: positionDelegate,
       touchDelay: MiuixTooltipDefaults.tooltipDuration,
       ignorePointer: true,
       animationStyle: reduced
