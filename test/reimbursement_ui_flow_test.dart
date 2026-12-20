@@ -787,6 +787,34 @@ void main() {
     expect(invoiceExportState.selectedOrderIds, isEmpty);
   });
 
+  for (final entry in ['待关联发票订单', '单独导出用餐证明']) {
+    testWidgets('检查关联跳转$entry只查询本期，清除日期不改变报销范围', (tester) async {
+      _usePhoneViewport(tester);
+      final fixture = _Fixture(
+        orders: [_order(1, '2026-04-08'), _order(2, '2026-05-01')],
+      );
+      final start = DateTime(2026, 4, 1), end = DateTime(2026, 4, 30);
+      await fixture.notifier.initializeRange(start, end);
+      final router = await _openReimbursement(tester, fixture);
+      router.go('/export/check');
+      await _pumpRoute(tester);
+      await tester.tap(find.text(entry));
+      await _pumpRoute(tester);
+      (DateTime?, DateTime?)? currentRange() => entry == '待关联发票订单'
+          ? fixture.orders.shopRange
+          : fixture.orders.proofRange;
+      expect(currentRange(), (start, end));
+      await tester.tap(find.byTooltip('清除日期筛选'));
+      await _pumpRoute(tester);
+      expect(currentRange(), (null, null));
+      router.pop();
+      await _pumpRoute(tester);
+      expect((fixture.state.startDate, fixture.state.endDate), (start, end));
+      expect(find.text('1 笔订单未关联发票'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('未关联订单会在关联检查页阻断继续', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture(orders: <Order>[_order(1, '2026-04-08')]);
@@ -1124,11 +1152,34 @@ class _FakeOrderRepository extends OrderRepository {
     };
   }
 
+  (DateTime?, DateTime?)? shopRange;
+  (DateTime?, DateTime?)? proofRange;
+
   @override
   Future<List<UninvoicedShopSummary>> getUninvoicedShopSummaries({
     DateTime? startDate,
     DateTime? endDate,
-  }) async => const <UninvoicedShopSummary>[];
+  }) async {
+    shopRange = (startDate, endDate);
+    return const [];
+  }
+
+  @override
+  Future<List<Order>> searchWithInvoiceRelation({
+    String? keyword,
+    double? minAmount,
+    double? maxAmount,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? hasInvoice,
+    int? excludeInvoiceId,
+  }) async {
+    proofRange = (startDate, endDate);
+    if (startDate != null && endDate != null) {
+      return getByDateRange(startDate, endDate);
+    }
+    return orders;
+  }
 }
 
 class _FakeInvoiceRepository extends InvoiceRepository {

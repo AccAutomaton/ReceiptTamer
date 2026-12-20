@@ -16,6 +16,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
@@ -81,9 +82,17 @@ class _CheckContent extends StatelessWidget {
   final ReimbursementNotifier notifier;
   final EdgeInsets padding;
 
-  Future<void> _open(BuildContext context, String path) async {
+  LedgerDateRange? get _range => state.hasRange
+      ? LedgerDateRange(startDate: state.startDate!, endDate: state.endDate!)
+      : null;
+
+  Future<void> _open(
+    BuildContext context,
+    String path, {
+    LedgerDateRange? range,
+  }) async {
     final revision = LedgerCoordinator.revision;
-    await context.push(path);
+    await context.push(path, extra: range);
     if (context.mounted && LedgerCoordinator.revision != revision) {
       await notifier.refresh();
     }
@@ -203,12 +212,20 @@ class _CheckContent extends StatelessWidget {
                         HyperPreference(
                           title: const Text('待关联发票订单'),
                           trailing: const HyperIcon(Icons.chevron_right),
-                          onTap: () => _open(context, '/invoice-assistant'),
+                          onTap: () => _open(
+                            context,
+                            '/invoice-assistant',
+                            range: _range,
+                          ),
                         ),
                         HyperPreference(
                           title: const Text('单独导出用餐证明'),
                           trailing: const HyperIcon(Icons.chevron_right),
-                          onTap: () => context.push('/export/meal-proof'),
+                          onTap: () => _open(
+                            context,
+                            '/export/meal-proof',
+                            range: _range,
+                          ),
                         ),
                       ],
                       const HyperDivider(height: 1, indent: 16, endIndent: 16),

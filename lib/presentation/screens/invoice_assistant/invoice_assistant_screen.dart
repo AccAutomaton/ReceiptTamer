@@ -28,7 +28,8 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.da
 import 'package:receipt_tamer/presentation/widgets/common/receipt_selection_row.dart';
 
 class InvoiceAssistantScreen extends ConsumerStatefulWidget {
-  const InvoiceAssistantScreen({super.key});
+  const InvoiceAssistantScreen({super.key, this.initialRange});
+  final LedgerDateRange? initialRange;
 
   @override
   ConsumerState<InvoiceAssistantScreen> createState() =>
@@ -41,9 +42,14 @@ class _InvoiceAssistantScreenState
   void initState() {
     super.initState();
     Future.microtask(() async {
-      // 每次从首页进入都从“全部日期”开始，避免延续上次任务的筛选。
       if (!mounted) return;
-      await ref.read(invoiceAssistantProvider.notifier).clearDateRange();
+      final range = widget.initialRange;
+      final actions = ref.read(invoiceAssistantProvider.notifier);
+      if (range == null) {
+        await actions.clearDateRange();
+      } else {
+        await actions.setDateRange(range.startDate, range.endDate);
+      }
     });
   }
 

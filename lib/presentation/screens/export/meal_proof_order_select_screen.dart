@@ -31,7 +31,8 @@ enum InvoiceRelationFilter {
 /// Meal proof order select screen - for quick export of meal proof PDF
 /// User directly selects orders instead of invoices
 class MealProofOrderSelectScreen extends ConsumerStatefulWidget {
-  const MealProofOrderSelectScreen({super.key});
+  const MealProofOrderSelectScreen({super.key, this.initialRange});
+  final LedgerDateRange? initialRange;
 
   @override
   ConsumerState<MealProofOrderSelectScreen> createState() =>
@@ -64,7 +65,8 @@ class _MealProofOrderSelectScreenState
   @override
   void initState() {
     super.initState();
-    // 独立用餐证明默认查看全部订单；日期在这里仅是可选筛选。
+    _startDate = widget.initialRange?.startDate;
+    _endDate = widget.initialRange?.endDate;
     _loadOrders();
   }
 

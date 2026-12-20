@@ -33,6 +33,7 @@ import '../presentation/screens/cleanup/invoice_cleanup_screen.dart';
 import '../presentation/screens/share/share_target_screen.dart';
 import '../presentation/hyper/hyper_bar.dart';
 import '../presentation/widgets/common/app_notice.dart';
+import '../presentation/widgets/common/date_range_picker.dart';
 import '../presentation/widgets/common/empty_state.dart';
 import '../presentation/widgets/common/glass_page_scaffold.dart';
 import '../presentation/widgets/common/glass_navigation_bar.dart';
@@ -265,7 +266,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/export/meal-proof',
         name: 'meal_proof_export',
-        builder: (context, state) => const MealProofOrderSelectScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          return MealProofOrderSelectScreen(
+            initialRange: extra is LedgerDateRange ? extra : null,
+          );
+        },
       ),
       // Invoice quick export route
       GoRoute(
@@ -276,7 +282,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/invoice-assistant',
         name: 'invoice_assistant',
-        builder: (context, state) => const InvoiceAssistantScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          return InvoiceAssistantScreen(
+            initialRange: extra is LedgerDateRange ? extra : null,
+          );
+        },
       ),
       // 设置移出主导航，但保留全部原有能力。
       GoRoute(
