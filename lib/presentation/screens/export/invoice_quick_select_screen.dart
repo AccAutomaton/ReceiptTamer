@@ -317,10 +317,10 @@ class _InvoiceQuickSelectScreenState
       // Prepare invoice export items
       final items = await InvoiceExportService.prepareInvoiceExportItems(
         invoices: selectedInvoices,
-        getOrderIdsForInvoice: (invoiceId) =>
-            ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId),
-        getOrderById: (orderId) =>
-            ref.read(orderProvider.notifier).getOrderById(orderId),
+        getOrderIdsForInvoice: ref
+            .read(invoiceRepositoryProvider)
+            .getOrderIdsForInvoice,
+        getOrderById: ref.read(orderRepositoryProvider).getById,
         remark: _remarkContent,
       );
 

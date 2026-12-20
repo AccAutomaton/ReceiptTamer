@@ -5,6 +5,7 @@ import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:syncfusion_flutter_xlsio/xlsio.dart';
 
@@ -84,12 +85,9 @@ class MealDetailsExportService {
         invoiceIdByOrder[orderId] = invoice.id!;
 
         final order = await getOrderById(orderId);
-        if (order != null) {
-          orders.add(order);
-        }
+        if (order == null || order.id != orderId) throw const LedgerChanged();
+        orders.add(order);
       }
-
-      if (orders.isEmpty) continue;
 
       // Use shared proration utility
       final prorationResult = InvoiceProrationUtil.calculate(

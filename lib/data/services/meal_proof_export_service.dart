@@ -8,6 +8,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/meal_proof_item.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
@@ -54,12 +55,9 @@ class MealProofExportService {
         invoiceIdByOrder[orderId] = invoice.id!;
 
         final order = await getOrderById(orderId);
-        if (order != null) {
-          orders.add(order);
-        }
+        if (order == null || order.id != orderId) throw const LedgerChanged();
+        orders.add(order);
       }
-
-      if (orders.isEmpty) continue;
 
       // Use shared proration utility
       final prorationResult = InvoiceProrationUtil.calculate(
@@ -129,7 +127,9 @@ class MealProofExportService {
       final ordersForInvoice = entry.value;
 
       final invoice = await getInvoiceById(invoiceId);
-      if (invoice == null) continue;
+      if (invoice == null || invoice.id != invoiceId) {
+        throw const LedgerChanged();
+      }
 
       // Proration must use every order linked to the invoice. A quick export
       // may contain only part of that invoice's orders, but changing the
@@ -150,9 +150,8 @@ class MealProofExportService {
       for (final orderId in allLinkedOrderIds) {
         final order =
             selectedOrdersById[orderId] ?? await getOrderById(orderId);
-        if (order != null) {
-          allLinkedOrders.add(order);
-        }
+        if (order == null || order.id != orderId) throw const LedgerChanged();
+        allLinkedOrders.add(order);
       }
 
       // Use shared proration utility

@@ -3,7 +3,9 @@ import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/meal_proof_item.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 
@@ -241,6 +243,56 @@ void main() {
       details.fold<double>(0, (sum, item) => sum + item.totalInvoice),
       closeTo(80, 1e-9),
     );
+  });
+
+  test('快捷用餐证明不能在查不到关联发票时漏掉勾选的一笔', () async {
+    await expectLater(
+      MealProofExportService.prepareMealProofItemsFromOrders(
+        orders: const [breakfast, dinner],
+        getInvoiceIdsForOrder: (id) async => id == 1 ? [11] : [],
+        getInvoiceById: (_) async => null,
+        getOrderIdsForInvoice: (_) async => [1],
+        getOrderById: (id) async => ordersById[id],
+      ),
+      throwsA(isA<LedgerChanged>()),
+    );
+  });
+
+  test('同票未选中的另一笔查不到时不能把整张发票分配给唯一选中的订单', () async {
+    await expectLater(
+      MealProofExportService.prepareMealProofItemsFromOrders(
+        orders: const [breakfast],
+        getInvoiceIdsForOrder: (_) async => [11],
+        getInvoiceById: (_) async => firstInvoice,
+        getOrderIdsForInvoice: (_) async => [1, 2],
+        getOrderById: (_) async => null,
+      ),
+      throwsA(isA<LedgerChanged>()),
+    );
+  });
+
+  test('关联订单缺失时阻止导出金额或时间不完整的三种材料', () async {
+    Future<List<int>> links(int _) async => [1, 2];
+    Future<Order?> order(int id) async => id == 1 ? breakfast : null;
+    for (final prepare in [
+      () => MealProofExportService.prepareMealProofItems(
+        invoices: const [firstInvoice],
+        getOrderIdsForInvoice: links,
+        getOrderById: order,
+      ),
+      () => InvoiceExportService.prepareInvoiceExportItems(
+        invoices: const [firstInvoice],
+        getOrderIdsForInvoice: links,
+        getOrderById: order,
+      ),
+      () => MealDetailsExportService.prepareDailyMealDetails(
+        invoices: const [firstInvoice],
+        getOrderIdsForInvoice: links,
+        getOrderById: order,
+      ),
+    ]) {
+      await expectLater(prepare(), throwsA(isA<LedgerChanged>()));
+    }
   });
 
   test('order-based meal proof rejects more than one linked invoice', () async {

@@ -170,7 +170,7 @@ class _MealProofOrderSelectScreenState
   Future<List<Order>> _resolveSelectedOrders() async {
     final resolved = <Order>[];
     for (final id in _selection.ids) {
-      final order = await ref.read(orderProvider.notifier).getOrderById(id);
+      final order = await ref.read(orderRepositoryProvider).getById(id);
       if (order != null) resolved.add(order);
     }
     return resolved;
@@ -297,18 +297,15 @@ class _MealProofOrderSelectScreenState
       }
 
       // Prepare meal proof items
+      final orders = ref.read(orderRepositoryProvider);
+      final invoices = ref.read(invoiceRepositoryProvider);
       final items =
           await MealProofExportService.prepareMealProofItemsFromOrders(
             orders: selectedOrders,
-            getInvoiceIdsForOrder: (orderId) =>
-                ref.read(orderProvider.notifier).getInvoiceIdsForOrder(orderId),
-            getInvoiceById: (invoiceId) =>
-                ref.read(invoiceProvider.notifier).getInvoiceById(invoiceId),
-            getOrderIdsForInvoice: (invoiceId) => ref
-                .read(invoiceProvider.notifier)
-                .getOrderIdsForInvoice(invoiceId),
-            getOrderById: (orderId) =>
-                ref.read(orderProvider.notifier).getOrderById(orderId),
+            getInvoiceIdsForOrder: orders.getInvoiceIdsForOrder,
+            getInvoiceById: invoices.getById,
+            getOrderIdsForInvoice: invoices.getOrderIdsForInvoice,
+            getOrderById: orders.getById,
           );
 
       if (!mounted) return null;

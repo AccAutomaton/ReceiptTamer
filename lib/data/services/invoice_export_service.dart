@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 
@@ -225,9 +226,8 @@ class InvoiceExportService {
       final orders = <Order>[];
       for (final orderId in orderIds) {
         final order = await getOrderById(orderId);
-        if (order != null) {
-          orders.add(order);
-        }
+        if (order == null || order.id != orderId) throw const LedgerChanged();
+        orders.add(order);
       }
 
       items.add(
