@@ -52,8 +52,49 @@ class ChatHistory {
 
   Future<List<ChatEntry>> load() => run((db) async {
     final rows = await db.query(_timeline, orderBy: 'id');
-    return rows.map(ChatEntry.fromRow).toList();
+    final messages = rows.map(ChatEntry.fromRow).toList();
+    await _pruneAttachments(db, messages);
+    return messages;
   });
+
+  // Only generated copies live here. Ledger originals have their own lifecycle.
+  // A crash between preparing a file and committing a message can leave a copy.
+  Future<void> _pruneAttachments(
+    Database db,
+    Iterable<ChatEntry> messages,
+  ) async {
+    try {
+      final root = Directory(
+        p.join(_archive(await journal._root).path, 'chat'),
+      );
+      if (!await root.exists()) return;
+      final ledger = await AssistantSchema.identity(db);
+      final keep = {
+        for (final message in messages.where((e) => e.kind == 'user'))
+          for (final f in message.data['files'] as List? ?? const [])
+            '${f['file_id']}${f['ext']}',
+      };
+      final generated = RegExp(r'^[a-f0-9-]{36}\.(png|jpg|jpeg|webp|pdf)$');
+      await for (final dir in root.list(followLinks: false)) {
+        if (dir is! Directory ||
+            !Uuid.isValidUUID(fromString: p.basename(dir.path))) {
+          continue;
+        }
+        final active = p.basename(dir.path) == ledger;
+        await for (final file in dir.list(followLinks: false)) {
+          final name = p.basename(file.path);
+          if (file is File &&
+              generated.hasMatch(name) &&
+              !(active && keep.contains(name))) {
+            await file.delete();
+          }
+        }
+        if (!active && await dir.list().isEmpty) await dir.delete();
+      }
+    } catch (_) {
+      // Best effort after commit. A later load retries interrupted cleanup.
+    }
+  }
 
   Future<ChatEntry> _insert(
     DatabaseExecutor tx,
@@ -365,6 +406,15 @@ class ChatHistory {
         journal._now(),
         onReplayed: truncate,
       );
+    }
+    if (tail.any((row) => row['kind'] == 'user')) {
+      // The transaction already succeeded. Cleanup cannot invalidate it.
+      try {
+        final kept = await db.query(_timeline, where: "kind='user'");
+        await _pruneAttachments(db, kept.map(ChatEntry.fromRow));
+      } catch (_) {
+        // Retry on next load.
+      }
     }
   });
 }

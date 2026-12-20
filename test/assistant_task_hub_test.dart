@@ -218,6 +218,25 @@ void main() {
     expect(bridge.sent, isEmpty);
     expect(done.drafts, hasLength(2));
   });
+  test('聊天仅在读取一批附件期间请求实时进度，结束后忽略迟到事件', () async {
+    await hub.configure(enabled: true, monitor: true);
+    final id = await hub.startChat(() {});
+    for (var i = 0; i <= 2; i++) {
+      await hub.attachmentProgress(id, i, 2);
+    }
+    await hub.endChat(id, stopped: false, failed: false);
+    await hub.attachmentProgress(id, 0, 2);
+    expect(bridge.sent.map((e) => e.$3), [1, 2, 3, 4]);
+    expect(bridge.sent.map((e) => e.$4), [
+      'chat',
+      'reading',
+      'reading',
+      'chat',
+    ]);
+    expect(bridge.sent.map((e) => e.$6), [false, true, true, false]);
+    expect(bridge.dismissed, [id]);
+  });
+
   test('普通聊天不提升，终止动作只作用于原请求', () async {
     await hub.configure(enabled: true, monitor: true);
     int stops = 0;

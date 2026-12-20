@@ -19,11 +19,16 @@ import 'task_hub.dart';
 /// A single durable chat. Context boundaries only affect what the next model
 /// sees. Deleting a suffix also removes every summary that looked into it.
 class HarnessSession extends ChangeNotifier {
-  HarnessSession(this.adapter, this.journal, {this.tasks, IntakeReader? reader})
-    : _reader = reader ?? IntakeReader() {
+  HarnessSession(
+    this.adapter,
+    this.journal, {
+    this.tasks,
+    IntakeReader? reader,
+    ChatHistory? history,
+  }) : _reader = reader ?? IntakeReader() {
     LedgerCoordinator.restored.addListener(_restore);
     adapter.addListener(refresh);
-    ready = _load();
+    ready = _load(history);
     unawaited(refresh());
   }
   final DeepSeekAdapter adapter;
@@ -48,13 +53,14 @@ class HarnessSession extends ChangeNotifier {
   void _restore() {
     stop();
     _cancel = null;
+    stage = null;
     entries.clear();
     ready = _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load([ChatHistory? history]) async {
     final epoch = ++_epoch;
-    _history = ChatHistory(journal);
+    _history = history ?? ChatHistory(journal);
     loading = true;
     issue = null;
     _emit();
@@ -208,16 +214,18 @@ class HarnessSession extends ChangeNotifier {
   Future<AssistantFile> _prepare(
     AssistantAttachment file,
     Directory folder,
+    List<File> staging,
   ) async {
-    final id = const Uuid().v4().substring(0, 8);
+    final id = const Uuid().v4();
     final ext = p.extension(file.path).toLowerCase();
     if (!file.supported) throw const JournalConflict('请选择图片或 PDF');
-    final copy = await File(file.path).copy(p.join(folder.path, '$id$ext'));
+    final copy = File(p.join(folder.path, '$id$ext'));
+    staging.add(copy);
+    await File(file.path).copy(copy.path);
     final d = await _reader.read(AssistantAttachment(copy.path));
     if (d.hash.isEmpty ||
         d.originalReadable == false ||
         file.expectedHash != null && d.hash != file.expectedHash) {
-      await copy.delete();
       throw JournalConflict('无法读取 ${file.name}，请重新选择');
     }
     return (
@@ -260,6 +268,7 @@ class HarnessSession extends ChangeNotifier {
     final epoch = _epoch;
     bool cancelled() => cancel.isCompleted || epoch != _epoch || _disposed;
     String? notification;
+    final staging = <File>[];
     bool sent = false, success = false;
     issue = null;
     stage = attachments.isEmpty ? '思考中' : '正在读取附件';
@@ -288,7 +297,11 @@ class HarnessSession extends ChangeNotifier {
         if (cancelled()) return false;
         stage = '读取附件 ${i + 1}/${attachments.length}';
         _emit();
-        final saved = await _prepare(file, folder);
+        if (notification != null) {
+          await tasks?.attachmentProgress(notification, i, attachments.length);
+        }
+        if (cancelled()) return false;
+        final saved = await _prepare(file, folder, staging);
         incoming.add(saved.info);
         files[saved.info['file_id']] = saved;
         if (connection.supportsImages && !file.isPdf) {
@@ -296,11 +309,21 @@ class HarnessSession extends ChangeNotifier {
         }
       }
       if (cancelled()) return false;
+      if (notification != null && attachments.isNotEmpty) {
+        await tasks?.attachmentProgress(
+          notification,
+          attachments.length,
+          attachments.length,
+        );
+      }
+      if (cancelled()) return false;
       final current = await _history.append('user', text.trim(), {
         'files': incoming,
       });
-      _add(current);
       sent = true;
+      if (epoch != _epoch) return true;
+      _add(current);
+      if (cancelled()) return true;
       final tools = HarnessTools(
         _history,
         current.id,
@@ -357,6 +380,15 @@ class HarnessSession extends ChangeNotifier {
         };
       }
     } finally {
+      if (!sent) {
+        for (final copy in staging) {
+          try {
+            await copy.delete();
+          } on FileSystemException {
+            // The copy may not have been created.
+          }
+        }
+      }
       if (sent && !success && epoch == _epoch && !_disposed) {
         try {
           _add(

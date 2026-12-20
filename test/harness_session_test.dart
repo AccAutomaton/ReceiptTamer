@@ -137,6 +137,25 @@ void main() {
     expect(await db.query('orders'), isEmpty);
     expect(session.entries.map((e) => e.kind), ['user', 'tool']);
   });
+  test('回滚仅移除被截断消息的私有附件，还原后清理旧账本副本，保留相册原件', () async {
+    final f = await File(
+      '${root.path}/input.png',
+    ).writeAsBytes([137, 80, 78, 71, 1]);
+    model.tool('orders_search', (_) => {});
+    await session.send('看看图片', [AssistantAttachment(f.path)]);
+    final point = session.entries.firstWhere((e) => e.isTool);
+    final dir = await ChatHistory(journal).attachmentFolder();
+    final first = (await dir.list().single).path;
+    await session.send('再看看', [AssistantAttachment(f.path)]);
+    expect(await dir.list().length, 2);
+    await session.rewind(point, session.entries.last.id);
+    expect((await dir.list().single).path, first);
+    await AssistantSchema.reset(db);
+    expect(await ChatHistory(journal).load(), isEmpty);
+    expect(await File(first).exists(), isFalse);
+    expect(await f.exists(), isTrue);
+  });
+
   test('上下文压缩与清除分别保留可追溯分隔符，跨重启不带入清除前消息', () async {
     for (int i = 0; i < 17; i++) {
       await session.send('历史文字$i', []);

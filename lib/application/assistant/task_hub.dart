@@ -286,16 +286,41 @@ class TaskHub extends ChangeNotifier {
     final id = const Uuid().v4();
     _chats[id] = stop;
     if (enabled) {
+      try {
+        await _bridge.publish(
+          id: id,
+          generation: 1,
+          sequence: 1,
+          phase: 'chat',
+          done: 0,
+          total: 0,
+        );
+      } catch (_) {
+        _chats.remove(id);
+        rethrow;
+      }
+    }
+    return id;
+  }
+
+  /// Use live progress only while the device is actually reading files.
+  Future<void> attachmentProgress(String id, int done, int total) async {
+    if (!enabled || !_chats.containsKey(id) || total == 0) return;
+    final reading = done < total;
+    try {
       await _bridge.publish(
         id: id,
         generation: 1,
-        sequence: 1,
-        phase: 'chat',
-        done: 0,
-        total: 0,
+        sequence: 2 + done,
+        phase: reading ? 'reading' : 'chat',
+        done: reading ? done : 0,
+        total: reading ? total : 0,
+        fileWork: reading,
+        promote: monitor && reading && total > 1,
       );
+    } catch (_) {
+      // A rejected system notification must not interrupt the turn.
     }
-    return id;
   }
 
   Future<void> endChat(
