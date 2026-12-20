@@ -2,6 +2,7 @@ part of 'journal.dart';
 
 const _timeline = 'assistant_timeline';
 typedef ChatData = Map<String, dynamic>;
+typedef ChatRewindPreview = ({int count, int lastId, List<String> writes});
 
 class ChatEntry {
   const ChatEntry(
@@ -22,6 +23,8 @@ class ChatEntry {
   // Only the transaction that commits a ledger change can attach a batch.
   bool get hasLedgerChange => isTool && batch?.isNotEmpty == true;
   bool get boundary => kind == 'clear' || kind == 'summary';
+  Iterable<ChatData> get files =>
+      (data['files'] as List? ?? const []).cast<ChatData>();
 
   factory ChatEntry.fromRow(Map<String, Object?> row) => ChatEntry(
     row['id'] as int,
@@ -52,30 +55,129 @@ class ChatHistory {
     generation: generation,
   );
 
-  Future<List<ChatEntry>> load() => run((db) async {
-    final rows = await db.query(_timeline, orderBy: 'id');
-    final messages = rows.map(ChatEntry.fromRow).toList();
-    await _pruneAttachments(db, messages);
-    return messages;
+  static const pageSize = 30;
+
+  /// IDs keep the cursor stable when new messages arrive during scrolling.
+  Future<List<ChatEntry>> load({int? before, DateTime? day}) => run((db) async {
+    final conditions = <String>[];
+    final args = <int>[];
+    if (before != null) {
+      conditions.add('id < ?');
+      args.add(before);
+    }
+    if (day != null) {
+      conditions.add('at_ms >= ? AND at_ms < ?');
+      args.add(DateTime(day.year, day.month, day.day).millisecondsSinceEpoch);
+      args.add(
+        DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch,
+      );
+    }
+    final rows = await db.query(
+      _timeline,
+      where: conditions.isEmpty ? null : conditions.join(' AND '),
+      whereArgs: args,
+      orderBy: 'id DESC',
+      limit: pageSize,
+    );
+    if (before == null && day == null) await _pruneAttachments(db);
+    return rows.reversed.map(ChatEntry.fromRow).toList();
+  });
+
+  Future<List<DateTime>> days() => run((db) async {
+    final rows = await db.rawQuery('''
+      SELECT DISTINCT date(at_ms / 1000, 'unixepoch', 'localtime') AS day
+      FROM $_timeline ORDER BY day
+    ''');
+    return [for (final row in rows) DateTime.parse(row['day'] as String)];
+  });
+
+  Future<DateTime?> lastConversationTime() => run((db) async {
+    final rows = await db.query(
+      _timeline,
+      columns: ['at_ms'],
+      where: "kind NOT IN ('clear', 'summary')",
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    return rows.isEmpty
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(rows.single['at_ms'] as int);
+  });
+
+  /// A summary can leave recent turns whose IDs precede the summary row.
+  Future<List<ChatEntry>> context() => run((db) async {
+    final boundaries = await db.query(
+      _timeline,
+      where: "kind IN ('clear', 'summary')",
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    final boundary = boundaries.isEmpty
+        ? null
+        : ChatEntry.fromRow(boundaries.single);
+    final summary = boundary?.kind == 'summary' ? boundary : null;
+    final through = summary == null
+        ? boundary?.id ?? 0
+        : summary.data['through'] as int;
+    final rows = await db.query(
+      _timeline,
+      where: "id > ? AND kind NOT IN ('clear', 'summary', 'error')",
+      whereArgs: [through],
+      orderBy: 'id',
+    );
+    return [?summary, ...rows.map(ChatEntry.fromRow)];
+  });
+
+  /// A summary can reference an older file. Resolve it only on demand.
+  Future<ChatData?> attachment(String id) => run((db) async {
+    if (!Uuid.isValidUUID(fromString: id)) return null;
+    final rows = await db.query(
+      _timeline,
+      columns: ['data'],
+      where:
+          '''kind = 'user' AND id > COALESCE(
+        (SELECT MAX(id) FROM $_timeline WHERE kind = 'clear'), 0
+      ) AND instr(data, ?) > 0''',
+      whereArgs: ['"file_id":"$id"'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final data = jsonDecode(rows.single['data'] as String) as ChatData;
+    return (data['files'] as List)
+        .cast<ChatData>()
+        .where((f) => f['file_id'] == id)
+        .firstOrNull;
+  });
+
+  Future<ChatRewindPreview> previewRewind(int from) => run((db) async {
+    final summary = (await db.rawQuery(
+      'SELECT COUNT(*) AS n, MAX(id) AS last FROM $_timeline WHERE id >= ?',
+      [from],
+    )).single;
+    if (summary['last'] == null) throw _stale;
+    final writes = await db.query(
+      _timeline,
+      columns: ['body'],
+      where: 'id >= ? AND batch IS NOT NULL',
+      whereArgs: [from],
+      orderBy: 'id',
+    );
+    return (
+      count: summary['n'] as int,
+      lastId: summary['last'] as int,
+      writes: [for (final row in writes) row['body'] as String],
+    );
   });
 
   // Only generated copies live here. Ledger originals have their own lifecycle.
   // A crash between preparing a file and committing a message can leave a copy.
-  Future<void> _pruneAttachments(
-    Database db,
-    Iterable<ChatEntry> messages,
-  ) async {
+  Future<void> _pruneAttachments(Database db) async {
     try {
       final root = Directory(
         p.join(_archive(await journal._root).path, 'chat'),
       );
       if (!await root.exists()) return;
       final ledger = await AssistantSchema.identity(db);
-      final keep = {
-        for (final message in messages.where((e) => e.kind == 'user'))
-          for (final f in message.data['files'] as List? ?? const [])
-            '${f['file_id']}${f['ext']}',
-      };
       final generated = RegExp(r'^[a-f0-9-]{36}\.(png|jpg|jpeg|webp|pdf)$');
       await for (final dir in root.list(followLinks: false)) {
         if (dir is! Directory ||
@@ -83,18 +185,55 @@ class ChatHistory {
           continue;
         }
         final active = p.basename(dir.path) == ledger;
-        await for (final file in dir.list(followLinks: false)) {
-          final name = p.basename(file.path);
-          if (file is File &&
-              generated.hasMatch(name) &&
-              !(active && keep.contains(name))) {
-            await file.delete();
+        final copies = await dir
+            .list(followLinks: false)
+            .where(
+              (file) =>
+                  file is File && generated.hasMatch(p.basename(file.path)),
+            )
+            .toList();
+        if (copies.isNotEmpty) {
+          final keep = active
+              ? await _attachmentNames(db, copies)
+              : const <String>{};
+          for (final file in copies) {
+            if (!keep.contains(p.basename(file.path))) await file.delete();
           }
         }
         if (!active && await dir.list().isEmpty) await dir.delete();
       }
     } catch (_) {
       // Best effort after commit. A later load retries interrupted cleanup.
+    }
+  }
+
+  // Never decide attachment ownership from a partially loaded timeline.
+  Future<Set<String>> _attachmentNames(
+    Database db,
+    List<FileSystemEntity> copies,
+  ) async {
+    try {
+      final rows = await db.rawQuery('''
+        SELECT json_extract(f.value, '\$.file_id') || json_extract(f.value, '\$.ext') AS name
+        FROM $_timeline AS message, json_each(message.data, '\$.files') AS f
+        WHERE message.kind = 'user'
+      ''');
+      return {for (final row in rows) row['name'] as String};
+    } on DatabaseException {
+      // Android SQLite builds without JSON1 can check each name in place.
+      final keep = <String>{};
+      for (final file in copies) {
+        final id = p.basenameWithoutExtension(file.path);
+        final rows = await db.query(
+          _timeline,
+          columns: ['id'],
+          where: "kind='user' AND instr(data, ?) > 0",
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) keep.add(p.basename(file.path));
+      }
+      return keep;
     }
   }
 
@@ -374,6 +513,7 @@ class ChatHistory {
     if (!point.hasLedgerChange) throw const JournalConflict('只有已写入账本的操作可以回滚');
     final tail = await db.query(
       _timeline,
+      columns: ['id', 'kind', 'batch'],
       where: 'id>=?',
       whereArgs: [point.id],
       orderBy: 'id',
@@ -409,12 +549,7 @@ class ChatHistory {
     );
     if (tail.any((row) => row['kind'] == 'user')) {
       // The transaction already succeeded. Cleanup cannot invalidate it.
-      try {
-        final kept = await db.query(_timeline, where: "kind='user'");
-        await _pruneAttachments(db, kept.map(ChatEntry.fromRow));
-      } catch (_) {
-        // Retry on next load.
-      }
+      await _pruneAttachments(db);
     }
   });
 }

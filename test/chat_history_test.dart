@@ -47,6 +47,59 @@ void main() {
     );
   }
 
+  test('每页仅解码当前批次，按 ID 向前翻页不受新增消息影响，日期索引覆盖未读页', () async {
+    const size = ChatHistory.pageSize;
+    var now = DateTime(2025, 1, 2, 23, 59, 59);
+    chat = ChatHistory(
+      AssistantJournal(database: db, directory: root, clock: () => now),
+    );
+    final old = await chat.append('user', '首日记录');
+    now = DateTime(2025, 1, 4);
+    for (var i = 1; i <= size + 1; i++) {
+      await chat.append('assistant', '第 $i 条');
+    }
+    // An unreadable payload outside the requested page must not break startup.
+    await db.update(
+      'assistant_timeline',
+      {'data': '{'},
+      where: 'id=?',
+      whereArgs: [old.id],
+    );
+    final recent = await chat.load();
+    expect(recent, hasLength(size));
+    expect(recent.first.body, '第 2 条');
+    expect(await chat.days(), [DateTime(2025, 1, 2), DateTime(2025, 1, 4)]);
+    expect(await chat.load(day: DateTime(2025, 1, 3)), isEmpty);
+    await db.update(
+      'assistant_timeline',
+      {'data': '{}'},
+      where: 'id=?',
+      whereArgs: [old.id],
+    );
+    await chat.append('user', '新消息');
+    final previous = await chat.load(before: recent.first.id);
+    expect(previous.map((e) => e.body), ['首日记录', '第 1 条']);
+    final within = await chat.load(before: recent.first.id, day: now);
+    expect(within.single.body, '第 1 条');
+    expect((await chat.load(day: old.time)).single.id, old.id);
+  });
+
+  test('回滚预览统计完整后缀，旧页尚未加载时也包含中间写入', () async {
+    final point = await insert(1);
+    for (var i = 0; i < ChatHistory.pageSize; i++) {
+      await chat.append('assistant', '后续对话');
+    }
+    final later = await insert(2);
+    final last = await chat.append('assistant', '完成');
+    final preview = await chat.previewRewind(point.id);
+    expect(preview.count, ChatHistory.pageSize + 3);
+    expect(preview.writes, [point.body, later.body]);
+    expect(preview.lastId, last.id);
+    await chat.rewind(point, preview.lastId);
+    expect(await chat.load(), isEmpty);
+    expect(await db.query('orders'), isEmpty);
+  });
+
   test('以写入为回滚点，跨重启逆序恢复金额、合开及文件，不清掉更早的对话', () async {
     await chat.append('user', '处理单据');
     final earlier = await insert(1);

@@ -228,6 +228,54 @@ void main() {
     expect(find.text('当日第一条'), findsNothing);
   });
 
+  testWidgets('翻到消息顶部再按 ID 加载旧页，保持阅读位置，日历可直接翻阅未加载的日期', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 900);
+    addTearDown(tester.view.reset);
+    const size = ChatHistory.pageSize;
+    final first = DateTime(2025, 2, 2);
+    final last = DateTime(2025, 2, 5);
+    final history = MemoryChat([
+      for (var i = 1; i <= 3 * size; i++)
+        ChatEntry(i, i <= size + 1 ? first : last, 'user', '消息 $i', {}),
+    ]);
+    await open(tester, history: history, clock: () => last);
+    expect(history.reads, [(before: null, day: null)]);
+    final list = find.byType(ListView);
+    ScrollController controller() => tester.widget<ListView>(list).controller!;
+    final live = controller();
+    live.jumpTo(live.position.maxScrollExtent - 80);
+    await tester.pump();
+    final anchor = find.text('消息 ${2 * size + 4}');
+    final top = tester.getTopLeft(anchor).dy;
+    await tester.pumpAndSettle();
+    expect(history.reads, [
+      (before: null, day: null),
+      (before: 2 * size + 1, day: null),
+    ]);
+    expect(tester.getTopLeft(anchor).dy, closeTo(top, 1));
+    await tester.tap(find.byTooltip('按日期查找'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(history.reads.last, (before: null, day: first));
+    expect(find.text('消息 ${size + 1}'), findsOneWidget);
+    controller().jumpTo(controller().position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(history.reads.last, (before: 2, day: first));
+    controller().jumpTo(controller().position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.text('消息 1'), findsOneWidget);
+    expect(history.reads, hasLength(4));
+    await tester.tap(find.text('回到最新'));
+    await tester.pumpAndSettle();
+    expect(find.text('消息 ${3 * size}'), findsOneWidget);
+    expect(history.reads, hasLength(4));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('旧清除标记仅合并同日相邻项，跨日或有消息间隔时仍显示', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(412, 980);

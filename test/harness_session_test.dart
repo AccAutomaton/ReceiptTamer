@@ -166,10 +166,50 @@ void main() {
     expect(await f.exists(), isTrue);
   });
 
+  test('压缩后的旧附件不随分页丢失，按 ID 读取仍遵守手动清除边界', () async {
+    final photo = await File(
+      '${root.path}/receipt.png',
+    ).writeAsBytes([137, 80, 78, 71, 4]);
+    await session.send('请保留这张图', [AssistantAttachment(photo.path)]);
+    final file = session.entries.first.files.single;
+    final folder = await ChatHistory(journal).attachmentFolder();
+    final path = (await folder.list().single).path;
+    final chat = ChatHistory(journal);
+    final through = session.entries.last.id;
+    await chat.append('summary', '上下文已自动压缩', {
+      'through': through,
+      'summary': '上次有附件',
+    });
+    for (var i = 0; i < ChatHistory.pageSize; i++) {
+      await chat.append('assistant', '新回复');
+    }
+    session.dispose();
+    session = HarnessSession(model, journal);
+    await session.ready;
+    expect(await File(path).exists(), isTrue);
+    expect(session.entries, hasLength(ChatHistory.pageSize));
+    expect(session.entries.any((e) => e.kind == 'summary'), isFalse);
+    model.tool('read_attachment', (_) => {'file_id': file['file_id']});
+    final turn = model.prompts.length;
+    await session.send('再读一下', []);
+    expect(jsonEncode(model.prompts[turn]), contains('上次有附件'));
+    expect(jsonEncode(model.prompts[turn]), isNot(contains('请保留这张图')));
+    final tool = session.entries.singleWhere((e) => e.isTool);
+    expect(tool.data['result']['name'], photo.uri.pathSegments.last);
+    await session.clearContext();
+    expect(await chat.attachment(file['file_id'] as String), isNull);
+    expect(await File(path).exists(), isTrue);
+  });
+
   test('上下文压缩与清除分别保留可追溯分隔符，跨重启不带入清除前消息', () async {
-    for (int i = 0; i < 17; i++) {
+    for (int i = 0; i < 16; i++) {
       await session.send('历史文字$i', []);
     }
+    session.dispose();
+    session = HarnessSession(model, journal);
+    await session.ready;
+    expect(session.entries, hasLength(ChatHistory.pageSize));
+    await session.send('第十七轮', []);
     expect(model.summaries, 1);
     expect(jsonEncode(model.prompts.last), contains('曾经处理过一张发票'));
     expect(jsonEncode(model.prompts.last), isNot(contains('历史文字0')));

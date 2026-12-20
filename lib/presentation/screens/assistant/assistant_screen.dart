@@ -63,7 +63,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _files = <AssistantAttachment>[];
-  DateTime? _day;
+  DateTime? get _day => _session.visible.day;
   bool _picking = false;
   int _last = 0;
   late final AppLifecycleListener _lifecycle;
@@ -83,7 +83,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
       setState(() {
         _files.clear();
         _draft.clear();
-        _day = null;
       });
     }
   }
@@ -146,8 +145,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           await (widget.pickFiles?.call() ?? pickAssistantAttachments(context));
       if (!mounted || generation != LedgerCoordinator.generation) return;
       final paths = _files.map((f) => f.path).toSet();
+      _session.showLatest();
       setState(() {
-        _day = null;
         _files.addAll(chosen.where((f) => f.supported && paths.add(f.path)));
       });
       _bottom();
@@ -192,8 +191,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _inputFocus.unfocus();
     final files = continuation == null ? [..._files] : <AssistantAttachment>[];
     final text = continuation ?? _draft.text;
+    _session.showLatest();
     setState(() {
-      _day = null;
       if (continuation == null) {
         _draft.clear();
         _files.clear();
@@ -240,7 +239,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     try {
       await _session.clearContext();
       if (!mounted || generation != LedgerCoordinator.generation) return;
-      setState(() => _day = null);
+      _session.showLatest();
       _bottom();
     } catch (_) {
       if (mounted) AppNotice.warning(context, '未能清除上下文');
@@ -251,32 +250,50 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_session.entries.isEmpty) return;
     _inputFocus.unfocus();
     final generation = LedgerCoordinator.generation;
-    final days = SplayTreeSet<DateTime>.of(
-      _session.entries.map((entry) => DateUtils.dateOnly(entry.time)),
-    );
-    final date = await showHyperDatePicker(
-      context: context,
-      title: '聊天记录',
-      firstDate: days.first,
-      lastDate: days.last,
-      initialDate: days.contains(_day) ? _day : days.last,
-      selectableDayPredicate: days.contains,
-      unavailableDayMessage: '当天没有聊天记录',
-    );
-    if (date != null && mounted && generation == LedgerCoordinator.generation) {
-      setState(() => _day = date);
-      _bottom();
+    try {
+      final days = SplayTreeSet<DateTime>.of(await _session.days());
+      if (!mounted ||
+          generation != LedgerCoordinator.generation ||
+          days.isEmpty) {
+        return;
+      }
+      final date = await showHyperDatePicker(
+        context: context,
+        title: '聊天记录',
+        firstDate: days.first,
+        lastDate: days.last,
+        initialDate: days.contains(_day) ? _day : days.last,
+        selectableDayPredicate: days.contains,
+        unavailableDayMessage: '当天没有聊天记录',
+      );
+      if (date == null ||
+          !mounted ||
+          generation != LedgerCoordinator.generation) {
+        return;
+      }
+      await _session.showDay(date);
+      if (mounted && generation == LedgerCoordinator.generation) _bottom();
+    } catch (_) {
+      if (mounted && generation == LedgerCoordinator.generation) {
+        AppNotice.warning(context, '暂时无法读取聊天记录');
+      }
     }
   }
 
   Future<void> _rollback(ChatEntry point) async {
     if (!_free || !point.hasLedgerChange) return;
     _inputFocus.unfocus();
-    final tail = _session.entries.where((e) => e.id >= point.id).toList();
-    final writes = tail
-        .where((e) => e.hasLedgerChange)
-        .map((e) => e.body)
-        .toList();
+    final generation = LedgerCoordinator.generation;
+    final ChatRewindPreview preview;
+    try {
+      preview = await _session.previewRewind(point);
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '暂时无法读取回滚范围');
+      return;
+    }
+    if (!mounted || generation != LedgerCoordinator.generation || !_free) {
+      return;
+    }
     final confirm = await showGlassContentBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
@@ -284,20 +301,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
       builder: (sheet) => _DecisionSheet(
         title: '回滚到此处？',
         description: [
-          '移除从此处起的 ${tail.length} 条聊天记录，同时撤销 ${writes.length} 次账本操作。',
-          ...writes,
+          '移除从此处起的 ${preview.count} 条聊天记录，同时撤销 ${preview.writes.length} 次账本操作。',
+          ...preview.writes,
         ].join('\n'),
         primary: '确认回滚',
         onPrimary: () => Navigator.pop(sheet, true),
       ),
     );
-    if (!mounted || confirm != true) return;
+    if (!mounted ||
+        confirm != true ||
+        generation != LedgerCoordinator.generation) {
+      return;
+    }
     try {
-      await _session.rewind(point, tail.last.id);
+      await _session.rewind(point, preview.lastId);
       if (!mounted) return;
       await refreshLedger(context);
       if (mounted) {
-        setState(() => _day = null);
         _bottom();
         AppNotice.info(context, '已回滚到调用前');
       }
@@ -317,12 +337,37 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (mounted) await _session.refresh();
   }
 
+  Widget _olderMessages(ChatWindow page) {
+    if (page.failed) {
+      return Center(
+        child: HyperAction(
+          tone: HyperTone.text,
+          onPressed: () => _session.loadOlder(page),
+          child: const Text('重新加载更早的消息'),
+        ),
+      );
+    }
+    // The builder reaches this row only when it nears the oldest message.
+    // Prepending in a reversed list preserves the visible scroll position.
+    if (!page.fetching) {
+      final cursor = page.entries.first.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && page.entries.firstOrNull?.id == cursor && !page.failed) {
+          unawaited(_session.loadOlder(page));
+        }
+      });
+    }
+    return const Center(
+      child: SizedBox.square(
+        dimension: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+    );
+  }
+
   Widget _conversation(double padding) {
-    final entries = _day == null
-        ? _session.entries
-        : _session.entries
-              .where((e) => DateUtils.isSameDay(e.time, _day))
-              .toList();
+    final page = _session.visible;
+    final entries = page.entries;
     final latest = _day == null;
     final colors = Theme.of(context).colorScheme;
     final small = Theme.of(
@@ -337,7 +382,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               HyperAction(
                 tone: HyperTone.text,
                 onPressed: () {
-                  setState(() => _day = null);
+                  _session.showLatest();
                   _bottom();
                 },
                 child: const Text('回到最新'),
@@ -351,8 +396,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
             reverse: true,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.only(top: 30, bottom: padding + 8),
-            itemCount: entries.length + 1,
+            itemCount: entries.length + 1 + (page.hasOlder ? 1 : 0),
             itemBuilder: (_, i) {
+              if (i > entries.length) return _olderMessages(page);
               if (i == 0) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

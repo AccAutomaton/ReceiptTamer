@@ -7,8 +7,39 @@ class MemoryChat extends ChatHistory {
   MemoryChat([this.seed = const []]) : super(AssistantJournal());
   final List<ChatEntry> seed;
   late final rows = [...seed];
+  final reads = <({int? before, DateTime? day})>[];
+  DateTime _day(ChatEntry row) =>
+      DateTime(row.time.year, row.time.month, row.time.day);
+
   @override
-  Future<List<ChatEntry>> load() async => [...rows];
+  Future<List<ChatEntry>> load({int? before, DateTime? day}) async {
+    reads.add((before: before, day: day));
+    return rows.reversed
+        .where(
+          (row) =>
+              (before == null || row.id < before) &&
+              (day == null || _day(row) == day),
+        )
+        .take(ChatHistory.pageSize)
+        .toList()
+        .reversed
+        .toList();
+  }
+
+  @override
+  Future<List<DateTime>> days() async =>
+      rows.map(_day).toSet().toList()..sort();
+
+  @override
+  Future<DateTime?> lastConversationTime() async =>
+      rows.reversed.where((e) => !e.boundary).firstOrNull?.time;
+
+  @override
+  Future<List<ChatEntry>> context() async => rows
+      .skip(rows.lastIndexWhere((e) => e.kind == 'clear') + 1)
+      .where((e) => e.kind != 'error')
+      .toList();
+
   @override
   Future<Directory> attachmentFolder() async => Directory.systemTemp;
   @override
@@ -20,6 +51,19 @@ class MemoryChat extends ChatHistory {
     final entry = ChatEntry(rows.length + 1, DateTime.now(), kind, body, data);
     rows.add(entry);
     return entry;
+  }
+
+  @override
+  Future<ChatRewindPreview> previewRewind(int from) async {
+    final tail = rows.where((row) => row.id >= from);
+    return (
+      count: tail.length,
+      lastId: tail.last.id,
+      writes: [
+        for (final row in tail)
+          if (row.hasLedgerChange) row.body,
+      ],
+    );
   }
 
   @override

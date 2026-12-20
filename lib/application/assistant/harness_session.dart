@@ -16,6 +16,17 @@ import 'journal.dart';
 import 'read_agent.dart';
 import 'task_hub.dart';
 
+/// The live timeline and a date filter own separate cursors.
+class ChatWindow {
+  ChatWindow(this.entries, {this.day})
+    : hasOlder = entries.length == ChatHistory.pageSize;
+  final DateTime? day;
+  final List<ChatEntry> entries;
+  bool hasOlder;
+  bool fetching = false;
+  bool failed = false;
+}
+
 /// A single durable chat. Context boundaries only affect what the next model
 /// sees. Deleting a suffix also removes every summary that looked into it.
 class HarnessSession extends ChangeNotifier {
@@ -37,14 +48,18 @@ class HarnessSession extends ChangeNotifier {
   final IntakeReader _reader;
   late ChatHistory _history;
   late Future<void> ready;
-  final entries = <ChatEntry>[];
+  ChatWindow _latest = ChatWindow([]);
+  ChatWindow? _filtered;
+  ChatWindow get visible => _filtered ?? _latest;
+  List<ChatEntry> get entries => _latest.entries;
+  DateTime? _lastConversationAt;
+  DateTime? get lastConversationAt => _lastConversationAt;
+  int _filterRequest = 0;
   DeepSeekAccount? account;
   String? issue, stage;
   bool loading = true, _disposed = false;
   bool get busy => _cancel != null;
   bool get connected => account?.connected == true;
-  DateTime? get lastConversationAt =>
-      entries.reversed.where((e) => !e.boundary).firstOrNull?.time;
   int _epoch = 0, _accounts = 0;
   Completer<void>? _cancel;
 
@@ -56,22 +71,30 @@ class HarnessSession extends ChangeNotifier {
     stop();
     _cancel = null;
     stage = null;
-    entries.clear();
     ready = _load();
   }
 
   Future<void> _load([ChatHistory? history]) async {
     final epoch = ++_epoch;
     _history = history ?? ChatHistory(journal);
+    _filterRequest++;
+    _latest = ChatWindow([]);
+    _filtered = null;
+    _lastConversationAt = null;
     loading = true;
     issue = null;
     _emit();
     try {
       final messages = await _history.load();
       if (epoch != _epoch) return;
-      entries
-        ..clear()
-        ..addAll(messages);
+      final page = ChatWindow(messages);
+      var last = messages.reversed.where((e) => !e.boundary).firstOrNull?.time;
+      if (last == null && page.hasOlder) {
+        last = await _history.lastConversationTime();
+      }
+      if (epoch != _epoch) return;
+      _latest = page;
+      _lastConversationAt = last;
     } catch (_) {
       if (epoch == _epoch) issue = '暂时无法读取聊天记录';
     } finally {
@@ -81,6 +104,48 @@ class HarnessSession extends ChangeNotifier {
       }
     }
   }
+
+  Future<List<DateTime>> days() => _history.days();
+
+  Future<void> showDay(DateTime day) async {
+    final request = ++_filterRequest;
+    final rows = await _history.load(day: day);
+    if (_disposed || request != _filterRequest) return;
+    _filtered = ChatWindow(rows, day: day);
+    _emit();
+  }
+
+  void showLatest() {
+    _filterRequest++;
+    if (_filtered == null) return;
+    _filtered = null;
+    _emit();
+  }
+
+  Future<void> loadOlder(ChatWindow page) async {
+    if (page != visible || page.fetching || !page.hasOlder || _disposed) return;
+    final epoch = _epoch;
+    page.fetching = true;
+    page.failed = false;
+    _emit();
+    try {
+      final older = await _history.load(
+        before: page.entries.first.id,
+        day: page.day,
+      );
+      if (epoch != _epoch) return;
+      page.entries.insertAll(0, older);
+      page.hasOlder = older.length == ChatHistory.pageSize;
+    } catch (_) {
+      page.failed = true;
+    } finally {
+      page.fetching = false;
+      if (epoch == _epoch && page == visible) _emit();
+    }
+  }
+
+  Future<ChatRewindPreview> previewRewind(ChatEntry point) =>
+      _history.previewRewind(point.id);
 
   Future<void> refresh() async {
     final n = ++_accounts;
@@ -112,6 +177,13 @@ class HarnessSession extends ChangeNotifier {
       return;
     }
     entries.add(entry);
+    if (!entry.boundary) _lastConversationAt = entry.time;
+    final filter = _filtered;
+    if (filter != null &&
+        filter.day ==
+            DateTime(entry.time.year, entry.time.month, entry.time.day)) {
+      filter.entries.add(entry);
+    }
     _emit();
   }
 
@@ -136,33 +208,20 @@ class HarnessSession extends ChangeNotifier {
 
   Future<void> rewind(ChatEntry point, int lastId) async {
     if (busy || loading) throw const JournalConflict('请先停止当前任务');
+    final epoch = _epoch;
     loading = true;
     _emit();
     try {
       await _history.rewind(point, lastId);
-      entries.removeWhere((v) => v.id >= point.id);
-      issue = null;
+      if (epoch != _epoch) return;
+      ready = _load(_history);
+      await ready;
     } finally {
-      loading = false;
-      _emit();
+      if (epoch == _epoch) {
+        loading = false;
+        _emit();
+      }
     }
-  }
-
-  List<ChatEntry> get contextEntries {
-    final start = entries.lastIndexWhere((e) => e.kind == 'clear');
-    final scope = entries
-        .skip(start + 1)
-        .where((e) => e.kind != 'error')
-        .toList();
-    final summaries = scope.where((e) => e.kind == 'summary');
-    if (summaries.isEmpty) return scope;
-    final latest = summaries.last;
-    return [
-      latest,
-      ...scope.where(
-        (e) => e.kind != 'summary' && e.id > (latest.data['through'] as int),
-      ),
-    ];
   }
 
   static String _clip(String text, int max) =>
@@ -171,7 +230,7 @@ class HarnessSession extends ChangeNotifier {
     if (e.kind == 'summary') return '之前的对话摘要\n${e.data['summary']}';
     if (e.isTool) return '已执行工具 ${e.body}\n${_clip(jsonEncode(e.data), 6500)}';
     if (e.kind == 'user') {
-      final files = _files(e);
+      final files = e.files;
       return [
         '[${DateFormatter.formatStorage(e.time)}] ${e.body}',
         for (final file in files)
@@ -184,23 +243,27 @@ class HarnessSession extends ChangeNotifier {
     return e.body;
   }
 
-  Iterable<ChatData> _files(ChatEntry entry) =>
-      (entry.data['files'] as List? ?? const []).cast<ChatData>();
-
-  Future<void> _compress(String id, Completer<void> cancel) async {
-    final current = contextEntries;
+  Future<List<ChatEntry>> _turnContext(
+    String id,
+    Completer<void> cancel,
+  ) async {
+    final epoch = _epoch;
+    final current = await _history.context();
+    if (cancel.isCompleted) return const [];
     final turns = current.where((e) => e.kind == 'user').toList();
     if (turns.isEmpty ||
         turns.length < 16 &&
             current.fold<int>(0, (count, e) => count + _content(e).length) <
                 24000) {
-      return;
+      return current;
     }
     final boundary = turns.length > 4
         ? turns[turns.length - 4].id
         : current.last.id + 1;
-    final source = current.where((e) => e.id < boundary).toList();
-    if (source.isEmpty) return;
+    final source = current
+        .where((e) => e.kind == 'summary' || e.id < boundary)
+        .toList();
+    if (source.isEmpty) return current;
     stage = '正在压缩上下文';
     _emit();
     final text = source.map((e) => '${e.kind} ${_content(e)}').join('\n');
@@ -209,7 +272,7 @@ class HarnessSession extends ChangeNotifier {
       summary = await adapter.summarize(id, text, cancel.future);
       if (summary.trim().isEmpty) throw const FormatException();
     } catch (_) {
-      if (cancel.isCompleted) return;
+      if (cancel.isCompleted) return current;
       // A provider without summarization can continue with a factual digest.
       summary = source.reversed
           .take(24)
@@ -218,13 +281,16 @@ class HarnessSession extends ChangeNotifier {
           .map((e) => _clip(e.isTool ? e.body : _content(e), 160))
           .join('\n');
     }
-    if (cancel.isCompleted) return;
-    _add(
-      await _history.append('summary', '上下文已自动压缩', {
-        'summary': summary,
-        'through': source.last.id,
-      }),
-    );
+    if (cancel.isCompleted) return current;
+    final marker = await _history.append('summary', '上下文已自动压缩', {
+      'summary': summary,
+      'through': boundary - 1,
+    });
+    if (epoch == _epoch) _add(marker);
+    return [
+      marker,
+      ...current.where((e) => e.kind != 'summary' && e.id >= boundary),
+    ];
   }
 
   Future<AssistantFile> _prepare(
@@ -296,13 +362,12 @@ class HarnessSession extends ChangeNotifier {
         });
       } catch (_) {}
       if (cancelled()) return false;
-      await _compress(id, cancel);
+      final context = await _turnContext(id, cancel);
       if (cancelled()) return false;
       final folder = await _history.attachmentFolder();
       final images = <String>[], incoming = <ChatData>[];
       final files = <String, AssistantFile>{};
-      final since = entries.lastIndexWhere((e) => e.kind == 'clear');
-      for (final item in entries.skip(since + 1).expand(_files)) {
+      for (final item in context.expand((e) => e.files)) {
         final key = item['file_id'] as String;
         files[key] = (
           path: p.join(folder.path, '$key${item['ext']}'),
@@ -372,7 +437,7 @@ class HarnessSession extends ChangeNotifier {
 一张票可合开同店多笔订单，开票日期可能跨月。实付可能含配送费而大于票面。结合销售方历史、商家、日期、已关联状态和差额判断，不能仅凭金额认定。能确认的先处理，信息不足或有歧义时直接在对话中问用户，给出具体备选。不要猜测缺失关键字段。
 先核实工具是否成功，再报告本次实际操作。数据卡和列表可用 show_widget，普通答复使用 Markdown。''',
           },
-          for (final e in contextEntries)
+          for (final e in [...context, current])
             {
               'role': e.kind == 'user' ? 'user' : 'assistant',
               'content': _content(e),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../../core/utils/date_formatter.dart';
 import 'intake.dart';
@@ -181,7 +182,7 @@ class HarnessTools {
       case 'add_order':
       case 'add_invoice':
         final bill = tool == 'add_invoice';
-        final file = _file(args), info = file.info;
+        final file = await _file(args), info = file.info;
         if (!bill && info['pdf'] == true) {
           throw const FormatException('订单需要图片原件');
         }
@@ -247,7 +248,7 @@ class HarnessTools {
         title =
             '$title · 共 ${result['count']} ${tool == 'invoices_search' ? '张' : '笔'}';
       case 'read_attachment':
-        final file = _file(args);
+        final file = await _file(args);
         result = {...file.info}..remove('hash');
         title = '读取 ${result['name']}';
       case 'seller_history':
@@ -285,8 +286,19 @@ class HarnessTools {
     });
   }
 
-  AssistantFile _file(ChatData args) =>
-      files[args['file_id']] ?? (throw const FormatException('找不到附件，请重新选择'));
+  Future<AssistantFile> _file(ChatData args) async {
+    final id = args['file_id'] as String;
+    final current = files[id];
+    if (current != null) return current;
+    final info = await history.attachment(id);
+    if (info == null) throw const FormatException('找不到附件，请重新选择');
+    final folder = await history.attachmentFolder();
+    return files[id] = (
+      path: p.join(folder.path, '$id${info['ext']}'),
+      info: info,
+    );
+  }
+
   DateTime _date(String text) =>
       IntakeParser.date(text) ??
       (throw const FormatException('日期请使用 YYYY-MM-DD'));

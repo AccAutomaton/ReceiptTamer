@@ -27,6 +27,9 @@ abstract final class AssistantSchema {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL,
       kind TEXT NOT NULL, body TEXT NOT NULL, data TEXT NOT NULL, batch TEXT UNIQUE)''',
     );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS assistant_by_time ON assistant_timeline(at_ms)',
+    );
     await _learning(db);
     for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
       for (final action in ['INSERT', 'UPDATE', 'DELETE']) {
