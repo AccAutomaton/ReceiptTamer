@@ -181,8 +181,9 @@ class _HomeScroll extends StatelessWidget {
           sliver: SliverList.list(
             children: [
               _Overview(overview: overview, maxDialSize: maxDialSize),
-              const SizedBox(height: 8),
+              if (dense) const SizedBox(height: 8),
               Container(
+                key: const ValueKey('home-recent-orders-sheet'),
                 padding: EdgeInsets.fromLTRB(
                   0,
                   dense ? 0 : 10,
@@ -284,6 +285,7 @@ class _Overview extends StatelessWidget {
                   ? EdgeInsets.zero
                   : const EdgeInsets.symmetric(horizontal: 18),
               child: DecoratedBox(
+                key: const ValueKey('home-export-tools'),
                 decoration: ShapeDecoration(
                   shape: const MiuixSquircleBorder(cornerRadius: 25),
                   color: AppPalette.isDark(context)
@@ -364,6 +366,12 @@ class _Overview extends StatelessWidget {
               );
             }
 
+            // Balance the space around the export card without moving the
+            // recent orders sheet. Only the painted part of the dial counts.
+            final bottomInset = reflow
+                ? _Total.bottomInset
+                : diameter * (1 - _FilingGauge.visibleHeightFactor);
+            final gap = (22 + bottomInset) / 2;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -376,15 +384,20 @@ class _Overview extends StatelessWidget {
                     ],
                   ),
                 ] else
-                  Row(
-                    children: [
-                      Expanded(child: orders),
-                      dial,
-                      Expanded(child: invoices),
-                    ],
+                  Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: _FilingGauge.visibleHeightFactor,
+                    child: Row(
+                      children: [
+                        Expanded(child: orders),
+                        dial,
+                        Expanded(child: invoices),
+                      ],
+                    ),
                   ),
-                const SizedBox(height: 14),
+                SizedBox(height: reflow ? gap - bottomInset : gap),
                 tools,
+                SizedBox(height: gap),
               ],
             );
           },
@@ -395,6 +408,8 @@ class _Overview extends StatelessWidget {
 }
 
 class _Total extends StatelessWidget {
+  static const bottomInset = 10.0;
+
   const _Total({
     super.key,
     required this.compact,
@@ -459,7 +474,7 @@ class _Total extends StatelessWidget {
                 ),
               )
             : Padding(
-                padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, bottomInset),
                 child: Column(
                   children: [
                     FittedBox(
@@ -615,6 +630,10 @@ class _PendingDial extends StatelessWidget {
 /// The coloured span is the exact ratio of orders without an invoice.
 /// Neither the number of invoices nor the total paid is its denominator.
 class _FilingGauge extends CustomPainter {
+  static const start = math.pi * .738;
+  static const length = 3 * math.pi - 2 * start;
+  static final visibleHeightFactor = (1 + math.sin(start)) / 2;
+
   const _FilingGauge(
     this.fraction, {
     required this.dark,
@@ -631,8 +650,6 @@ class _FilingGauge extends CustomPainter {
     final stroke = d * .065;
     final center = size.center(Offset.zero);
     final rect = Rect.fromCircle(center: center, radius: r);
-    const start = math.pi * .738;
-    const length = math.pi * 1.524;
     final pen = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -777,7 +794,6 @@ class _RecentOrders extends StatelessWidget {
     final theme = Theme.of(context);
     final divider = AppEntityTokens.borderFor(context);
     return Column(
-      key: const ValueKey('home-recent-orders-sheet'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(

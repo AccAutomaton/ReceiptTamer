@@ -246,13 +246,19 @@ void main() {
         ),
       );
 
-      final directoryBottom = tester
-          .getBottomLeft(find.byKey(const ValueKey('home-directory-card')))
-          .dy;
+      final dial = tester.getRect(assistant);
+      final tools = tester.getRect(
+        find.byKey(const ValueKey('home-export-tools')),
+      );
       final recentTop = tester
           .getTopLeft(find.byKey(const ValueKey('home-recent-orders-sheet')))
           .dy;
-      expect(recentTop - directoryBottom, greaterThanOrEqualTo(13.5));
+      // The last tick is about 87% down the dial, above its square hit box.
+      final tickBottom = dial.top + dial.height * .87;
+      expect(tools.top - tickBottom, closeTo(recentTop - tools.bottom, 1));
+      expect(recentTop - tools.bottom, greaterThanOrEqualTo(14));
+      expect(tester.getCenter(mealProof).dy, closeTo(tools.center.dy, .01));
+      expect(tester.getCenter(invoiceExport).dy, closeTo(tools.center.dy, .01));
       expect(tester.takeException(), isNull);
     },
   );
