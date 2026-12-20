@@ -12,6 +12,44 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 void main() {
   tearDown(AppNotice.dismiss);
 
+  testWidgets('提示和操作放得下时同排，按住查看不会过期', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(body: Text('页面')),
+      ),
+    );
+    AppNotice.warning(
+      tester.element(find.text('页面')),
+      '网络连接失败',
+      actionLabel: '查看发布页',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    final message = find.text('网络连接失败');
+    final action = find.text('查看发布页');
+    expect(
+      tester.getCenter(action).dy,
+      closeTo(tester.getCenter(message).dy, 2),
+    );
+    expect(
+      tester.getRect(action).left,
+      greaterThan(tester.getRect(message).right),
+    );
+    final press = await tester.startGesture(tester.getCenter(message));
+    await tester.pump(AppNotice.actionableDuration);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    await press.up();
+    await tester.pump(AppNotice.actionableDuration);
+    await tester.pumpAndSettle();
+    expect(message, findsNothing);
+  });
+
   testWidgets('小屏大字长通知能滚动到动作，并只触发一次', (tester) async {
     tester.view.physicalSize = const Size(320, 470);
     tester.view.devicePixelRatio = 1;
@@ -363,6 +401,40 @@ void main() {
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(invoked, 1);
+  });
+
+  testWidgets('操作所依赖的页面退栈后关闭通知，保留接替的新消息', (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('首页')),
+      ),
+    );
+    for (final replace in [false, true]) {
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('设置')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      AppNotice.warning(
+        tester.element(find.text('设置')),
+        '网络连接失败',
+        actionLabel: '查看发布页',
+        onAction: () => fail('已退栈的回调不能执行'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('查看发布页').hitTestable(), findsOneWidget);
+      navigator.currentState!.pop();
+      if (replace) {
+        AppNotice.showOnOverlay(navigator.currentState!.overlay!, '新消息');
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('查看发布页'), findsNothing);
+      if (replace) expect(find.text('新消息'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('通知在来源页面退出后仍完成反馈', (tester) async {

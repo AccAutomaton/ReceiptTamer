@@ -54,6 +54,9 @@ class AppNotice {
   }) => _showOnOverlay(
     context.mounted ? Overlay.maybeOf(context, rootOverlay: true) : null,
     message,
+    actionRoute: actionLabel != null && context.mounted
+        ? ModalRoute.of(context)
+        : null,
     tone: tone,
     duration: duration,
     actionLabel: actionLabel,
@@ -88,6 +91,7 @@ class AppNotice {
     OverlayState? overlay,
     String message, {
     required AppNoticeTone tone,
+    ModalRoute<dynamic>? actionRoute,
     Duration? duration,
     String? actionLabel,
     VoidCallback? onAction,
@@ -145,10 +149,20 @@ class AppNotice {
     _activeRemoval = removeEntry;
     _hasAction = actionLabel != null;
     overlay.insert(entry);
+    if (actionRoute != null) _dismissOnExit(actionRoute, token);
 
     return AppNoticeHandle._(() {
       if (_activeToken == token || entry.mounted) removeEntry();
     });
+  }
+
+  // 只保留令牌，避免已结束的通知随路由长期持有页面和回调。
+  static void _dismissOnExit(ModalRoute<dynamic> route, Object token) {
+    unawaited(
+      route.popped.then<void>((_) {
+        if (_activeToken == token) dismiss();
+      }),
+    );
   }
 
   static AppNoticeHandle info(
@@ -295,6 +309,12 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
       ..duration = animationDuration
       ..reverseDuration = animationDuration
       ..forward();
+    _scheduleDismiss();
+  }
+
+  void _scheduleDismiss() {
+    if (_dismissing) return;
+    _holdTimer?.cancel();
     _holdTimer = Timer(widget.duration, () => unawaited(_dismiss()));
   }
 
@@ -395,54 +415,47 @@ class _AppNoticeOverlayState extends State<_AppNoticeOverlay>
                 builder: (context, box) {
                   // Only scrollable notices and actions need to consume taps.
                   final scroll = messageHeight + 26 >= box.maxHeight;
-                  final stack =
-                      button != null &&
-                      (media.textScaler.scale(15) > 19 ||
-                          box.maxWidth < 320 ||
-                          action!.length > 4);
                   final message = Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       badge,
                       const SizedBox(width: 10),
                       Flexible(child: label),
-                      if (button != null && !stack) ...[
-                        const SizedBox(width: 6),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: box.maxWidth * .34,
-                          ),
-                          child: button,
-                        ),
-                      ],
                     ],
                   );
                   return IgnorePointer(
                     ignoring: button == null && !scroll,
-                    child: Semantics(
-                      liveRegion: true,
-                      container: true,
-                      child: GlassSurface(
-                        key: widget.noticeKey ?? const ValueKey('app-notice'),
-                        preset: GlassSurfacePreset.floating,
-                        fillColor: AppGlassTokens.sheetFillFor(context),
-                        borderRadius: BorderRadius.circular(27),
-                        blurSigma: 10,
-                        child: SingleChildScrollView(
-                          primary: false,
-                          padding: EdgeInsets.fromLTRB(
-                            11,
-                            button == null ? 11 : 6,
-                            button == null ? 18 : 10,
-                            button == null ? 11 : 6,
+                    child: Listener(
+                      onPointerDown: (_) => _holdTimer?.cancel(),
+                      onPointerUp: (_) => _scheduleDismiss(),
+                      onPointerCancel: (_) => _scheduleDismiss(),
+                      child: Semantics(
+                        liveRegion: true,
+                        container: true,
+                        child: GlassSurface(
+                          key: widget.noticeKey ?? const ValueKey('app-notice'),
+                          preset: GlassSurfacePreset.floating,
+                          fillColor: AppGlassTokens.sheetFillFor(context),
+                          borderRadius: BorderRadius.circular(27),
+                          blurSigma: 10,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            padding: EdgeInsets.fromLTRB(
+                              11,
+                              button == null ? 11 : 6,
+                              button == null ? 18 : 10,
+                              button == null ? 11 : 6,
+                            ),
+                            child: button == null
+                                ? message
+                                : Wrap(
+                                    spacing: 6,
+                                    alignment: WrapAlignment.end,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [message, button],
+                                  ),
                           ),
-                          child: stack
-                              ? Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [message, button],
-                                )
-                              : message,
                         ),
                       ),
                     ),
