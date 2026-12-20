@@ -427,8 +427,31 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  Future<void> _offerProvider() async {
+    _asking = true;
+    final branch = _session.branch;
+    try {
+      final open = await showGlassContentBottomSheet<bool>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        builder: (sheet) => _DecisionSheet(
+          title: '这条消息需要云端模型',
+          description: '尚未发送，草稿已保留。设置后仍需你确认发送，也可以继续在本机查账。',
+          primary: '设置模型供应商',
+          onPrimary: () => Navigator.pop(sheet, true),
+        ),
+      );
+      if (open == true && mounted && branch == _session.branch) {
+        await _settings();
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
   Future<void> _send() async {
-    if (_asking || _session.pending != null) return;
+    if (_asking || _picking || _session.pending != null) return;
     _inputFocus.unfocus();
     final text = _draft.text.trim();
     final generation = LedgerCoordinator.generation;
@@ -465,7 +488,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final connection = _session.connectionId;
     final provider = _session.provider;
     if (connection == null || provider == null) {
-      await _settings();
+      await _offerProvider();
       return;
     }
     _asking = true;

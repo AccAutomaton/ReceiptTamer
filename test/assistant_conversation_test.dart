@@ -101,6 +101,30 @@ void main() {
     expect(chat.requests, isEmpty);
   });
 
+  testWidgets('未配置时先确认再离开，取消后保留草稿和文件且可继续本机查账', (tester) async {
+    chat.connection = null;
+    await open(tester);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '帮我写一段催票消息');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置模型供应商'), findsOneWidget);
+    expect(find.textContaining('尚未发送'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('帮我写一段催票消息'), findsOneWidget);
+    expect(find.text('private.pdf'), findsOneWidget);
+    await tester.enterText(input, '打开第二笔');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机查询'), findsOneWidget);
+    expect(find.text('设置模型供应商'), findsNothing);
+    expect(chat.requests, isEmpty);
+  });
+
   testWidgets('拒绝和失败均保留草稿，逐次授权范围区分本条和最近对话', (tester) async {
     await open(tester);
     await send(tester, '实付和开票金额不同');

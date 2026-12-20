@@ -277,16 +277,11 @@ class LedgerReader {
         ),
       );
     }
-    final query = RegExp(
-      r'^(本月|这个月|上月|上个月|今天|今日|昨天|今年|全部|所有)?的?(未关联|待关联|已关联|未开票)?的?(订单|发票)?的?(?:有哪些|有多少(?:笔|张)?|有几(?:笔|张)|总额|金额|合计|共多少钱|多少钱|有吗)?$',
+    final range = RegExp(
+      r'^(本月|这个月|上月|上个月|今天|今日|昨天|今年|全部|所有)的?',
     ).firstMatch(compact);
-    if (query == null || query[2] == null && query[3] == null) return null;
-    final linked = switch (query[2]) {
-      '已关联' => true,
-      null => null,
-      _ => false,
-    };
-    final period = switch (query[1]) {
+    final subject = compact.substring(range?.end ?? 0);
+    final period = switch (range?[1]) {
       '本月' || '这个月' => 'month',
       '上月' || '上个月' => 'last_month',
       '今日' || '今天' => 'today',
@@ -294,7 +289,28 @@ class LedgerReader {
       '今年' => 'year',
       _ => 'all',
     };
-    final kind = query[3] == '发票'
+    // A question about payments and one about invoice face values are
+    // distinct. Do not infer either from a mixed or incomplete command.
+    if (RegExp(
+      r'^(?:(?:订单的?)?(?:总共|一共|合计)?(?:实付(?:了|金额|总额)?|花了)(?:是多少|多少|多少钱|是多少钱)|(?:订单的?)?实付(?:总额|金额)|有?(?:几|多少)笔订单)$',
+    ).hasMatch(subject)) {
+      return _search(_Query(_Kind.orders, period: period));
+    }
+    if (RegExp(
+      r'^(?:开票(?:金额|总额)(?:是?多少(?:钱)?)?|开了多少钱的发票|有?(?:几|多少)张发票)$',
+    ).hasMatch(subject)) {
+      return _search(_Query(_Kind.invoices, period: period));
+    }
+    final query = RegExp(
+      r'^的?(未关联|待关联|已关联|未开票)?的?(订单|发票)?的?(?:有哪些|有多少(?:笔|张)?|有几(?:笔|张)|总额|金额|合计|(?:一共|共|合计|总额是?|金额是?)?多少(?:钱)?|有吗)?$',
+    ).firstMatch(subject);
+    if (query == null || query[1] == null && query[2] == null) return null;
+    final linked = switch (query[1]) {
+      '已关联' => true,
+      null => null,
+      _ => false,
+    };
+    final kind = query[2] == '发票'
         ? _Kind.invoices
         : linked == false
         ? _Kind.shops

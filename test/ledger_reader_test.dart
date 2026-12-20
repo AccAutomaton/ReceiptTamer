@@ -60,6 +60,44 @@ void main() {
           )).single['n']
           as int;
 
+  test('本机问金额按实付与票面分别汇总，不把混合请求或写入指令当成查询', () async {
+    await order('餐厅', 23.50);
+    await order('餐厅', 34.50);
+    await order('上月餐厅', 99, date: '2026-11-10');
+    await invoice('餐饮公司');
+    for (final question in [
+      '这个月实付多少？',
+      '本月花了多少钱',
+      '本月订单实付金额是多少',
+      '本月有几笔订单',
+      '本月的订单一共多少钱',
+    ]) {
+      final answer = (await ask(question)).listing!;
+      expect(answer.cents, 5800, reason: question);
+      expect(answer.invoice, isFalse);
+    }
+    for (final question in [
+      '这个月开票金额是多少？',
+      '本月发票合计多少',
+      '本月有多少张发票',
+      '这个月开了多少钱的发票',
+    ]) {
+      final answer = (await ask(question)).listing!;
+      expect(answer.cents, 5500, reason: question);
+      expect(answer.invoice, isTrue);
+    }
+    expect((await ask('上个月的实付总额')).listing!.cents, 9900);
+    for (final question in [
+      '取消这个月订单',
+      '这个月开票金额和实付差多少',
+      '本月发票实付多少',
+      '订单实付修改为30',
+      '帮我保存本月发票',
+    ]) {
+      expect(await reader.ask(question), isNull, reason: question);
+    }
+  });
+
   test('按店和翻页绑定本次查询，跨月份、穿插其他问题也指向原单', () async {
     const name = '下一页 · 第1家 ¥12.00';
     final first = await order(name, 12.0);
