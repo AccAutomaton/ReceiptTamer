@@ -11,6 +11,7 @@ import '../../utils/copy_text.dart';
 import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import 'assistant_aura.dart';
+import 'assistant_markdown.dart';
 import 'ledger_result_card.dart';
 
 class AssistantWelcome extends StatelessWidget {
@@ -244,7 +245,13 @@ class AssistantExchange extends StatelessWidget {
   final ValueChanged<LedgerStep> onFollow;
   final ValueChanged<LedgerLink> onOpen;
 
+  bool get _model => !turn.local && turn.batch == null && turn.listing == null;
   Future<void> _original(BuildContext context) async {
+    final title = _model
+        ? '回复原文'
+        : turn.batch == null
+        ? '查询原文'
+        : '原始回执';
     FocusManager.instance.primaryFocus?.unfocus();
     final rewind = await showGlassContentBottomSheet<bool>(
       context: context,
@@ -261,7 +268,7 @@ class AssistantExchange extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      turn.batch == null ? '查询原文' : '原始回执',
+                      title,
                       style: Theme.of(sheet).textTheme.titleLarge,
                     ),
                   ),
@@ -271,7 +278,11 @@ class AssistantExchange extends StatelessWidget {
                     onPressed: () => copyText(
                       sheet,
                       turn.answer,
-                      turn.batch == null ? '查询结果' : '原始回执',
+                      _model
+                          ? '回复原文'
+                          : turn.batch == null
+                          ? '查询结果'
+                          : '原始回执',
                     ),
                   ),
                 ],
@@ -323,6 +334,7 @@ class AssistantExchange extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final rich = _model && AssistantMarkdown.applies(turn.answer);
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
@@ -356,7 +368,7 @@ class AssistantExchange extends StatelessWidget {
             children: [
               const AssistantSymbol(size: 20),
               const SizedBox(width: 6),
-              Flexible(
+              Expanded(
                 child: Text(
                   turn.batch != null
                       ? ordinal == null
@@ -372,11 +384,24 @@ class AssistantExchange extends StatelessWidget {
                   ),
                 ),
               ),
+              if (rich)
+                HyperIconAction(
+                  tooltip: '查看回复原文',
+                  icon: const HyperIcon(Icons.article_rounded, size: 18),
+                  foregroundColor: theme.colorScheme.onSurfaceVariant,
+                  onPressed: () => _original(context),
+                ),
+              if (_model)
+                HyperIconAction(
+                  tooltip: rich ? '复制回复原文' : '复制回复',
+                  icon: const HyperIcon(Icons.copy_outlined, size: 18),
+                  foregroundColor: theme.colorScheme.onSurfaceVariant,
+                  onPressed: () =>
+                      copyText(context, turn.answer, rich ? '回复原文' : '回复'),
+                ),
             ],
           ),
-          const SizedBox(height: 8),
-          // Render model output inertly. Remote images, links and HTML must
-          // never trigger another request or navigate on the user's behalf.
+          if (!_model) const SizedBox(height: 8),
           if (turn.listing case final listing?)
             LedgerResultCard(
               key: wide ? answerKey : null,
@@ -386,6 +411,8 @@ class AssistantExchange extends StatelessWidget {
               onFollow: onFollow,
               onOriginal: () => _original(context),
             )
+          else if (rich)
+            AssistantMarkdown(turn.answer, onAfter: onAfter)
           else
             SelectableText(
               turn.visibleAnswer,

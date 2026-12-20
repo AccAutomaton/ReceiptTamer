@@ -159,6 +159,53 @@ void main() {
     expect(chat.requests, isEmpty);
   });
 
+  testWidgets('模型表格窄屏可横向查看，保留完整原文和回退，不加载外部资源', (tester) async {
+    const answer =
+        '**核对凭证**\n\n| 单据 | 金额 | 备注 |\n|---|---:|---|\n| 实付 | 45.90 | 包含配送费 |\n\n'
+        '![附件示例](https://example.org/tracking.jpg)\n\n'
+        '[订单详情](file:///private/doc.pdf)\n\n> 以实际开票为准。';
+    var rewind = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 288,
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.85)),
+                child: AssistantExchange(
+                  turn: const AssistantTurn('如何核对', answer, modelLabel: '示例模型'),
+                  onBefore: () {},
+                  onAfter: () => rewind++,
+                  onReceipt: () {},
+                  onFollow: (_) {},
+                  onOpen: (_) => fail('不能打开模型链接'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Table), findsOneWidget);
+    expect(tester.getSize(find.byType(Table)).width, greaterThan(288));
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('45.90', findRichText: true), findsWidgets);
+    expect(find.text(answer), findsNothing);
+    expect(find.byTooltip('复制回复原文'), findsOneWidget);
+    await tester.tap(find.byTooltip('查看回复原文'));
+    await tester.pumpAndSettle();
+    expect(find.text(answer), findsOneWidget);
+    await tester.ensureVisible(find.text('保留到这里'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保留到这里'));
+    await tester.pumpAndSettle();
+    expect(rewind, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('拒绝和失败均保留草稿，逐次授权范围区分本条和最近对话', (tester) async {
     await open(tester);
     await send(tester, '实付和开票金额不同');
