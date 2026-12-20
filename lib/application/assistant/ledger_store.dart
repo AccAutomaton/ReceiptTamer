@@ -47,15 +47,16 @@ class _Entry {
     String? date,
     String createdAt,
     Map<String, dynamic> persisted,
-    Set<int>? related,
-  ) : name = name.trim(),
-      cents = (amount * 100).round(),
-      date = DateFormatter.resolveLedgerDate(
-        businessDate: date,
-        createdAt: createdAt,
-      )?.toIso8601String().substring(0, 10),
-      _stamp = sha256.convert(utf8.encode(jsonEncode(persisted))),
-      related = related ?? const {};
+    Set<int>? related, {
+    this.meal,
+  }) : name = name.trim(),
+       cents = (amount * 100).round(),
+       date = DateFormatter.resolveLedgerDate(
+         businessDate: date,
+         createdAt: createdAt,
+       )?.toIso8601String().substring(0, 10),
+       _stamp = sha256.convert(utf8.encode(jsonEncode(persisted))),
+       related = related ?? const {};
 
   factory _Entry.fromOrder(Order row, Set<int>? related) => _Entry(
     false,
@@ -66,6 +67,7 @@ class _Entry {
     row.createdAt,
     row.toJson(),
     related,
+    meal: DateFormatter.mealTimeFromString(row.mealTime),
   );
   factory _Entry.fromInvoice(Invoice row, Set<int>? related) => _Entry(
     true,
@@ -82,11 +84,12 @@ class _Entry {
   final int id, cents;
   final String name;
   final String? date;
+  final MealTime? meal;
   final Set<int> related;
   final Digest _stamp;
 
-  String get label =>
-      '${date ?? '日期未知'} · ${name.isEmpty ? (invoice ? '未知销售方' : '未命名店铺') : name} · ${_money(cents)}';
+  String get displayName => name.isEmpty ? (invoice ? '未知销售方' : '未命名店铺') : name;
+  String get label => '${date ?? '日期未知'} · $displayName · ${_money(cents)}';
   bool matches(_Entry? other) =>
       other != null &&
       _stamp == other._stamp &&
@@ -121,16 +124,21 @@ List<_Shop> _group(List<_Entry> rows) {
 /// Ordinals and cursors always refer to the displayed snapshot, even if the
 /// database changes before a follow-up. Only an explicit refresh runs it again.
 class _Page {
-  _Page(this.query, this.rows)
+  _Page(this.query, this.rows, this.asOf, this.revision)
     : cents = _sum(rows),
       offset = 0,
       shops = query.kind == _Kind.shops ? _group(rows) : const [];
-  _Page._next(_Page old)
+  _Page._at(_Page old, this.offset)
     : query = old.query,
       rows = old.rows,
       cents = old.cents,
       shops = old.shops,
-      offset = old.offset + _size;
+      asOf = old.asOf,
+      revision = old.revision;
+
+  final DateTime asOf;
+  final int revision;
+  final Object token = Object();
 
   static const _size = 5;
   final _Query query;
@@ -142,10 +150,11 @@ class _Page {
       grouped ? const [] : rows.skip(offset).take(_size).toList();
   List<_Shop> get groups => shops.skip(offset).take(_size).toList();
   _Page? get next => offset + _size < (grouped ? shops.length : rows.length)
-      ? _Page._next(this)
+      ? _Page._at(this, offset + _size)
       : null;
 
-  _Page forShop(_Shop shop) => _Page(query.forShop(shop.name), shop.rows);
+  _Page forShop(_Shop shop) =>
+      _Page(query.forShop(shop.name), shop.rows, asOf, revision);
 }
 
 class _SellerHistory {
@@ -195,7 +204,7 @@ class _Store {
         for (final i in records) _Entry.fromInvoice(i, links[i.id]),
       ];
       _sortByDate(rows);
-      return _Page(query, rows);
+      return _Page(query, rows, now, LedgerCoordinator.revision);
     }
     final found = source != null
         ? await orders.getByIds(source.related.toList())
@@ -221,7 +230,7 @@ class _Store {
     final rows = [for (final o in records) _Entry.fromOrder(o, links[o.id])];
     // Normal order searches already use the ledger's date / meal / id order.
     if (source != null) _sortByDate(rows);
-    return _Page(query, rows);
+    return _Page(query, rows, now, LedgerCoordinator.revision);
   }
 
   void _sortByDate(List<_Entry> rows) {

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 
 import 'support/ledger_performance_fixture.dart';
 
@@ -58,6 +59,57 @@ void main() {
             'SELECT total_changes() AS n',
           )).single['n']
           as int;
+
+  test('按店和翻页绑定本次查询，跨月份、穿插其他问题也指向原单', () async {
+    const name = '下一页 · 第1家 ¥12.00';
+    final first = await order(name, 12.0);
+    for (var i = 0; i < 5; i++) {
+      await order(name, 23.0);
+    }
+    await order('第二家', 10);
+    await invoice('票据销售方');
+    final grouped = (await ask('本月未关联订单')).listing!;
+    expect(grouped.shopCount, 2);
+    final target = grouped.lines.first;
+    expect(target.name, name);
+    expect(target.cents, 12700);
+    expect(target.link, isNull);
+    final ticket = (await ask('本月发票')).listing!;
+    expect(await ticket.lines.single.link!.route(), startsWith('/invoices/'));
+    now = DateTime(2027, 1);
+    final details = (await reader.follow(target.shop!)).listing!;
+    expect(details.number, 1);
+    expect(details.pages, 2);
+    expect(details.lines, hasLength(5));
+    expect(details.previous, isNull);
+    await ask('今年的订单');
+    final second = (await reader.follow(details.next!)).listing!;
+    expect(second.number, 2);
+    expect(second.count, 6);
+    expect(second.next, isNull);
+    expect(await second.lines.single.link!.route(), '/orders/$first');
+    expect((await reader.follow(second.previous!)).listing!.number, 1);
+    expect((await ask('下一页')).listing!.number, 2);
+    expect((await ask('上一页')).listing!.number, 1);
+    expect((await ask('上一页')).listing, isNull);
+  });
+
+  test('已变化的账本、还原与其他会话不能用旧查询继续翻页', () async {
+    for (var i = 0; i < 6; i++) {
+      await order('店铺', i + 1.0);
+    }
+    final step = (await ask('订单')).listing!.next!;
+    final other = LedgerReader(database: ledger.database);
+    expect((await other.follow(step)).links, isEmpty);
+    LedgerCoordinator.didChange();
+    expect((await reader.follow(step)).text, contains('重新查询'));
+    final shop = (await ask('本月未开票订单')).listing!.lines.single.shop!;
+    reader.clear();
+    expect((await reader.follow(shop)).links, isEmpty);
+    final step2 = (await ask('订单')).listing!.next!;
+    LedgerCoordinator.didRestore();
+    expect((await reader.follow(step2)).links, isEmpty);
+  });
 
   test('按全量命中汇总，商家与订单重排后仍打开原来那笔，明确刷新才重查', () async {
     final target = await order('稻香餐厅', 26.8);

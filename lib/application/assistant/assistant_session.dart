@@ -18,6 +18,7 @@ class AssistantTurn {
     this.local = false,
     this.usesLedger = false,
     this.links = const [],
+    this.listing,
     this.files = const [],
     this.sequence = 0,
     this.batch,
@@ -28,6 +29,7 @@ class AssistantTurn {
   final String question, answer;
   final bool local, usesLedger;
   final List<LedgerLink> links;
+  final LedgerListing? listing;
   final List<AssistantAttachment> files;
   final int sequence;
   final String? batch, status, draft, modelLabel;
@@ -54,7 +56,7 @@ class AssistantTurn {
 
 /// Local answers and tools never become plain-chat history.
 class AssistantSession extends ChangeNotifier {
-  AssistantSession(this._adapter, {TaskHub? tasks}) : _tasks = tasks {
+  AssistantSession(this._adapter, {this._tasks}) {
     LedgerCoordinator.restored.addListener(clear);
     _adapter.addListener(refresh);
     unawaited(refresh());
@@ -97,11 +99,20 @@ class AssistantSession extends ChangeNotifier {
   Future<bool> answerLocally(
     String text, {
     List<AssistantAttachment> files = const [],
-  }) async {
+  }) => _answer(text, files, (reader) => reader.ask(text));
+
+  Future<bool> follow(LedgerStep step) =>
+      _answer(step.text, const [], (reader) => reader.follow(step));
+
+  Future<bool> _answer(
+    String text,
+    List<AssistantAttachment> files,
+    Future<LedgerAnswer?> Function(LedgerReader) read,
+  ) async {
     if (_pending != null) return false;
     final reader = _reader;
     try {
-      final result = await reader.ask(text);
+      final result = await read(reader);
       if (reader != _reader) return true;
       if (result == null) return false;
       _turns.add(
@@ -111,6 +122,7 @@ class AssistantSession extends ChangeNotifier {
           local: true,
           usesLedger: true,
           links: List.unmodifiable(result.links),
+          listing: result.listing,
           sequence: reserveTurn(),
           files: List.unmodifiable(files),
         ),

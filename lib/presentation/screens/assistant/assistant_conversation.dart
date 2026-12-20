@@ -1,15 +1,17 @@
 import 'package:flutter_miuix/miuix.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 
-import '../../widgets/common/app_notice.dart';
+import '../../utils/copy_text.dart';
+import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import 'assistant_aura.dart';
+import 'ledger_result_card.dart';
 
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome({
@@ -177,12 +179,72 @@ class AssistantExchange extends StatelessWidget {
     required this.onBefore,
     required this.onAfter,
     required this.onReceipt,
+    required this.onFollow,
+    required this.onOpen,
+    this.answerKey,
   });
 
   final AssistantTurn turn;
+  final Key? answerKey;
   final VoidCallback onBefore;
   final VoidCallback? onAfter;
   final VoidCallback onReceipt;
+  final ValueChanged<LedgerStep> onFollow;
+  final ValueChanged<LedgerLink> onOpen;
+
+  Future<void> _original(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final rewind = await showGlassContentBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '查询原文',
+                      style: Theme.of(sheet).textTheme.titleLarge,
+                    ),
+                  ),
+                  HyperIconAction(
+                    tooltip: '复制全部',
+                    icon: const HyperIcon(Icons.copy_rounded),
+                    onPressed: () =>
+                        copyText(sheet, turn.visibleAnswer, '查询结果'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                turn.visibleAnswer,
+                style: Theme.of(sheet).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 16),
+              if (onAfter != null)
+                HyperAction(
+                  tone: HyperTone.secondary,
+                  onPressed: () => Navigator.pop(sheet, true),
+                  child: const Text('保留到这里'),
+                ),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: () => Navigator.pop(sheet),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (rewind == true && context.mounted) onAfter?.call();
+  }
 
   // Keep Android's native text selection, including copy and select-all.
   EditableTextContextMenuBuilder? _menu(String label, VoidCallback? action) =>
@@ -235,6 +297,7 @@ class AssistantExchange extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Row(
+            key: answerKey,
             children: [
               const AssistantSymbol(size: 20),
               const SizedBox(width: 6),
@@ -257,15 +320,23 @@ class AssistantExchange extends StatelessWidget {
           const SizedBox(height: 8),
           // Render model output inertly. Remote images, links and HTML must
           // never trigger another request or navigate on the user's behalf.
-          SelectableText(
-            turn.visibleAnswer,
-            style: theme.textTheme.bodyLarge,
-            contextMenuBuilder:
-                _menu('保留到这里', onAfter) ??
-                (context, state) => AdaptiveTextSelectionToolbar.editableText(
-                  editableTextState: state,
-                ),
-          ),
+          if (turn.listing case final listing?)
+            LedgerResultCard(
+              listing: listing,
+              onOpen: onOpen,
+              onFollow: onFollow,
+              onOriginal: () => _original(context),
+            )
+          else
+            SelectableText(
+              turn.visibleAnswer,
+              style: theme.textTheme.bodyLarge,
+              contextMenuBuilder:
+                  _menu('保留到这里', onAfter) ??
+                  (context, state) => AdaptiveTextSelectionToolbar.editableText(
+                    editableTextState: state,
+                  ),
+            ),
           if (turn.batch != null)
             HyperAction(
               tone: HyperTone.text,
@@ -275,26 +346,14 @@ class AssistantExchange extends StatelessWidget {
                 turn.status == null ? '查看本批与撤销' : '${turn.status} · 查看本批',
               ),
             ),
-          for (final link in turn.links)
-            HyperAction(
-              tone: HyperTone.text,
-              icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
-              child: Text(link.label),
-              onPressed: () async {
-                String? path;
-                try {
-                  path = await link.route();
-                } catch (_) {
-                  path = null;
-                }
-                if (!context.mounted) return;
-                if (path == null) {
-                  AppNotice.warning(context, '这条记录已发生变化，请重新查询。');
-                  return;
-                }
-                await context.push(path);
-              },
-            ),
+          if (turn.listing == null)
+            for (final link in turn.links)
+              HyperAction(
+                tone: HyperTone.text,
+                icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
+                child: Text(link.label),
+                onPressed: () => onOpen(link),
+              ),
         ],
       ),
     );

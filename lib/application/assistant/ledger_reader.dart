@@ -16,6 +16,7 @@ import '../../data/services/ledger_coordinator.dart';
 import 'pairing.dart' show normalizeParty;
 import 'read_agent.dart';
 
+part 'ledger_listing.dart';
 part 'ledger_store.dart';
 part 'ledger_tools.dart';
 
@@ -29,7 +30,8 @@ class LedgerLink {
 }
 
 class LedgerAnswer {
-  const LedgerAnswer(this.text, [this.links = const []]);
+  const LedgerAnswer(this.text, [this.links = const [], this.listing]);
+  final LedgerListing? listing;
   final String text;
   final List<LedgerLink> links;
 }
@@ -37,16 +39,15 @@ class LedgerAnswer {
 /// Session-local read access. The user can refer back to the last visible
 /// page. A model receives new opaque handles for each approved turn only.
 class LedgerReader {
-  LedgerReader({Database? database, DateTime Function()? clock})
-    : _database = database,
-      _clock = clock ?? DateTime.now;
+  LedgerReader({this._database, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final Database? _database;
   final DateTime Function() _clock;
   Future<_Store> get _store async =>
       _Store(_database ?? await DatabaseHelper().database);
 
-  int _generation = 0;
+  Object _scope = Object();
   _Page? _last;
   int _ledgerGeneration = LedgerCoordinator.generation;
   _Turn? _active;
@@ -64,22 +65,22 @@ class LedgerReader {
   }
 
   void clear() {
-    _generation++;
+    _scope = Object();
     _last = null;
     _ledgerGeneration = LedgerCoordinator.generation;
     _active = null;
   }
 
   LedgerLink _link(_Entry row) {
-    final generation = _generation;
+    final scope = _scope;
     return LedgerLink(row.label, () async {
       try {
-        if (generation != _generation ||
+        if (scope != _scope ||
             !await LedgerCoordinator.run(
               () async => (await _store).current(row),
               generation: _ledgerGeneration,
             ) ||
-            generation != _generation) {
+            scope != _scope) {
           return null;
         }
         return row.invoice ? '/invoices/${row.id}' : '/orders/${row.id}';
@@ -133,7 +134,12 @@ class LedgerReader {
       if (page.grouped) '说「只看第一家」查看明细。',
       if (page.next != null) '说「下一页」继续查看。',
     ];
-    return LedgerAnswer(lines.join('\n'), links);
+    final routes = links;
+    return LedgerAnswer(
+      lines.join('\n'),
+      routes,
+      LedgerListing._(_scope, page, scope, routes),
+    );
   }
 
   Future<LedgerAnswer> _search(_Query query) async {
@@ -184,7 +190,24 @@ class LedgerReader {
     if (!await (await _store).current(row) || turn != _turn) return _stale;
     if (request != null) return row.invoice ? _history(row.name) : _missing;
     _turn.links[(row.invoice, row.id)] = _link(row);
-    return LedgerAnswer('${row.label}。点按下方记录查看详情。', links);
+    final routes = links;
+    // A single detail must not renumber or replace the previous result page.
+    final item = _Page(
+      _Query(row.invoice ? _Kind.invoices : _Kind.orders),
+      [row],
+      page.asOf,
+      page.revision,
+    );
+    return LedgerAnswer(
+      '${row.label}。点按下方记录查看详情。',
+      routes,
+      LedgerListing._(
+        _scope,
+        item,
+        '第$ordinal$unit${row.invoice ? '发票' : '订单'}',
+        routes,
+      ),
+    );
   }
 
   /// Only accept complete, deterministic read commands. A failed local lookup
@@ -211,6 +234,13 @@ class LedgerReader {
         )
         .trim();
     final compact = input.replaceAll(RegExp(r'\s+'), '');
+    if (compact == '上一页') {
+      final page = _last;
+      if (page == null || page.offset == 0) {
+        return const LedgerAnswer('没有上一页了。');
+      }
+      return _present(_Page._at(page, page.offset - _Page._size));
+    }
     if (compact == '下一页') {
       final next = _last?.next;
       return next == null ? const LedgerAnswer('没有下一页了。') : _present(next);

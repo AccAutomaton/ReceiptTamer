@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
@@ -58,6 +59,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _draft = TextEditingController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
+  final _answerStart = GlobalKey();
+  final _viewport = GlobalKey();
+  int _scrollEpoch = 0;
+  bool _revealAnswer = false;
   final _files = <AssistantAttachment>[];
   bool _picking = false;
   bool _asking = false;
@@ -175,10 +180,43 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.dispose();
   }
 
-  void _toLatest() {
+  void _toLatest({bool revealAnswer = false}) {
+    final epoch = ++_scrollEpoch;
+    _revealAnswer = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      if (!mounted || epoch != _scrollEpoch || !_scroll.hasClients) return;
+      _scroll.jumpTo(0);
+      _revealAnswer = revealAnswer;
+      if (revealAnswer && MediaQuery.viewInsetsOf(context).bottom == 0) {
+        _revealAfterLayout();
+      }
     });
+  }
+
+  // The reversed list needs one layout to measure the composer after the
+  // keyboard closes and a second to apply its bottom padding to the feed.
+  Future<void> _revealAfterLayout() async {
+    _revealAnswer = false;
+    final epoch = _scrollEpoch;
+    final frames = WidgetsBinding.instance;
+    frames.scheduleFrame();
+    await frames.endOfFrame;
+    await frames.endOfFrame;
+    if (!mounted ||
+        epoch != _scrollEpoch ||
+        !_scroll.hasClients ||
+        _scroll.position.isScrollingNotifier.value ||
+        _scroll.offset != 0 ||
+        MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return;
+    }
+    final marker = _answerStart.currentContext?.findRenderObject();
+    final view = _viewport.currentContext?.findRenderObject();
+    if (marker is! RenderBox || view is! RenderBox) return;
+    final top = marker.localToGlobal(Offset.zero, ancestor: view).dy;
+    if (top < 28) {
+      _scroll.jumpTo((28 - top).clamp(0.0, _scroll.position.maxScrollExtent));
+    }
   }
 
   Future<void> _settings() async {
@@ -342,6 +380,48 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  Future<void> _follow(LedgerStep step) async {
+    if (_asking || _picking || _session.pending != null) {
+      AppNotice.info(context, '请先停止或完成当前操作。');
+      return;
+    }
+    _inputFocus.unfocus();
+    _asking = true;
+    try {
+      final answered = await _session.follow(step);
+      if (mounted) {
+        _toLatest(revealAnswer: answered && _session.problem == null);
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
+  bool _openingLink = false;
+
+  Future<void> _openLink(LedgerLink link) async {
+    if (_openingLink) return;
+    _openingLink = true;
+    _inputFocus.unfocus();
+    try {
+      final generation = LedgerCoordinator.generation;
+      String? path;
+      try {
+        path = await link.route();
+      } catch (_) {
+        path = null;
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (path == null || generation != LedgerCoordinator.generation) {
+        AppNotice.warning(context, '这条记录已发生变化，请重新查询。');
+        return;
+      }
+      await context.push(path);
+    } finally {
+      _openingLink = false;
+    }
+  }
+
   Future<void> _send() async {
     if (_asking || _session.pending != null) return;
     _inputFocus.unfocus();
@@ -372,8 +452,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return;
     }
     if (answered) {
-      if (_session.turns.length > previous) _draft.clear();
-      _toLatest();
+      final added = _session.turns.length > previous;
+      if (added) _draft.clear();
+      _toLatest(revealAnswer: added);
       return;
     }
     final connection = _session.connectionId;
@@ -431,7 +512,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
     if (!mounted) return;
     if (received && text == _draft.text.trim()) _draft.clear();
-    _toLatest();
+    _toLatest(revealAnswer: received);
   }
 
   Widget _conversation(double bottomClearance) {
@@ -461,10 +542,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
       );
     }
     return ListView.builder(
+      key: _viewport,
       controller: _scroll,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(top: 12, bottom: bottomClearance),
+      padding: EdgeInsets.only(top: 30, bottom: bottomClearance),
       itemCount: turns.length + 1,
       itemBuilder: (context, index) {
         if (index > 0) {
@@ -473,8 +555,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
           return AssistantExchange(
             turn: turn,
             onBefore: () => _rewind(keep: i),
-            onAfter: () => _rewind(keep: i + 1),
+            answerKey: index == 1 ? _answerStart : null,
+            onAfter: i + 1 == turns.length ? null : () => _rewind(keep: i + 1),
             onReceipt: () => _rewind(batch: turn.batch),
+            onFollow: _follow,
+            onOpen: _openLink,
           );
         }
         return Column(
@@ -724,6 +809,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (!ime && _revealAnswer) _revealAfterLayout();
     const composerSpacing = 4.0;
     final gap = ime ? 0.0 : GlassNavigationBar.gap + composerSpacing;
     final inset = ime
@@ -758,7 +844,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           if (constraints.maxHeight - inset > 178) _header(),
                           Expanded(
                             child: FloatingOverlayLayout(
-                              fadeTop: false,
+                              fadeTop:
+                                  _session.turns.isNotEmpty &&
+                                  constraints.maxHeight - inset > 220,
                               wrapBottomInSurface: false,
                               bottomSpacing: 12,
                               navigationGap: gap,

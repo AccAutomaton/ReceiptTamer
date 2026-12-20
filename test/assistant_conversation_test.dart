@@ -7,6 +7,7 @@ import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_conversation.dart';
 
 class _Chat extends DeepSeekAdapter {
   ModelProviderConfig provider = const ModelProviderConfig();
@@ -268,4 +269,36 @@ void main() {
     expect(tester.getBottomRight(input).dy, lessThan(308));
     expect(find.byTooltip('发送文字').hitTestable(), findsOneWidget);
   });
+
+  for (final keyboard in [false, true]) {
+    testWidgets('超过一屏的回复从开头阅读，末条回复不提供无效回退，键盘 $keyboard', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 740);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final response = List.generate(42, (i) => '第$i行核对结果').join('\n');
+      chat.answer = () async => response;
+      await open(tester);
+      await send(tester, '请逐行列出');
+      if (keyboard) {
+        addTearDown(tester.view.resetViewInsets);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      }
+      await tester.tap(find.text('仅发送本条'));
+      await tester.pumpAndSettle();
+      if (keyboard) {
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+      final top = tester.getTopLeft(find.text(response)).dy;
+      expect(top, greaterThan(tester.getBottomLeft(find.byTooltip('操作历史')).dy));
+      expect(top, lessThan(230));
+      expect(
+        tester
+            .widget<AssistantExchange>(find.byType(AssistantExchange))
+            .onAfter,
+        isNull,
+      );
+    });
+  }
 }
