@@ -349,8 +349,30 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   Widget build(BuildContext context) {
     final orderState = ref.watch(exportProvider);
     final invoiceState = ref.watch(invoiceExportProvider);
+    final size = MediaQuery.sizeOf(context);
+    final clearance = GlassNavigationBar.scrollClearance(context);
+    final short =
+        size.height <
+        620 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 8;
+    final split = short && size.width >= 480;
+    final inToolbar = split && size.height < 480;
+    final basisSelector = HyperSegments<_ReimbursementExportBasis>(
+      key: const ValueKey('reimbursement-export-basis'),
+      options: {
+        for (final option in _ReimbursementExportBasis.values)
+          option: option.label,
+      },
+      selected: _basis,
+      onChanged: _changeBasis,
+    );
     return HyperFlow(
       title: '报销',
+      leading: inToolbar
+          ? SizedBox(
+              width: (size.width * .4).clamp(192.0, 320.0),
+              child: basisSelector,
+            )
+          : null,
       pinContent: true,
       background: const HyperCanvas(
         tint: Color(0xFF8DE4C6),
@@ -376,40 +398,42 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         const SizedBox(width: 6),
       ],
       content: (context, top) {
+        final visibleHeight = size.height - top - clearance;
+        final inline = !split && visibleHeight < 235;
         final controls = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            HyperSegments<_ReimbursementExportBasis>(
-              key: const ValueKey('reimbursement-export-basis'),
-              options: {
-                for (final option in _ReimbursementExportBasis.values)
-                  option: option.label,
-              },
-              selected: _basis,
-              onChanged: _changeBasis,
-            ),
-            const SizedBox(height: 4),
-            _SelectionControls(
-              basis: _basis,
-              orderState: orderState,
-              invoiceState: invoiceState,
-              onSelectAllOrders: _selectAllOrders,
-              onInvertOrders: _invertOrders,
-              onSelectAllInvoices: () =>
-                  ref.read(invoiceExportProvider.notifier).selectAll(),
-              onInvertInvoices: () =>
-                  ref.read(invoiceExportProvider.notifier).invertSelection(),
-              onChooseDate: _chooseDateRange,
-              onClearDate: _clearDateRange,
-              onClearSelection: _clearSelection,
+            if (!inToolbar) ...[basisSelector, const SizedBox(height: 4)],
+            MediaQuery.withClampedTextScaling(
+              maxScaleFactor: split && visibleHeight < 195
+                  ? 1.24
+                  : double.infinity,
+              child: _SelectionControls(
+                basis: _basis,
+                orderState: orderState,
+                invoiceState: invoiceState,
+                onSelectAllOrders: _selectAllOrders,
+                onInvertOrders: _invertOrders,
+                onSelectAllInvoices: () =>
+                    ref.read(invoiceExportProvider.notifier).selectAll(),
+                onInvertInvoices: () =>
+                    ref.read(invoiceExportProvider.notifier).invertSelection(),
+                onChooseDate: _chooseDateRange,
+                onClearDate: _clearDateRange,
+                onClearSelection: _clearSelection,
+              ),
             ),
           ],
         );
-        final bar = _SelectionBar(
-          basis: _basis,
-          orderState: orderState,
-          invoiceState: invoiceState,
-          onContinue: _continueToOptions,
+        final bar = MediaQuery.withClampedTextScaling(
+          maxScaleFactor: split && visibleHeight < 195 ? 1.2 : double.infinity,
+          child: _SelectionBar(
+            basis: _basis,
+            orderState: orderState,
+            invoiceState: invoiceState,
+            compact: split && size.width < 760,
+            onContinue: _continueToOptions,
+          ),
         );
         Widget ledger(double clearance, {Widget? header}) => LedgerViewportClip(
           child: AnimatedSwitcher(
@@ -435,14 +459,8 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                   ),
           ),
         );
-        final size = MediaQuery.sizeOf(context);
-        final clearance = GlassNavigationBar.scrollClearance(context);
-        final short =
-            size.height <
-            620 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 8;
-        final split = short && size.width >= 650;
         final header = Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          padding: EdgeInsets.fromLTRB(split ? 8 : 16, 2, split ? 6 : 16, 8),
           child: controls,
         );
         // 矮屏将筛选和合计移到侧栏，窄屏则让筛选随账页滚走。
@@ -452,25 +470,25 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
               ? Row(
                   children: [
                     SizedBox(
-                      width: (size.width * .43).clamp(324.0, 420.0),
+                      width: (size.width * .45).clamp(222.0, 420.0),
                       child: Padding(
-                        padding: EdgeInsets.only(bottom: clearance),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: SingleChildScrollView(
+                        padding: EdgeInsets.only(left: 8, bottom: clearance),
+                        child: visibleHeight < 135
+                            ? SingleChildScrollView(
                                 primary: false,
-                                child: header,
+                                child: Column(children: [header, bar]),
+                              )
+                            : Column(
+                                children: [
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      primary: false,
+                                      child: header,
+                                    ),
+                                  ),
+                                  bar,
+                                ],
                               ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              child: bar,
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                     Expanded(child: ledger(clearance)),
@@ -490,12 +508,30 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                     GlassNavigationBar.overlayMargin(context),
                   ),
                   top: short ? null : header,
-                  bottom: bar,
+                  bottom: inline ? null : bar,
                   bodyBuilder: (context, padding) => Padding(
                     padding: EdgeInsets.only(top: padding.top),
                     child: ledger(
-                      padding.bottom,
-                      header: short ? header : null,
+                      inline ? clearance : padding.bottom,
+                      header: inline
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                header,
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    0,
+                                    14,
+                                    8,
+                                  ),
+                                  child: bar,
+                                ),
+                              ],
+                            )
+                          : short
+                          ? header
+                          : null,
                     ),
                   ),
                 ),
@@ -663,21 +699,47 @@ class _SelectionControls extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 9),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 3,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Text(countLabel, style: labelStyle),
-                  Text(
+              child: Builder(
+                builder: (context) {
+                  final total = Text(countLabel, style: labelStyle);
+                  final selected = Text(
                     summary,
                     key: const ValueKey('reimbursement-selection-summary'),
                     style: labelStyle?.copyWith(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.w500,
                     ),
-                  ),
-                ],
+                  );
+                  if (hiddenSelectedCount == 0 &&
+                      MediaQuery.sizeOf(context).height < 480) {
+                    return Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: total,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: selected,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 3,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [total, selected],
+                  );
+                },
               ),
             ),
           ],
@@ -693,12 +755,14 @@ class _SelectionBar extends StatelessWidget {
     required this.orderState,
     required this.invoiceState,
     required this.onContinue,
+    required this.compact,
   });
 
   final _ReimbursementExportBasis basis;
   final ExportState orderState;
   final InvoiceExportState invoiceState;
   final VoidCallback onContinue;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -721,7 +785,9 @@ class _SelectionBar extends StatelessWidget {
       preset: GlassSurfacePreset.floating,
       blurSigma: 10,
       borderRadius: BorderRadius.circular(32),
-      padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(13, 6, 6, 6)
+          : const EdgeInsets.fromLTRB(18, 10, 10, 10),
       child: Row(
         children: [
           Expanded(
@@ -758,20 +824,25 @@ class _SelectionBar extends StatelessWidget {
           ),
 
           const SizedBox(width: 6),
-          AppButton(
-            key: const ValueKey('reimbursement-export-next'),
-            text: '下一步',
-            width: (MediaQuery.textScalerOf(context).scale(16) * 3 + 36).clamp(
-              105.0,
-              138.0,
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: compact ? 1.4 : double.infinity,
+            child: AppButton(
+              key: const ValueKey('reimbursement-export-next'),
+              text: '下一步',
+              width: compact
+                  ? 96
+                  : (MediaQuery.textScalerOf(context).scale(16) * 3 + 36).clamp(
+                      105.0,
+                      138.0,
+                    ),
+              isDense: true,
+              onPressed:
+                  !isLoading &&
+                      selectedPrimaryCount > 0 &&
+                      selectedRelatedCount > 0
+                  ? onContinue
+                  : null,
             ),
-            isDense: true,
-            onPressed:
-                !isLoading &&
-                    selectedPrimaryCount > 0 &&
-                    selectedRelatedCount > 0
-                ? onContinue
-                : null,
           ),
         ],
       ),

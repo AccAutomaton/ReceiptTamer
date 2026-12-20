@@ -380,20 +380,24 @@ class LedgerMonthSheetSliver extends StatelessWidget {
                 .clamp(0.0, double.infinity)
                 .toDouble();
 
-        final extent = ledgerMonthHeaderExtent(context, sheetWidth: sheetWidth);
         // A stacked month summary can occupy a whole compact viewport once
         // the keyboard or a floating selection bar takes its share. Let it
         // scroll away when keeping it pinned would leave less room for rows.
         final visibleHeight =
             constraints.viewportMainAxisExtent - bottomClearance;
+        final compact = visibleHeight < 235;
+        final extent = compact
+            ? 60.0
+            : ledgerMonthHeaderExtent(context, sheetWidth: sheetWidth);
         return SliverPadding(
           padding: resolvedPadding,
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverPersistentHeader(
-                pinned: extent * 2 <= visibleHeight,
+                pinned: !compact && extent * 2 <= visibleHeight,
                 delegate: _LedgerMonthHeaderDelegate(
                   extent: extent,
+                  compact: compact,
                   monthLabel: monthLabel,
                   summary: summary,
                   totalLabel: totalLabel,
@@ -451,8 +455,10 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
   final String totalLabel;
   final String totalAmount;
 
+  final bool compact;
   const _LedgerMonthHeaderDelegate({
     required this.extent,
+    required this.compact,
     required this.monthLabel,
     required this.summary,
     required this.totalLabel,
@@ -485,6 +491,7 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
             totalLabel: totalLabel,
             totalAmount: totalAmount,
             fadeSafeTop: true,
+            compact: compact,
           ),
         ),
       ),
@@ -494,6 +501,7 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(covariant _LedgerMonthHeaderDelegate oldDelegate) {
     return oldDelegate.extent != extent ||
+        oldDelegate.compact != compact ||
         oldDelegate.monthLabel != monthLabel ||
         oldDelegate.summary != summary ||
         oldDelegate.totalLabel != totalLabel ||
@@ -542,6 +550,7 @@ class _LedgerMonthHeader extends StatelessWidget {
   final String totalLabel;
   final String totalAmount;
   final bool fadeSafeTop;
+  final bool compact;
 
   const _LedgerMonthHeader({
     required this.monthLabel,
@@ -549,6 +558,7 @@ class _LedgerMonthHeader extends StatelessWidget {
     required this.totalLabel,
     required this.totalAmount,
     this.fadeSafeTop = false,
+    this.compact = false,
   });
 
   @override
@@ -610,7 +620,9 @@ class _LedgerMonthHeader extends StatelessWidget {
       child: ExcludeSemantics(
         child: Container(
           constraints: const BoxConstraints(minHeight: 68),
-          padding: fadeSafeTop
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
+              : fadeSafeTop
               ? const EdgeInsets.fromLTRB(
                   17,
                   ledgerMonthFadeSafeTop,
@@ -628,6 +640,37 @@ class _LedgerMonthHeader extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
+              if (compact) {
+                return Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [month, caption],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [label, amount],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
               final useStackedLayout = _stackMonth(
                 constraints.maxWidth,
                 scaler,

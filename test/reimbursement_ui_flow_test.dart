@@ -507,6 +507,73 @@ void main() {
     );
   });
 
+  testWidgets('矮横屏的合计不会盖住订单，分屏时合计可以随内容滚走', (tester) async {
+    _usePhoneViewport(tester);
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 20);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.85;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    final fixture = _Fixture(
+      orders: [_order(1, '2026-07-10'), _order(2, '2026-07-09')],
+      invoices: [_invoice(101, '2026-07-10')],
+      invoiceIdsByOrder: const {
+        1: {101},
+        2: {101},
+      },
+      orderIdsByInvoice: const {
+        101: {1, 2},
+      },
+    );
+    await _openReimbursement(tester, fixture);
+    await tester.pumpAndSettle();
+    final next = find.byKey(const ValueKey('reimbursement-export-next'));
+    final first = find.byKey(const ValueKey('reimbursement-order-1'));
+    final last = find.byKey(const ValueKey('reimbursement-order-2'));
+    expect(tester.getTopRight(next).dx, lessThan(tester.getTopLeft(first).dx));
+    expect(find.text('按订单导出').hitTestable(), findsOneWidget);
+    expect(find.text('按发票导出').hitTestable(), findsOneWidget);
+    Future<void> reveal(Finder row) async {
+      final viewport = find.byKey(
+        const PageStorageKey('reimbursement-order-scroll'),
+      );
+      for (var i = 0; i < 6 && row.evaluate().isEmpty; i++) {
+        await tester.dragFrom(
+          tester.getTopLeft(viewport) + const Offset(200, 120),
+          const Offset(0, -105),
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final target = tester.getTopLeft(row) + const Offset(25, 26);
+      expect(
+        target.dy,
+        lessThan(tester.getTopLeft(find.byType(GlassNavigationBar)).dy),
+      );
+      await tester.tapAt(target);
+      await tester.pumpAndSettle();
+    }
+
+    await reveal(first);
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 2);
+    tester.view.physicalSize = const Size(480, 320);
+    await tester.pumpAndSettle();
+    await reveal(last);
+    expect(tester.getTopRight(next).dx, lessThan(tester.getTopLeft(last).dx));
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 0);
+    await reveal(last);
+    expect(next.hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(400, 320);
+    await tester.pumpAndSettle();
+    await reveal(last);
+    expect(next.hitTestable(), findsNothing);
+    expect(fixture.container.read(exportProvider).totalSelectedCount, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('低高度与窄屏大字下可选中首笔订单、切换依据并清空选择', (tester) async {
     _usePhoneViewport(tester);
     tester.view.physicalSize = const Size(800, 360);
