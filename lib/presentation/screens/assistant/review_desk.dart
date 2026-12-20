@@ -7,8 +7,6 @@ import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
 import '../../../application/assistant/assistant_attachment.dart';
@@ -20,7 +18,6 @@ import '../../../application/assistant/pair_selection.dart';
 import '../../../application/assistant/pairing.dart';
 import '../../../application/assistant/task_hub.dart';
 import '../../../application/assistant/task_store.dart';
-import '../../../core/utils/date_formatter.dart';
 import '../../../data/services/ledger_coordinator.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/glass_alert_dialog.dart';
@@ -29,6 +26,7 @@ import 'assistant_refresh.dart';
 import 'assistant_rules.dart';
 import 'intake_preview.dart';
 import 'learning_screen.dart';
+import 'pair_review_card.dart';
 
 class ReviewDesk extends StatefulWidget {
   const ReviewDesk({
@@ -336,27 +334,13 @@ class _ReviewDeskState extends State<ReviewDesk> {
       reviewBatch: widget.links?.id,
       reviewed: true,
     );
-    final n = plan.accepted.values.where((item) => item.isInvoice).length;
-    final links = selected.values.fold<int>(0, (s, c) => s + c.orders.length);
-    final remaining = drafts.length - ready;
+    final previews = suggestions;
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialog) => GlassAlertDialog(
         title: Text(linking ? '确认本次关联？' : '确认本次入库？'),
         scrollable: true,
-        content: Text(
-          [
-            if (linking)
-              '为已保存的发票建立 $links 条关联。'
-            else
-              '新增 ${ready - n} 笔订单、$n 张发票，建立 $links 条关联。',
-            if (_preselected.isNotEmpty)
-              '其中有 ${_preselected.length} 张发票按店铺授权预选。',
-            if (remaining > 0) '另外 $remaining 份将保留在草稿中。',
-            if (links > 0) '只关联本页选中的组合。人工选择将用于本机核对匹配准确性。',
-            '可在 30 天内从操作历史撤销。后续手工修改受保护。',
-          ].join('\n'),
-        ),
+        content: PairSaveSummary(plan: plan, previews: previews),
         actions: [
           HyperAction(
             tone: HyperTone.text,
@@ -406,115 +390,6 @@ class _ReviewDeskState extends State<ReviewDesk> {
         });
       }
     }
-  }
-
-  String _money(int cents) => '¥${(cents / 100).toStringAsFixed(2)}';
-
-  Widget _ticket(PairPreview item) {
-    final bill = item.invoice;
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${bill.key < 0 ? "附件 ${-bill.key}" : "已有发票"} · ${_money(bill.cents)}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(
-              [
-                bill.name,
-                DateFormatter.formatStorage(bill.date),
-              ].where((s) => s.isNotEmpty).join('  '),
-            ),
-            const SizedBox(height: 8),
-            if (item.hasHistoricalAlternative) const Text('已有订单中还有其他可能组合。'),
-            if (!item.complete) const Text('搜索范围有限，尚未检查全部组合。'),
-            if (_preselected.contains(bill.key))
-              const Text('已按店铺授权预选，点按组合可取消。'),
-            if (item.historyConflict) const Text('历史销售方对应多家店，请核对门店。'),
-            if (item.overlap) const Text('其他发票也有相同候选，订单只能选择一次。'),
-            if (item.choices.isEmpty) const Text('没有找到合适的订单，可先保留待关联状态。'),
-            for (final option in item.choices) _option(bill, option),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _option(PairItem bill, PairChoice choice) {
-    final conflict = _selection.owner(bill.key, choice) != null;
-    final chosen = selected[bill.key] == choice;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    void select() => setState(() => _selection.toggle(bill, choice, drafts));
-    final evidence = [
-      if (choice.history > 0) '历史关联 ${choice.history} 张发票',
-      if (choice.typical) '同笔数、同差额',
-      if (choice.evidence) '原文可开票额或实际配送费吻合' else if (choice.gap > 0) '差额原因待核实',
-      if (conflict) '已选入其他组合',
-    ];
-    return AppCard(
-      onTap: conflict ? null : select,
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
-      backgroundColor: chosen
-          ? colors.primary.withValues(alpha: .08)
-          : colors.surfaceContainerLow,
-      borderSide: chosen
-          ? BorderSide(color: colors.primary.withValues(alpha: .35))
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${choice.orders.first.name} · ${choice.orders.length} 笔',
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
-              if (conflict)
-                const HyperIcon(Icons.lock_outline)
-              else
-                HyperCheck(value: chosen, onChanged: (_) => select()),
-            ],
-          ),
-          for (final o in choice.orders)
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 10,
-              children: [
-                Text(
-                  '${o.key < 0 ? "附件 ${-o.key}" : "订单 #${o.key}"}  ${DateFormatter.formatStorage(o.date)}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                Text(_money(o.cents), style: theme.textTheme.bodyMedium),
-              ],
-            ),
-          const SizedBox(height: 8),
-          Text(
-            '实付 ${_money(bill.cents + choice.gap)} · 差额 ${_money(choice.gap)}',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: chosen ? colors.primary : colors.onSurface,
-            ),
-          ),
-          if (evidence.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                evidence.join(' · '),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
   }
 
   Future<void> _settings() async {
@@ -645,7 +520,21 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           '可能的关联',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        for (final item in suggestions) _ticket(item),
+                        for (final item in suggestions)
+                          PairReviewCard(
+                            key: ObjectKey(item),
+                            preview: item,
+                            selection: _selection,
+                            onToggle: previewOnly
+                                ? null
+                                : (choice) => setState(
+                                    () => _selection.toggle(
+                                      item.invoice,
+                                      choice,
+                                      drafts,
+                                    ),
+                                  ),
+                          ),
                       ],
                       if (snapshot != null &&
                           !searching &&
