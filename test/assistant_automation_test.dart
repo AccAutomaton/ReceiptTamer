@@ -168,6 +168,56 @@ void main() {
     expect(await db.query('orders'), isEmpty);
   });
 
+  test('后补两单触发既有发票提醒，缺一单收起，重做仅恢复仍可匹配且未移除的提醒', () async {
+    final rows = await group(1);
+    await journal.commit(
+      JournalPlan(
+        snapshot: await journal.snapshot(),
+        branch: 'a',
+        turn: 1,
+        drafts: [rows.last],
+        selected: const {},
+      ),
+    );
+    await learning.setAutoSave(true);
+    final created = await save(rows.take(2).toList());
+    final prior = (await journal.pendingLinks()).single;
+    expect(prior.id, created!.batch);
+    Future<void> change(bool redo) async {
+      final second = (await journal.history()).first;
+      expect(second.kind, 'order');
+      await journal.change([second], redo: redo);
+    }
+
+    await change(false);
+    expect(await journal.pendingLinks(), isEmpty);
+    expect(await db.query('invoices'), hasLength(1));
+    await change(true);
+    expect((await journal.pendingLinks()).single.id, prior.id);
+    await journal.dismissLinks(prior);
+    await change(false);
+    await change(true);
+    expect(await journal.pendingLinks(), isEmpty);
+  });
+
+  test('后补订单不能挪动原有发票提醒，撤销全部补单也不清理旧批次', () async {
+    await learning.setAutoSave(true);
+    final rows = await group(1);
+    final first = await save([rows.last]);
+    final second = await save(rows.take(2).toList());
+    expect((await journal.pendingLinks()).single.id, first!.batch);
+    final orders = (await journal.history())
+        .where((e) => e.batch == second!.batch)
+        .toList();
+    await journal.change(orders, redo: false);
+    expect((await journal.pendingLinks()).single.id, first.batch);
+    await journal.change(
+      (await journal.history()).where((e) => !e.active).toList(),
+      redo: true,
+    );
+    expect((await journal.pendingLinks()).single.id, first.batch);
+  });
+
   test('撤销再重做发票恢复同一条关联提醒，手动移除后不再出现', () async {
     await learning.setAutoSave(true);
     await save([(await group(0)).last]);

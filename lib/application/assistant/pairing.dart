@@ -73,10 +73,14 @@ class PairPreview {
     required bool complete,
     required this.historyConflict,
     this.hasHistoricalAlternative = false,
+    this.candidateOrders = const {},
   }) : _complete = complete && !hasHistoricalAlternative;
   final PairItem invoice;
   final List<PairChoice> choices;
   final bool historyConflict, hasHistoricalAlternative;
+
+  /// Includes matches beyond the eight combinations displayed in the UI.
+  final Set<int> candidateOrders;
   bool _complete;
   bool get complete => _complete;
   bool overlap = false;
@@ -225,6 +229,7 @@ class Pairing {
         complete: options.length <= 8,
         historyConflict: shops.containsKey(null) || shops.length > 1,
         hasHistoricalAlternative: hidden,
+        candidateOrders: Set.unmodifiable(competing),
       );
       for (final key in competing) {
         final previous = used.putIfAbsent(key, () => preview);
