@@ -158,6 +158,8 @@ class LedgerFilterChip extends StatelessWidget {
   final IconData? icon;
   final bool selected;
   final bool compact;
+  // A bounded label such as a date interval must show both endpoints.
+  final bool fitLabel;
   final VoidCallback? onPressed;
 
   const LedgerFilterChip({
@@ -168,6 +170,7 @@ class LedgerFilterChip extends StatelessWidget {
     this.icon,
     this.selected = false,
     this.compact = false,
+    this.fitLabel = false,
   });
 
   LedgerFilterChip _compact() => LedgerFilterChip(
@@ -177,6 +180,7 @@ class LedgerFilterChip extends StatelessWidget {
     icon: icon,
     selected: selected,
     compact: true,
+    fitLabel: fitLabel,
     onPressed: onPressed,
   );
 
@@ -214,6 +218,12 @@ class LedgerFilterChip extends StatelessWidget {
         ? (solid ? scheme.onPrimary : scheme.primary)
         : scheme.onSurface;
     final delete = icon == Icons.close || icon == Icons.close_rounded;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: fitLabel ? TextOverflow.visible : TextOverflow.ellipsis,
+      style: _style(context)?.copyWith(color: foreground),
+    );
     return Semantics(
       label: semanticLabel ?? label,
       button: true,
@@ -260,12 +270,9 @@ class LedgerFilterChip extends StatelessWidget {
                   ],
                   if (label.isNotEmpty)
                     Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _style(context)?.copyWith(color: foreground),
-                      ),
+                      child: fitLabel
+                          ? FittedBox(fit: BoxFit.scaleDown, child: text)
+                          : text,
                     ),
                   if (delete) ...[
                     const SizedBox(width: 5),

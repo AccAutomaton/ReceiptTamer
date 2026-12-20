@@ -508,6 +508,50 @@ void main() {
     );
   });
 
+  testWidgets('横屏大字下跨年日期可读，筛选外数量和合计同屏，清日期仍保留勾选', (tester) async {
+    _usePhoneViewport(tester);
+    final fixture = _Fixture(
+      orders: [_order(1, '2026-05-01'), _order(2, '2025-12-31')],
+      invoices: [_invoice(101, '2026-05-01'), _invoice(102, '2025-12-31')],
+      invoiceIdsByOrder: const {
+        1: {101},
+        2: {102},
+      },
+      orderIdsByInvoice: const {
+        101: {1},
+        102: {2},
+      },
+    );
+    await _openReimbursement(tester, fixture);
+    await tester.tap(find.byKey(const ValueKey('reimbursement-order-1')));
+    await tester.pumpAndSettle();
+    await fixture.container
+        .read(exportProvider.notifier)
+        .setDateRange(DateTime(2025, 11, 30), DateTime(2026, 1, 12));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.9;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpAndSettle();
+    final outside = find.text('含日期范围外 1 笔');
+    expect(outside.hitTestable(), findsOneWidget);
+    final range = find.text('2025/11/30—2026/1/12');
+    await tester.ensureVisible(range);
+    await tester.pumpAndSettle();
+    expect(outside.hitTestable(), findsOneWidget);
+    expect(tester.widget<Text>(range).overflow, isNot(TextOverflow.ellipsis));
+    expect(range.hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('清除日期筛选'));
+    await tester.pumpAndSettle();
+    expect(outside, findsNothing);
+    expect(fixture.container.read(exportProvider).allSelectedIds, {1});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('独立清单退出后丢弃尚未完成的查询', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture();

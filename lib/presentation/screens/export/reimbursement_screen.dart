@@ -416,6 +416,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         size.height <
         620 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 8;
     final split = short && size.width >= 480;
+    final outside = _basis == _ReimbursementExportBasis.orders
+        ? orderState.hiddenSelectedCount
+        : invoiceState.hiddenSelectedCount;
     final inToolbar = split && size.height < 480;
     final basisSelector = HyperSegments<_ReimbursementExportBasis>(
       key: const ValueKey('reimbursement-export-basis'),
@@ -492,6 +495,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                   ? 1.24
                   : double.infinity,
               child: _SelectionControls(
+                hiddenSelectedCount: short ? 0 : outside,
                 basis: _basis,
                 orderState: orderState,
                 invoiceState: invoiceState,
@@ -512,6 +516,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         final bar = MediaQuery.withClampedTextScaling(
           maxScaleFactor: split && visibleHeight < 195 ? 1.2 : double.infinity,
           child: _SelectionBar(
+            hiddenSelectedCount: short ? outside : 0,
             basis: _basis,
             orderState: orderState,
             invoiceState: invoiceState,
@@ -632,6 +637,7 @@ class _SelectionControls extends StatelessWidget {
     required this.basis,
     required this.orderState,
     required this.invoiceState,
+    required this.hiddenSelectedCount,
     required this.onSelectAllOrders,
     required this.onInvertOrders,
     required this.onSelectAllInvoices,
@@ -645,6 +651,7 @@ class _SelectionControls extends StatelessWidget {
   final _ReimbursementExportBasis basis;
   final ExportState orderState;
   final InvoiceExportState invoiceState;
+  final int hiddenSelectedCount;
   final VoidCallback onSelectAllOrders;
   final VoidCallback onInvertOrders;
   final VoidCallback onSelectAllInvoices;
@@ -667,9 +674,6 @@ class _SelectionControls extends StatelessWidget {
     final selectedCount = isOrderBasis
         ? orderState.totalSelectedCount
         : invoiceState.selectedInvoiceIds.length;
-    final hiddenSelectedCount = isOrderBasis
-        ? orderState.hiddenSelectedCount
-        : invoiceState.hiddenSelectedCount;
     final hasDate = isOrderBasis
         ? orderState.hasDateRange
         : invoiceState.hasDateRange;
@@ -778,9 +782,8 @@ class _SelectionControls extends StatelessWidget {
                                 ? _dateRangeFilterLabel(startDate!, endDate!)
                                 : '日期',
                             compact: compact,
-                            icon: !hasDate && compact
-                                ? null
-                                : Icons.calendar_month,
+                            fitLabel: hasDate,
+                            icon: compact ? null : Icons.calendar_month,
                             selected: hasDate,
                             onPressed: onChooseDate,
                           ),
@@ -861,6 +864,7 @@ class _SelectionBar extends StatelessWidget {
     required this.basis,
     required this.orderState,
     required this.invoiceState,
+    required this.hiddenSelectedCount,
     required this.onContinue,
     required this.compact,
   });
@@ -868,6 +872,7 @@ class _SelectionBar extends StatelessWidget {
   final _ReimbursementExportBasis basis;
   final ExportState orderState;
   final InvoiceExportState invoiceState;
+  final int hiddenSelectedCount;
   final VoidCallback onContinue;
   final bool compact;
 
@@ -918,6 +923,18 @@ class _SelectionBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (hiddenSelectedCount > 0)
+                  FittedBox(
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '含日期范围外 $hiddenSelectedCount ${isOrderBasis ? '笔' : '张'}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 3),
                 FittedBox(
                   alignment: Alignment.centerLeft,
