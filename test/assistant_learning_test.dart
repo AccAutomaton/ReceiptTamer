@@ -334,4 +334,57 @@ void main() {
     expect(await db.query('assistant_pending_links'), isEmpty);
     expect((await state()).history, hasLength(10));
   });
+
+  test('清空入口取决于可清理的学习数据，支持尚未开票的实付依据', () async {
+    expect((await learning.load()).hasLearning, isFalse);
+    final id = await insert(PairItem(-3, shop, 500, now));
+    await db.insert('assistant_order_basis', {
+      'order_id': id,
+      'delivery': 100,
+      'manual': 0,
+    });
+    final pending = await learning.load();
+    expect(pending.sellers, isEmpty);
+    expect(pending.hasLearning, isTrue);
+    await learning.clear();
+    final ticket = await insert(PairItem(-5, seller, 400, now), invoice: true);
+    await link(ticket, id);
+    final associated = await learning.load();
+    expect(associated.hasLearning, isFalse);
+    await learning.verify(associated.sellers.single.history.single, true);
+    expect((await learning.load()).hasLearning, isTrue);
+    await learning.clear();
+    expect((await learning.load()).hasLearning, isFalse);
+    expect((await state()).history, hasLength(1));
+  });
+
+  test('历史核实时读取当前订单的配送费和开票依据，手动修改后不沿用', () async {
+    final bill = await insert(PairItem(-1, seller, 1600, now), invoice: true);
+    final first = await insert(PairItem(-2, shop, 900, now));
+    final second = await insert(PairItem(-3, shop, 1000, now));
+    await link(bill, first);
+    await link(bill, second);
+    await db.rawInsert(
+      '''
+      INSERT INTO assistant_order_basis(order_id,delivery,billable,manual)
+      SELECT id, CASE WHEN id=? THEN 100 END, CASE WHEN id=? THEN 800 END, manual
+        FROM orders JOIN assistant_versions v ON v.ref='o'||id''',
+      [first, second],
+    );
+    Future<Map<int, PairItem>> current() async => {
+      for (final o in (await state()).history.single.orders) o.key: o,
+    };
+    final before = await current();
+    expect(before[first]!.delivery, 100);
+    expect(before[second]!.billable, 800);
+    await db.update(
+      'orders',
+      {'amount': 10.0},
+      where: 'id=?',
+      whereArgs: [first],
+    );
+    final after = await current();
+    expect(after[first]!.delivery, isNull);
+    expect(after[second]!.billable, 800);
+  });
 }

@@ -19,7 +19,8 @@ String _digest(Object data) =>
 DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);
 
 class LearningState {
-  const LearningState(this.autoSave, this.sellers);
+  const LearningState(this.autoSave, this.sellers, {required this.hasLearning});
+  final bool hasLearning;
   final bool autoSave;
   final List<SellerLearning> sellers;
 }
@@ -37,11 +38,9 @@ class SellerLearning {
     required this.previews,
     required this.needsReview,
     required List<PairHistory> history,
-    required Set<String> categories,
-    required String stamp,
-  }) : history = List.unmodifiable(history),
-       _categories = categories,
-       _stamp = stamp;
+    required this._categories,
+    required this._stamp,
+  }) : history = List.unmodifiable(history);
 
   final String seller, reason;
   final String? shop;
@@ -75,11 +74,27 @@ String _stamp(String ledger, PairHistory history) {
   return _digest([ledger, fields(history.invoice), ...sorted.map(fields)]);
 }
 
-bool _valid(PairHistory h) =>
-    h.invoice.normalized.isNotEmpty &&
-    h.shop != null &&
-    h.orders.every((o) => !o.date.isAfter(h.invoice.date)) &&
-    h.orders.fold<int>(0, (n, o) => n + o.cents) >= h.invoice.cents;
+enum VerificationIssue {
+  missingSeller,
+  shop,
+  orderAfterInvoice,
+  shortfall,
+  futureInvoice,
+}
+
+VerificationIssue? _issue(PairHistory h) {
+  if (h.invoice.normalized.isEmpty) return VerificationIssue.missingSeller;
+  if (h.shop == null) return VerificationIssue.shop;
+  if (h.orders.any((o) => o.date.isAfter(h.invoice.date))) {
+    return VerificationIssue.orderAfterInvoice;
+  }
+  if (h.orders.fold<int>(0, (n, o) => n + o.cents) < h.invoice.cents) {
+    return VerificationIssue.shortfall;
+  }
+  return null;
+}
+
+bool _valid(PairHistory h) => _issue(h) == null;
 
 bool _same(PairItem original, PairItem current) =>
     original.normalized == current.normalized &&
@@ -152,8 +167,13 @@ class AssistantLearning {
 
   Future<void> clear() => _run(AssistantSchema.clearLearning);
 
-  bool canVerify(PairHistory history) =>
-      _valid(history) && !_day(history.invoice.date).isAfter(_day(_clock()));
+  VerificationIssue? verificationIssue(PairHistory history) =>
+      _issue(history) ??
+      (_day(history.invoice.date).isAfter(_day(_clock()))
+          ? VerificationIssue.futureInvoice
+          : null);
+
+  bool canVerify(PairHistory history) => verificationIssue(history) == null;
 
   Future<void> verify(PairHistory history, bool value) => _run((tx) async {
     if (history is! _Snapshot) throw const LedgerChanged();
@@ -225,7 +245,7 @@ class AssistantLearning {
     };
     final grouped = <String, List<_Snapshot>>{};
     final known = <int>{};
-    for (final h in history ?? await PairReview.history(tx)) {
+    for (final h in history ?? await PairReview.history(tx, withBasis: true)) {
       final name = h.invoice.normalized;
       if (name.isEmpty) continue;
       final stamp = _stamp(ledger, h);
@@ -355,7 +375,19 @@ class AssistantLearning {
       }
     }
     sellers.sort((a, b) => a.seller.compareTo(b.seller));
-    return LearningState(await canSave(tx), List.unmodifiable(sellers));
+    // Historical links alone are ledger data, not records cleared by this action.
+    // An order can have a recorded delivery fee before the first invoice exists.
+    final hasLearning =
+        records.isNotEmpty ||
+        sellers.any((seller) => seller.enabled) ||
+        (await tx.rawQuery(
+          'SELECT 1 FROM assistant_order_basis LIMIT 1',
+        )).isNotEmpty;
+    return LearningState(
+      await canSave(tx),
+      List.unmodifiable(sellers),
+      hasLearning: hasLearning,
+    );
   }
 
   static Future<Map<int, PairChoice>> automatic(

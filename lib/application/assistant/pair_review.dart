@@ -36,12 +36,23 @@ class PairReview {
     );
   }
 
-  static Future<List<PairHistory>> history(DatabaseExecutor db) async {
+  static const _basisColumns =
+      ', b.delivery AS _delivery, b.billable AS _billable';
+  static const _basisJoin = """
+      LEFT JOIN assistant_versions v ON v.ref='o'||o.id
+      LEFT JOIN assistant_order_basis b ON b.order_id=o.id AND b.manual=COALESCE(v.manual,0)""";
+
+  static Future<List<PairHistory>> history(
+    DatabaseExecutor db, {
+    bool withBasis = false,
+  }) async {
     final rows = await db.rawQuery('''
     SELECT o.*,i.id AS invoice_id,i.seller_name,i.total_amount,i.invoice_date,
-           i.updated_at AS ticket_version
+           i.updated_at AS ticket_version ${withBasis ? _basisColumns : ''}
     FROM invoices i JOIN invoice_order_relations r ON r.invoice_id=i.id
-    JOIN orders o ON o.id=r.order_id ORDER BY i.id
+    JOIN orders o ON o.id=r.order_id
+    ${withBasis ? _basisJoin : ''}
+    ORDER BY i.id, o.id
     ''');
     final bills = <int, PairItem>{};
     final orders = <int, List<PairItem>>{};
@@ -184,10 +195,9 @@ class PairReview {
           }
         : const <int>{};
     final candidates = await tx.rawQuery('''
-      SELECT o.* ${basis ? ', b.delivery AS _delivery, b.billable AS _billable' : ''}
+      SELECT o.* ${basis ? _basisColumns : ''}
       FROM orders o
-      ${basis ? """LEFT JOIN assistant_versions v ON v.ref='o'||o.id
-      LEFT JOIN assistant_order_basis b ON b.order_id=o.id AND b.manual=COALESCE(v.manual,0)""" : ''}
+      ${basis ? _basisJoin : ''}
       WHERE NOT EXISTS (SELECT 1 FROM invoice_order_relations r WHERE r.order_id=o.id)
       ORDER BY o.order_date DESC, o.id DESC LIMIT 151
     ''');

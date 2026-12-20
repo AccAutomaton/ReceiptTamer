@@ -152,7 +152,12 @@ void main() {
     await select(review);
     expect(await journal.pendingLinks(), isEmpty);
     expect(await db.query('invoice_order_relations'), hasLength(2));
-    expect((await learning.load()).sellers.single.samples, 1);
+    final seller = (await learning.load()).sellers.single;
+    expect(seller.samples, 1);
+    expect(
+      seller.history.single.orders.map((o) => o.delivery),
+      unorderedEquals([200, 300]),
+    );
     final changes = (await journal.history())
         .where((e) => e.kind == 'link')
         .toList();

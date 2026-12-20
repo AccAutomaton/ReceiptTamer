@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/application/assistant/learning.dart';
@@ -10,11 +11,13 @@ import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
+import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 
@@ -45,6 +48,7 @@ class _LearningScreenState extends State<LearningScreen> {
   int _ticket = 0;
   int _revision = 0;
   bool _busy = false;
+  bool _opening = false;
 
   @override
   void initState() {
@@ -81,6 +85,7 @@ class _LearningScreenState extends State<LearningScreen> {
       final state = await _learning.load();
       if (!mounted || ticket != _ticket) return;
       _state = state;
+      if (state.sellers.isEmpty) _filter.clear();
       _revision = LedgerCoordinator.revision;
       if (!state.sellers.any((s) => s.seller == _selected)) _selected = null;
     } catch (_) {
@@ -101,6 +106,7 @@ class _LearningScreenState extends State<LearningScreen> {
     bool destructive = false,
   }) async {
     if (_busy || _state == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     final ticket = _ticket;
     setState(() => _busy = true);
     try {
@@ -116,7 +122,11 @@ class _LearningScreenState extends State<LearningScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(sheet).textTheme.titleLarge,
+                  ),
                   const SizedBox(height: 12),
                   Text(detail!),
                   const SizedBox(height: 20),
@@ -127,8 +137,9 @@ class _LearningScreenState extends State<LearningScreen> {
                         : null,
                     child: Text(confirm!),
                   ),
+                  const SizedBox(height: 8),
                   HyperAction(
-                    tone: HyperTone.text,
+                    tone: HyperTone.secondary,
                     onPressed: () => Navigator.pop(sheet),
                     child: const Text('取消'),
                   ),
@@ -192,6 +203,7 @@ class _LearningScreenState extends State<LearningScreen> {
           ? '将移除发票 #${bill.key} 的核实标记和对照样本，并关闭这家销售方的自动关联授权。原发票和订单关联会保留。'
           : '发票 #${bill.key} 对应“${history.shop}”的 ${history.orders.length} 笔订单。请确认没有漏单或多选。这次核实只用于本机学习，店铺授权需单独开启。',
       confirm: undo ? '确认撤销核实' : '确认核实',
+      destructive: undo,
     );
   }
 
@@ -289,26 +301,59 @@ class _LearningScreenState extends State<LearningScreen> {
     );
   }
 
+  Future<void> _openRecord(String path) async {
+    if (_busy || _opening) return;
+    if (_revision != LedgerCoordinator.revision) {
+      AppNotice.warning(context, '账本已有变化，请重新核对。');
+      await _reload();
+      return;
+    }
+    final ticket = _ticket;
+    _opening = true;
+    try {
+      await context.push(path);
+    } finally {
+      _opening = false;
+      if (mounted &&
+          ticket == _ticket &&
+          _revision != LedgerCoordinator.revision) {
+        await _reload();
+      }
+    }
+  }
+
   Widget _overview(LearningState state) {
-    final query = _filter.text.trim().toLowerCase();
-    final search = state.sellers.length > 5;
-    final sellers = !search || query.isEmpty
+    final query = normalizeParty(_filter.text).toLowerCase();
+    final search = state.sellers.isNotEmpty;
+    bool matches(String value) =>
+        normalizeParty(value).toLowerCase().contains(query);
+    final sellers = query.isEmpty
         ? state.sellers
         : state.sellers
               .where(
                 (s) =>
-                    s.seller.toLowerCase().contains(query) ||
-                    (s.shop ?? '').toLowerCase().contains(query),
+                    matches(s.seller) ||
+                    (s.shop != null && matches(s.shop!)) ||
+                    s.history.any((h) => h.orders.any((o) => matches(o.name))),
               )
               .toList();
-    final text = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
     return ListView.builder(
       key: const PageStorageKey('learning-overview'),
       physics: const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-      itemCount: sellers.length + 1,
+      itemCount:
+          sellers.length + 1 + (query.isEmpty && state.hasLearning ? 1 : 0),
       itemBuilder: (_, index) {
+        if (index > sellers.length) {
+          return HyperAction(
+            tone: HyperTone.text,
+            onPressed: _busy ? null : _clear,
+            foregroundColor: theme.colorScheme.error,
+            child: const Text('清空学习记录'),
+          );
+        }
         if (index > 0) return _seller(sellers[index - 1]);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,23 +363,27 @@ class _LearningScreenState extends State<LearningScreen> {
               padding: EdgeInsets.zero,
               margin: EdgeInsets.zero,
               child: HyperToggleRow(
-                title: Text('以后发附件就保存', style: text.titleMedium),
+                title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text('以后发附件就保存', style: theme.textTheme.titleMedium),
+                ),
                 value: state.autoSave,
                 onChanged: _busy ? null : _autoSave,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 22),
             Wrap(
+              spacing: 8,
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('按历史自动关联', style: text.titleMedium),
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: _busy ? null : _clear,
-                  foregroundColor: Theme.of(context).colorScheme.error,
-                  child: const Text('清空学习记录'),
-                ),
+                Text('按历史自动关联', style: theme.textTheme.titleMedium),
+                if (search)
+                  Text(
+                    '${sellers.length} 个销售方',
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -347,18 +396,33 @@ class _LearningScreenState extends State<LearningScreen> {
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
                   enableSuggestions: false,
-                  prefixIcon: HyperIcon(Icons.search),
+                  prefixIcon: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: HyperIcon(
+                      Icons.search,
+                      size: 21,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   hint: '搜索销售方或店铺',
+                  suffixIcon: _filter.text.isEmpty
+                      ? null
+                      : HyperIconAction(
+                          tooltip: '清空搜索',
+                          icon: const HyperIcon(Icons.cancel),
+                          onPressed: () => setState(_filter.clear),
+                        ),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
             if (sellers.isEmpty)
-              AppCard(
-                child: Text(
-                  state.sellers.isEmpty
-                      ? '关联订单和发票后，这里会显示可核对的店铺。'
-                      : '没有找到匹配的店铺。',
-                ),
+              EmptyState(
+                icon: search ? Icons.search_off : Icons.storefront_outlined,
+                title: search ? '没有找到匹配的店铺' : '关联订单和发票后，这里会显示可核对的店铺',
+                isCompact: true,
+                actionLabel: search ? '清空搜索' : null,
+                onAction: search ? () => setState(_filter.clear) : null,
               ),
           ],
         );
@@ -368,51 +432,77 @@ class _LearningScreenState extends State<LearningScreen> {
 
   Widget _seller(SellerLearning seller) {
     final theme = Theme.of(context);
+    final state = seller.enabled
+        ? '已授权'
+        : seller.eligible
+        ? '可授权'
+        : '仅推荐';
     return AppCard(
       key: ValueKey(seller.seller),
-      onTap: _busy
-          ? null
-          : () {
-              FocusScope.of(context).unfocus();
-              setState(() => _selected = seller.seller);
-            },
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.zero,
+      child: HyperPreference(
+        onTap: _busy
+            ? null
+            : () {
+                FocusScope.of(context).unfocus();
+                setState(() => _selected = seller.seller);
+              },
+        title: Text(seller.seller, style: theme.textTheme.titleMedium),
+        detail: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _shop(seller.shop ?? '店铺待核对'),
+            const SizedBox(height: 8),
+            Row(
               children: [
-                Text(seller.seller, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const HyperIcon(Icons.storefront_outlined, size: 17),
-                    Text(seller.shop ?? '店铺待核对'),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${seller.enabled
-                      ? '已授权'
-                      : seller.eligible
-                      ? '可授权'
-                      : '仅推荐'} · 已核实 ${seller.trusted} 张',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: seller.enabled
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Wrap(
+                    spacing: 14,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        state,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: seller.enabled || seller.eligible
+                              ? theme.colorScheme.primary
+                              : null,
+                        ),
+                      ),
+                      Text(
+                        '已核实 ${seller.trusted} 张',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
+                const HyperIcon(Icons.chevron_right_rounded, size: 18),
               ],
             ),
-          ),
-          const HyperIcon(Icons.chevron_right_rounded),
-        ],
+          ],
+        ),
       ),
     );
   }
+
+  Widget _shop(String value) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 3),
+        child: HyperIcon(Icons.storefront_outlined, size: 17),
+      ),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          value,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _details(LearningState state, SellerLearning seller) {
     final text = Theme.of(context).textTheme;
@@ -427,33 +517,51 @@ class _LearningScreenState extends State<LearningScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppCard(
+              margin: EdgeInsets.zero,
               semanticContainer: false,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(seller.seller, style: text.titleMedium),
                   const SizedBox(height: 6),
-                  Text(seller.shop ?? '暂未确定唯一店铺'),
+                  _shop(seller.shop ?? '暂未确定唯一店铺'),
+                  const HyperDivider(height: 24),
                   HyperToggleRow(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('按历史自动关联'),
+                    title: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text('按历史自动关联'),
+                    ),
                     value: seller.enabled,
                     onChanged: _busy || !seller.enabled && !seller.eligible
                         ? null
                         : (value) => _authorize(seller, value),
                   ),
-                  Text(seller.reason),
-                  if (!state.autoSave) const Text('自动保存已关闭。授权后只在预览中预选，仍需你确认。'),
-                  const HyperDivider(height: 26),
-                  Text(
-                    '近 180 天已核实 ${seller.trusted} 张发票',
-                    style: text.titleSmall,
+                  Text(seller.reason, style: text.bodyMedium),
+                  if (!state.autoSave) ...[
+                    const SizedBox(height: 6),
+                    Text('自动保存已关闭。授权后只在预览中预选，仍需你确认。', style: text.bodySmall),
+                  ],
+                  const HyperDivider(height: 24),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      Text('近 180 天', style: text.titleSmall),
+                      Text('已核实 ${seller.trusted} 张发票', style: text.titleSmall),
+                    ],
                   ),
-                  Text(
-                    '预览 ${seller.previews} 次，其中 ${seller.needsReview} 次需要核对。',
+                  const SizedBox(height: 8),
+                  _counts(
+                    '预览 ${seller.previews} 次',
+                    '需核对 ${seller.needsReview} 次',
                   ),
-                  Text(
-                    '人工选择 ${seller.samples} 次，其中 ${seller.correct} 次与推荐的整组订单一致。',
+                  const SizedBox(height: 4),
+                  _counts(
+                    '人工选择 ${seller.samples} 次',
+                    '整组命中 ${seller.correct} 次',
                   ),
                 ],
               ),
@@ -471,6 +579,15 @@ class _LearningScreenState extends State<LearningScreen> {
     );
   }
 
+  Widget _counts(String name, String result) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    spacing: 8,
+    children: [
+      Text(name, style: Theme.of(context).textTheme.bodyMedium),
+      Text(result, style: Theme.of(context).textTheme.bodyMedium),
+    ],
+  );
+
   String _money(int cents) => DateFormatter.formatAmount(cents / 100);
 
   Widget _evidence(PairHistory history) {
@@ -481,56 +598,125 @@ class _LearningScreenState extends State<LearningScreen> {
     );
     final gap = total - bill.cents;
     final theme = Theme.of(context);
-    final valid = history.trusted || _learning.canVerify(history);
+    final issue = history.trusted ? null : _learning.verificationIssue(history);
     return AppCard(
       key: ValueKey(bill.key),
+      margin: const EdgeInsets.only(bottom: 12),
       semanticContainer: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '发票 #${bill.key} · ${_money(bill.cents)}',
-            style: theme.textTheme.titleMedium,
-          ),
-          Text(
-            '开票 ${DateFormatter.formatStorage(bill.date)} · ${history.trusted ? '已核实' : '待核实'}',
-          ),
-          const HyperDivider(height: 24),
-          for (final order in history.orders) ...[
-            Text(
-              '订单 #${order.key} · ${order.name.isEmpty ? '店铺不明' : order.name}',
+          HyperPreference(
+            onTap: _busy ? null : () => _openRecord('/invoices/${bill.key}'),
+            contentPadding: EdgeInsets.zero,
+            title: Wrap(
+              spacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('发票 #${bill.key}', style: theme.textTheme.titleMedium),
+                Text(
+                  history.trusted
+                      ? '已核实'
+                      : issue == null
+                      ? '待核实'
+                      : '暂不可核实',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: history.trusted ? theme.colorScheme.primary : null,
+                  ),
+                ),
+              ],
             ),
-            Text(
-              [
-                DateFormatter.formatStorage(order.date),
-                '实付 ${_money(order.cents)}',
-                if (order.delivery case final fee?) '实付配送费 ${_money(fee)}',
-                if (order.billable case final amount?) '可开票 ${_money(amount)}',
-              ].join(' · '),
-              style: theme.textTheme.bodySmall,
+            detail: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text('开票 ${DateFormatter.formatStorage(bill.date)}'),
+                _amount(_money(bill.cents)),
+              ],
             ),
-            const SizedBox(height: 8),
-          ],
-          Text(
-            '共 ${history.orders.length} 笔，实付 ${_money(total)}，差额 ${_money(gap)}',
+            trailing: const HyperIcon(Icons.chevron_right_rounded),
           ),
-          if (!valid)
-            Text(
-              history.shop == null
-                  ? '店铺不明或涉及多家店，请先在账本中核对原有关联。'
-                  : '开票日期或实付金额有疑问，请先在账本中核对原始记录。',
-            ),
-          if (valid)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: HyperAction(
-                tone: HyperTone.text,
-                onPressed: _busy ? null : () => _verify(history),
-                child: Text(history.trusted ? '撤销核实' : '核实这张发票'),
+          const HyperDivider(),
+          for (final order in history.orders)
+            HyperPreference(
+              onTap: _busy ? null : () => _openRecord('/orders/${order.key}'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                order.name.isEmpty ? '店铺不明' : order.name,
+                style: theme.textTheme.bodyLarge,
               ),
+              detail: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    children: [
+                      Text('订单 #${order.key}'),
+                      Text(DateFormatter.formatStorage(order.date)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      _amount('实付 ${_money(order.cents)}'),
+                      if (order.delivery case final fee?)
+                        _amount('实付配送费 ${_money(fee)}'),
+                      if (order.billable case final amount?)
+                        _amount('可开票 ${_money(amount)}'),
+                    ],
+                  ),
+                ],
+              ),
+              trailing: const HyperIcon(Icons.chevron_right_rounded),
+            ),
+          const HyperDivider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                _amount('共 ${history.orders.length} 笔'),
+                _amount('实付 ${_money(total)}'),
+                _amount('差额 ${_money(gap)}'),
+              ],
+            ),
+          ),
+          if (issue != null)
+            Text(
+              switch (issue) {
+                VerificationIssue.missingSeller => '请先补全发票的销售方名称。',
+                VerificationIssue.shop => '店铺不明或涉及多家店，请核对原有关联。',
+                VerificationIssue.orderAfterInvoice =>
+                  '订单 #${history.orders.firstWhere((o) => o.date.isAfter(bill.date)).key} 的日期晚于开票日，请核对日期或关联。',
+                VerificationIssue.shortfall =>
+                  '实付合计比开票金额少 ${_money(-gap)}，请核对金额或关联。',
+                VerificationIssue.futureInvoice => '开票日期晚于今天，请核对发票日期。',
+              },
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            )
+          else
+            HyperAction(
+              tone: history.trusted ? HyperTone.text : HyperTone.secondary,
+              onPressed: _busy ? null : () => _verify(history),
+              child: Text(history.trusted ? '撤销核实' : '核实这张发票'),
             ),
         ],
       ),
     );
   }
+
+  Widget _amount(String text) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  );
 }
