@@ -175,6 +175,39 @@ class AssistantJournal {
             _replay(await _db, await _root, List.of(entries), redo, _now()),
       );
 
+  Future<List<LinkBatch>> pendingLinks() => LedgerCoordinator.run(() async {
+    final db = await _db;
+    final ledger = await AssistantSchema.identity(db);
+    final groups = <String, List<Invoice>>{};
+    final rows = await db.rawQuery('$_pendingBills ORDER BY p.rowid DESC');
+    for (final row in rows) {
+      (groups[row['batch'] as String] ??= []).add(Invoice.fromJson(row));
+    }
+    return [for (final e in groups.entries) LinkBatch(ledger, e.key, e.value)];
+  });
+
+  Future<List<PairPreview>> savedPreview(LinkBatch batch) =>
+      LedgerCoordinator.run(
+        () async => (await _db).readTransaction((tx) async {
+          await _checkReminder(tx, batch);
+          return PairReview.saved(tx, batch.invoiceIds);
+        }),
+      );
+
+  Future<void> dismissLinks(LinkBatch batch) => LedgerCoordinator.run(() async {
+    await (await _db).transaction((tx) async {
+      await _checkReminder(tx, batch);
+      for (final id in batch.invoices.keys) {
+        final removed = await tx.delete(
+          'assistant_pending_links',
+          where: 'batch=? AND invoice_id=?',
+          whereArgs: [batch.id, id],
+        );
+        if (removed != 1) throw _stale;
+      }
+    });
+  });
+
   Future<String> commit(JournalPlan plan, {bool Function()? cancelled}) =>
       _commit(plan, cancelled: cancelled);
   Future<String> _commit(

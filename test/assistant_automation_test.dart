@@ -168,6 +168,54 @@ void main() {
     expect(await db.query('orders'), isEmpty);
   });
 
+  test('移除提醒只作用于核对过的发票。改名、新增或改批次后旧确认失效', () async {
+    await learning.setAutoSave(true);
+    final bill = (await group(3)).last;
+    final other = (await group(2)).last;
+    await save([bill]);
+    final first = (await journal.pendingLinks()).single;
+    final id = first.invoiceIds.single;
+    expect(first.invoices[id]!.totalAmount, 55.0);
+    await db.update(
+      'invoices',
+      {'seller_name': '更新后的抬头'},
+      where: 'id=?',
+      whereArgs: [id],
+    );
+    await expectLater(
+      journal.savedPreview(first),
+      throwsA(isA<JournalConflict>()),
+    );
+    await expectLater(
+      journal.dismissLinks(first),
+      throwsA(isA<JournalConflict>()),
+    );
+    final current = (await journal.pendingLinks()).single;
+    await save([other]);
+    final newer = (await journal.pendingLinks()).firstWhere(
+      (r) => r.id != current.id,
+    );
+    await db.update(
+      'assistant_pending_links',
+      {'batch': current.id},
+      where: 'batch=?',
+      whereArgs: [newer.id],
+    );
+    await expectLater(
+      journal.dismissLinks(current),
+      throwsA(isA<JournalConflict>()),
+    );
+    await expectLater(
+      journal.dismissLinks(newer),
+      throwsA(isA<JournalConflict>()),
+    );
+    final both = (await journal.pendingLinks()).single;
+    expect(both.invoiceIds, hasLength(2));
+    await journal.dismissLinks(both);
+    expect(await journal.pendingLinks(), isEmpty);
+    expect(await db.query('invoices'), hasLength(2));
+  });
+
   test('五份附件只写两单一票，重复和缺失留待核对，合开关联可独立确认与撤销', () async {
     await learning.setAutoSave(true);
     final rows = await group(0);

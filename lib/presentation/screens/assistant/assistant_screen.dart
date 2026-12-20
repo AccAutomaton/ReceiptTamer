@@ -53,6 +53,7 @@ class AssistantScreen extends StatefulWidget {
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
+  late final _journal = widget.journal ?? AssistantJournal();
   late final _tasks = widget.tasks ?? TaskHub.instance;
   late final _session = AssistantSession(
     widget.adapter ?? DeepSeekAdapter.instance,
@@ -152,7 +153,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             MaterialPageRoute(
               builder: (_) => RewindScreen(
                 session: _session,
-                journal: widget.journal ?? AssistantJournal(),
+                journal: _journal,
                 onNotifications: _notifications,
                 initialKeep: keep,
                 batch: batch,
@@ -335,6 +336,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
       await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
           builder: (_) => ReviewDesk(
+            journal: _journal,
+            hub: _tasks,
             files: files,
             request: text,
             resume: resume,
@@ -554,6 +557,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest(revealAnswer: received);
   }
 
+  String _billTotal(LinkBatch batch) {
+    final cents = batch.invoices.values.fold<int>(
+      0,
+      (s, i) => s + (i.totalAmount * 100).round(),
+    );
+    return '¥${(cents / 100).toStringAsFixed(2)}';
+  }
+
+  String _billNames(LinkBatch batch) => batch.invoices.values
+      .map(
+        (i) => [
+          '#${i.id}',
+          if (i.sellerName.trim().isNotEmpty) i.sellerName.trim(),
+        ].join(' '),
+      )
+      .join('、');
+
   Widget _taskCards() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -565,7 +585,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
           child: HyperPreference(
             selected: _selectedId == batch.id,
             leading: const HyperIcon(Icons.link_rounded),
-            title: Text('${batch.invoiceIds.length} 张发票已入账，选择关联订单'),
+            title: Text(
+              '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal(batch)}',
+            ),
+            detail: Text(
+              _billNames(batch),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: const HyperIcon(Icons.chevron_right_rounded),
             onTap: () => _review('核对已保存发票的关联', const [], links: batch),
           ),

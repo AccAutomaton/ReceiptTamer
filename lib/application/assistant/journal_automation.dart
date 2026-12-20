@@ -43,9 +43,31 @@ bool _localFields(IntakeDraft d) {
 }
 
 class LinkBatch {
-  const LinkBatch(this.ledger, this.id, this.invoiceIds);
+  LinkBatch(this.ledger, this.id, Iterable<Invoice> items)
+    : invoices = Map.unmodifiable({for (final item in items) item.id!: item});
   final String ledger, id;
-  final Set<int> invoiceIds;
+  final Map<int, Invoice> invoices;
+  Set<int> get invoiceIds => invoices.keys.toSet();
+}
+
+/// Only unlinked invoices are presented in a reminder. The user never
+/// authorizes dismissal of hidden, changed or newly added invoices.
+const _pendingBills = '''
+SELECT p.batch, i.* FROM assistant_pending_links p
+JOIN invoices i ON i.id=p.invoice_id
+WHERE NOT EXISTS (SELECT 1 FROM invoice_order_relations r WHERE r.invoice_id=p.invoice_id)
+''';
+
+Future<void> _checkReminder(DatabaseExecutor db, LinkBatch batch) async {
+  if (batch.invoices.isEmpty ||
+      batch.ledger != await AssistantSchema.identity(db)) {
+    throw _stale;
+  }
+  final rows = await db.rawQuery('$_pendingBills AND p.batch=?', [batch.id]);
+  if (rows.length != batch.invoices.length ||
+      rows.any((row) => batch.invoices[row['id']] != Invoice.fromJson(row))) {
+    throw _stale;
+  }
 }
 
 class AutoReceipt {
@@ -109,42 +131,6 @@ extension JournalAutomation on AssistantJournal {
       result.review,
     );
   }
-
-  Future<List<LinkBatch>> pendingLinks() => LedgerCoordinator.run(() async {
-    final db = await _db;
-    final ledger = await AssistantSchema.identity(db);
-    final groups = <String, Set<int>>{};
-    final rows = await db.rawQuery('''
-      SELECT p.batch,p.invoice_id FROM assistant_pending_links p
-      JOIN invoices i ON i.id=p.invoice_id
-      WHERE NOT EXISTS (SELECT 1 FROM invoice_order_relations r WHERE r.invoice_id=p.invoice_id)
-      ORDER BY p.rowid DESC''');
-    for (final row in rows) {
-      (groups[row['batch'] as String] ??= {}).add(row['invoice_id'] as int);
-    }
-    return [
-      for (final e in groups.entries)
-        LinkBatch(ledger, e.key, Set.unmodifiable(e.value)),
-    ];
-  });
-
-  Future<List<PairPreview>> savedPreview(LinkBatch batch) =>
-      LedgerCoordinator.run(
-        () async => (await _db).readTransaction((tx) async {
-          if (batch.ledger != await AssistantSchema.identity(tx)) throw _stale;
-          return PairReview.saved(tx, batch.invoiceIds);
-        }),
-      );
-
-  Future<void> dismissLinks(LinkBatch batch) => LedgerCoordinator.run(() async {
-    final db = await _db;
-    if (batch.ledger != await AssistantSchema.identity(db)) throw _stale;
-    await db.delete(
-      'assistant_pending_links',
-      where: 'batch=?',
-      whereArgs: [batch.id],
-    );
-  });
 }
 
 bool _sameGroup(PairChoice? a, PairChoice? b) {

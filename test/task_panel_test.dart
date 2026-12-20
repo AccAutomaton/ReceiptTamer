@@ -5,11 +5,39 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/application/assistant/pairing.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+
+class _ReviewJournal extends AssistantJournal {
+  final dismissed = <String>[];
+  @override
+  Future<LedgerSnapshot> snapshot() async => const LedgerSnapshot('test', 1);
+  @override
+  Future<List<PairPreview>> savedPreview(LinkBatch batch) async {
+    final day = DateTime(2026, 12, 8);
+    return [
+      PairPreview(
+        PairItem(7, '示例销售方', 1000, day),
+        [
+          PairChoice([PairItem(1, '小铺', 1000, day)], 0, false, 0, false, 0),
+        ],
+        complete: true,
+        historyConflict: false,
+      ),
+    ];
+  }
+
+  @override
+  Future<void> dismissLinks(LinkBatch batch) async {
+    dismissed.add(batch.id);
+  }
+}
 
 class _Task extends Fake implements AssistantTask {
   _Task(
@@ -163,6 +191,7 @@ void main() {
     WidgetTester tester, {
     double scale = 1,
     bool duplicates = false,
+    AssistantJournal? journal,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -174,6 +203,7 @@ void main() {
           child: child!,
         ),
         home: AssistantScreen(
+          journal: journal,
           adapter: adapter,
           tasks: hub,
           pickFiles: () async => [
@@ -193,6 +223,35 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('待关联批次按发票区分，返回不静默丢失所选关联，移除必须再次核实', (tester) async {
+    final journal = _ReviewJournal();
+    hub.links.add(
+      LinkBatch('test', 'invoice-7', [
+        const Invoice(id: 7, sellerName: '示例销售方', totalAmount: 10),
+      ]),
+    );
+    await open(tester, journal: journal);
+    expect(find.text('#7 示例销售方'), findsOneWidget);
+    await tap(tester, '核对关联 · 1 张发票 · ¥10.00');
+    await tester.tap(find.byType(HyperCheck));
+    await tester.pumpAndSettle();
+    expect(find.text('移除此批提醒'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('放弃已选关联？'), findsOneWidget);
+    await tap(tester, '继续核对');
+    expect(find.text('确认关联 1 张发票'), findsOneWidget);
+    await tester.tap(find.byType(HyperCheck));
+    await tester.pumpAndSettle();
+    await tap(tester, '移除此批提醒');
+    await tap(tester, '继续核对');
+    expect(journal.dismissed, isEmpty);
+    await tap(tester, '移除此批提醒');
+    await tap(tester, '移除提醒');
+    expect(journal.dismissed, ['invoice-7']);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('仅存票后的订单余件可单独核对，不能误报发票', (tester) async {
     hub.pending.add(

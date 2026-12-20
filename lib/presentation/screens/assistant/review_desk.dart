@@ -33,6 +33,8 @@ class ReviewDesk extends StatefulWidget {
     super.key,
     required this.files,
     required this.request,
+    required this.journal,
+    required this.hub,
     required this.onConsumed,
     required this.onPrepared,
     required this.branch,
@@ -44,6 +46,8 @@ class ReviewDesk extends StatefulWidget {
   });
   final List<AssistantAttachment> files;
   final String request;
+  final AssistantJournal journal;
+  final TaskHub hub;
   final ValueChanged<String> onConsumed;
   final ValueChanged<JournalPlan> onCommitted;
   final ValueChanged<List<AssistantAttachment>> onPrepared;
@@ -75,7 +79,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     });
   }
 
-  final hub = TaskHub.instance;
+  TaskHub get hub => widget.hub;
   AssistantTask? _task;
   bool _processing = true;
   AutoReceipt? _receipt;
@@ -225,7 +229,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
   Map<int, PairChoice> get selected => _selection.selected;
   int generation = 0;
   bool searching = false;
-  final journal = AssistantJournal();
+  AssistantJournal get journal => widget.journal;
   LedgerSnapshot? snapshot;
   bool committing = false;
   IntakeRequest get instruction => IntakeRequest(widget.request);
@@ -298,7 +302,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
           ? await journal.savedPreview(widget.links!)
           : onlyInvoices
           ? <PairPreview>[]
-          : await const PairReview().preview(drafts);
+          : await PairReview(database: journal.database).preview(drafts);
       final automatic = previewOnly || linking
           ? <int, PairChoice>{}
           : await journal.preselect(result);
@@ -309,9 +313,13 @@ class _ReviewDeskState extends State<ReviewDesk> {
           snapshot = before;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && generation == ticket) {
-        setState(() => warning = '暂时无法检查历史关联，请重新核对。');
+        setState(
+          () => warning = linking && error is JournalConflict
+              ? '待关联的发票已变化，请返回助手重新选择。'
+              : '暂时无法检查历史关联，请重新核对。',
+        );
       }
     } finally {
       if (mounted && generation == ticket) setState(() => searching = false);
@@ -371,19 +379,6 @@ class _ReviewDeskState extends State<ReviewDesk> {
         plan,
         cancelled: () => !mounted || ticket != generation,
       );
-      if (!mounted) return;
-      widget.onCommitted(plan);
-      await hub.refreshLinks();
-      final consumed = plan.accepted.values.map((d) => d.path).toSet();
-      await _finish(
-        files
-            .map((f) => f.path)
-            .where((path) => !consumed.contains(path))
-            .toSet(),
-      );
-      if (!mounted) return;
-      await refreshLedger(context);
-      if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -394,7 +389,25 @@ class _ReviewDeskState extends State<ReviewDesk> {
           committing = false;
         });
       }
+      return;
     }
+
+    // The journal transaction succeeded. A stale view must never invite
+    // another write, even if the user left or a refresh failed.
+    if (!mounted || _instance != LedgerCoordinator.generation) return;
+    widget.onCommitted(plan);
+    await hub.refreshLinks();
+    final consumed = plan.accepted.values.map((d) => d.path).toSet();
+    await _finish(
+      files.map((f) => f.path).where((p) => !consumed.contains(p)).toSet(),
+    );
+    if (!mounted) return;
+    try {
+      await refreshLedger(context);
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '已保存，请下拉刷新账本。');
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _settings() async {
@@ -409,13 +422,85 @@ class _ReviewDeskState extends State<ReviewDesk> {
     }
   }
 
-  Future<void> _dismissReview() async {
+  bool _askingToLeave = false;
+  bool get _hasChoices => selected.keys.any((k) => !_preselected.contains(k));
+
+  Future<bool> _confirmDiscard(
+    String title,
+    String message,
+    String action,
+  ) async {
+    if (_askingToLeave || committing) return false;
+    _askingToLeave = true;
     try {
-      await journal.dismissLinks(widget.links!);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => GlassAlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: Text(message),
+          actions: [
+            HyperAction(
+              tone: HyperTone.text,
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('继续核对'),
+            ),
+            HyperAction(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      );
+      return ok == true &&
+          mounted &&
+          !committing &&
+          _instance == LedgerCoordinator.generation;
+    } finally {
+      _askingToLeave = false;
+    }
+  }
+
+  Future<void> _leaveReview() async {
+    if (!_hasChoices) return;
+    final ok = await _confirmDiscard(
+      '放弃已选关联？',
+      '${selected.length} 张发票的选择不会保存。待办和已入账的单据会保留。',
+      '放弃选择',
+    );
+    if (ok && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _dismissReview() async {
+    final batch = widget.links;
+    if (batch == null || selected.isNotEmpty || searching || warning != null) {
+      return;
+    }
+    final ok = await _confirmDiscard(
+      '移除 ${batch.invoices.length} 张发票的提醒？',
+      [
+        for (final i in batch.invoices.values)
+          '#${i.id}  ${i.sellerName}  ¥${i.totalAmount.toStringAsFixed(2)}',
+        '发票保留在账本，关联保持不变。',
+      ].join('\n'),
+      '移除提醒',
+    );
+    if (!ok || !mounted || selected.isNotEmpty) return;
+    setState(() => committing = true);
+    try {
+      await journal.dismissLinks(batch);
       await hub.refreshLinks();
       if (mounted) Navigator.pop(context);
     } catch (_) {
-      if (mounted) AppNotice.warning(context, '待办已变化，请返回助手重新核对。');
+      await hub.refreshLinks();
+      if (mounted) {
+        setState(() {
+          committing = false;
+          snapshot = null;
+          warning = '无法移除提醒，请返回助手重新核对。';
+        });
+      }
     }
   }
 
@@ -438,7 +523,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
       : _processing || _interruption != null
       ? _progress()
       : PopScope(
-          canPop: !committing,
+          canPop: !committing && !_hasChoices,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && !committing) unawaited(_leaveReview());
+          },
           child: AbsorbPointer(
             absorbing: committing,
             child: GlassPageScaffold(
@@ -489,7 +577,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       if (linking || !duplicatesOnly && files.length > 1) ...[
                         Text(
                           linking
-                              ? '已保存 · ${selected.length} 张已选'
+                              ? '已选 ${selected.length} / ${widget.links!.invoices.length} 张发票'
                               : previewOnly
                               ? '${files.length} 份原件'
                               : '${files.length} 份原件 · $ready 份可保存',
@@ -522,10 +610,11 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       ],
                       if (suggestions.isNotEmpty) ...[
                         const SizedBox(height: 16),
-                        Text(
-                          '可能的关联',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
+                        if (!linking)
+                          Text(
+                            '可能的关联',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
                         for (final item in suggestions)
                           PairReviewCard(
                             key: ObjectKey(item),
@@ -559,13 +648,17 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           ),
                         ),
                       ],
-                      if (linking && !searching && !committing) ...[
+                      if (linking &&
+                          !searching &&
+                          !committing &&
+                          warning == null &&
+                          selected.isEmpty) ...[
                         if (suggestions.isEmpty)
                           const Text('暂无可核对的发票，请检查关联状态。'),
                         HyperAction(
                           tone: HyperTone.text,
                           onPressed: _dismissReview,
-                          child: const Text('保留现状，移除此提醒'),
+                          child: const Text('移除此批提醒'),
                         ),
                       ],
                     ],
