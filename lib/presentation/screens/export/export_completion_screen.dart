@@ -496,57 +496,73 @@ class _MaterialResultCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
+          Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HyperIcon(icon, color: color, size: 22),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      result.title,
-                      style: theme.textTheme.titleMedium,
-                    ),
+              Expanded(
+                flex: 5,
+                child: FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HyperIcon(icon, color: color, size: 22),
+                      const SizedBox(width: 10),
+                      Text(result.title, style: theme.textTheme.titleMedium),
+                    ],
                   ),
-                ],
+                ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    result.format,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w600,
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: FittedBox(
+                  alignment: Alignment.centerRight,
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        result.format,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
           if (result.message case final message?
               when isSuccess || isFailure) ...[
             const SizedBox(height: 8),
-            Text(
-              message,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: isFailure ? colors.error : colors.onSurfaceVariant,
+            if (isSuccess && result.file?.name == message)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  message,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: isFailure ? colors.error : colors.onSurfaceVariant,
+                ),
               ),
-            ),
           ],
           if (isSuccess) ...[
             const SizedBox(height: 10),

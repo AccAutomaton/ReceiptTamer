@@ -139,10 +139,117 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     bool resolving = false,
     bool failed = false,
   }) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final missing = effectiveInvoiceIds.isEmpty || effectiveOrderIds.isEmpty;
-
+    final counts = resolving || failed
+        ? const ['—']
+        : [
+            '${effectiveInvoiceIds.length} 张发票',
+            '${effectiveOrderIds.length} 笔订单',
+          ];
+    final action = ValueListenableBuilder(
+      valueListenable: LedgerCoordinator.changed,
+      builder: (context, _, child) {
+        if (_isExporting || resolving) {
+          return AppButton(
+            text: resolving ? '正在核对关联' : '正在生成报销材料',
+            isLoading: true,
+            isFullWidth: true,
+            onPressed: null,
+          );
+        }
+        Widget button(String label, VoidCallback? action) =>
+            AppButton(text: label, isFullWidth: true, onPressed: action);
+        if (_stale || _revision != LedgerCoordinator.revision) {
+          return button(
+            '重新选择报销单据',
+            () => context.canPop() ? context.pop() : context.go('/export'),
+          );
+        }
+        if (failed) {
+          return button(
+            '核对失败，重试',
+            () => setState(() => _relatedIds = _resolveRelatedIds()),
+          );
+        }
+        if (review) {
+          return button('核对关联', () => context.push('/export/check'));
+        }
+        if (missing) {
+          return button('选择报销单据', () => context.go('/export'));
+        }
+        return button(
+          '开始导出',
+          _canExport()
+              ? () => _handleExport(effectiveInvoiceIds, effectiveOrderIds)
+              : null,
+        );
+      },
+    );
+    final rows = <Widget>[
+      _optionGroup([
+        _materialChoice(
+          title: '用餐证明',
+          contents: '订单截图汇总文档',
+          icon: Icons.restaurant_rounded,
+          color: FeatureIcon.jade,
+          value: _exportMealProof,
+          formatLabel: 'PDF',
+          onToggle: (v) => setState(() => _exportMealProof = v),
+        ),
+        _materialChoice(
+          title: '发票',
+          contents: '发票信息汇总文档',
+          icon: Icons.article_rounded,
+          color: FeatureIcon.orange,
+          value: _exportInvoice,
+          formatLabel: 'PDF',
+          onToggle: (v) => setState(() => _exportInvoice = v),
+        ),
+        _materialChoice(
+          title: '用餐明细',
+          contents: '订单和发票明细表格',
+          icon: Icons.table_chart_rounded,
+          color: FeatureIcon.blue,
+          value: _exportMealDetails,
+          formatLabel: 'XLSX',
+          onToggle: (v) => setState(() => _exportMealDetails = v),
+        ),
+      ]),
+      if (_canExport()) ...[
+        const SizedBox(height: 18),
+        _optionGroup([
+          if (_exportMealProof)
+            ExportRemarkField(
+              title: '用餐证明备注',
+              value: _mealProofRemarkContent,
+              onChanged: (next) =>
+                  setState(() => _mealProofRemarkContent = next),
+            ),
+          if (_exportInvoice) ...[
+            _option(
+              label: const ['发票标注', '订单时间'],
+              semanticLabel: '在发票上标注订单时间',
+              value: _showInvoiceTimeLabel,
+              onTap: () => setState(
+                () => _showInvoiceTimeLabel = !_showInvoiceTimeLabel,
+              ),
+            ),
+            ExportRemarkField(
+              title: '发票备注',
+              value: _invoiceRemarkContent,
+              onChanged: (next) => setState(() => _invoiceRemarkContent = next),
+            ),
+          ],
+          if (_exportMealDetails)
+            _option(
+              label: const ['明细表跳过', '空白日期'],
+              semanticLabel: '明细表跳过无用餐记录的日期',
+              value: _skipEmptyDays,
+              onTap: () => setState(() => _skipEmptyDays = !_skipEmptyDays),
+            ),
+        ]),
+      ],
+    ];
     return PopScope(
       canPop: !_isExporting,
       onPopInvokedWithResult: (didPop, _) {
@@ -154,148 +261,10 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         appBar: HyperBar(title: const Text('导出选项')),
         body: AbsorbPointer(
           absorbing: _isExporting,
-          child: FloatingOverlayLayout(
-            bodyBuilder: (context, contentPadding) => ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
-                contentPadding.bottom + 16,
-              ),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 16),
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      Text('报销材料', style: theme.textTheme.titleMedium),
-                      Text(
-                        resolving || failed
-                            ? '—'
-                            : '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontFeatures: AppTypography.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _optionGroup([
-                  _materialChoice(
-                    title: '用餐证明',
-                    contents: '订单截图汇总文档',
-                    icon: Icons.restaurant_rounded,
-                    color: FeatureIcon.jade,
-                    value: _exportMealProof,
-                    formatLabel: 'PDF',
-                    onToggle: (v) => setState(() => _exportMealProof = v),
-                  ),
-                  _materialChoice(
-                    title: '发票',
-                    contents: '发票信息汇总文档',
-                    icon: Icons.article_rounded,
-                    color: FeatureIcon.orange,
-                    value: _exportInvoice,
-                    formatLabel: 'PDF',
-                    onToggle: (v) => setState(() => _exportInvoice = v),
-                  ),
-                  _materialChoice(
-                    title: '用餐明细',
-                    contents: '订单和发票明细表格',
-                    icon: Icons.table_chart_rounded,
-                    color: FeatureIcon.blue,
-                    value: _exportMealDetails,
-                    formatLabel: 'XLSX',
-                    onToggle: (v) => setState(() => _exportMealDetails = v),
-                  ),
-                ]),
-                if (_canExport()) ...[
-                  const SizedBox(height: 18),
-                  _optionGroup([
-                    if (_exportMealProof)
-                      ExportRemarkField(
-                        title: '用餐证明备注',
-                        value: _mealProofRemarkContent,
-                        onChanged: (next) =>
-                            setState(() => _mealProofRemarkContent = next),
-                      ),
-                    if (_exportInvoice) ...[
-                      _option(
-                        label: '在发票上标注订单时间',
-                        value: _showInvoiceTimeLabel,
-                        onTap: () => setState(
-                          () => _showInvoiceTimeLabel = !_showInvoiceTimeLabel,
-                        ),
-                      ),
-                      ExportRemarkField(
-                        title: '发票备注',
-                        value: _invoiceRemarkContent,
-                        onChanged: (next) =>
-                            setState(() => _invoiceRemarkContent = next),
-                      ),
-                    ],
-                    if (_exportMealDetails)
-                      _option(
-                        label: '明细表跳过无用餐记录的日期',
-                        value: _skipEmptyDays,
-                        onTap: () =>
-                            setState(() => _skipEmptyDays = !_skipEmptyDays),
-                      ),
-                  ]),
-                ],
-              ],
-            ),
-            bottom: ValueListenableBuilder(
-              valueListenable: LedgerCoordinator.changed,
-              builder: (context, _, child) {
-                if (_isExporting || resolving) {
-                  return AppButton(
-                    text: resolving ? '正在核对关联' : '正在生成报销材料',
-                    isLoading: true,
-                    isFullWidth: true,
-                    onPressed: null,
-                  );
-                }
-                Widget button(String label, VoidCallback? action) => AppButton(
-                  text: label,
-                  isFullWidth: true,
-                  onPressed: action,
-                );
-                if (_stale || _revision != LedgerCoordinator.revision) {
-                  return button(
-                    '重新选择报销单据',
-                    () => context.canPop()
-                        ? context.pop()
-                        : context.go('/export'),
-                  );
-                }
-                if (failed) {
-                  return button(
-                    '核对失败，重试',
-                    () => setState(() => _relatedIds = _resolveRelatedIds()),
-                  );
-                }
-                if (review) {
-                  return button('核对关联', () => context.push('/export/check'));
-                }
-                if (missing) {
-                  return button('选择报销单据', () => context.go('/export'));
-                }
-                return button(
-                  '开始导出',
-                  _canExport()
-                      ? () => _handleExport(
-                          effectiveInvoiceIds,
-                          effectiveOrderIds,
-                        )
-                      : null,
-                );
-              },
-            ),
+          child: _ExportOptionsLayout(
+            counts: counts,
+            rows: rows,
+            action: action,
           ),
         ),
       ),
@@ -348,12 +317,21 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
               children: [
                 FeatureIcon(icon, color: color),
                 const SizedBox(width: 12),
-                Expanded(child: Text(title, style: theme.textTheme.bodyLarge)),
+                Expanded(
+                  child: FittedBox(
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.scaleDown,
+                    child: Text(title, style: theme.textTheme.bodyLarge),
+                  ),
+                ),
                 const SizedBox(width: 6),
-                Text(
-                  formatLabel,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.4,
+                  child: Text(
+                    formatLabel,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 HyperCheck(
@@ -369,7 +347,8 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   }
 
   Widget _option({
-    required String label,
+    required List<String> label,
+    required String semanticLabel,
     required bool value,
     required VoidCallback onTap,
   }) {
@@ -377,7 +356,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     return Semantics(
       button: true,
       checked: value,
-      label: label,
+      label: semanticLabel,
       onTap: onTap,
       excludeSemantics: true,
       child: HyperPress(
@@ -388,7 +367,14 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
             child: Row(
               children: [
-                Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
+                Expanded(
+                  child: Wrap(
+                    children: [
+                      for (final part in label)
+                        Text(part, style: theme.textTheme.bodyLarge),
+                    ],
+                  ),
+                ),
                 const SizedBox(width: 12),
                 HyperSwitch(value: value, onChanged: (_) => onTap()),
               ],
@@ -629,7 +615,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         file: saved,
         previewPath: tempPath,
         details: details,
-        message: '已保存为 ${saved.name}',
+        message: saved.name,
       );
     } catch (error, stackTrace) {
       logService.e(
@@ -684,6 +670,117 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   /// Get selected invoices from invoice IDs
   String _formatTimestamp(DateTime dt) {
     return '${dt.year}${dt.month.toString().padLeft(2, '0')}${dt.day.toString().padLeft(2, '0')}_${dt.hour.toString().padLeft(2, '0')}${dt.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _ExportOptionsLayout extends StatelessWidget {
+  const _ExportOptionsLayout({
+    required this.counts,
+    required this.rows,
+    required this.action,
+  });
+
+  final List<String> counts;
+  final List<Widget> rows;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final heading = Text('报销材料', style: theme.textTheme.titleMedium);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontFeatures: AppTypography.tabularFigures,
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final bottom = MediaQuery.paddingOf(context).bottom;
+        if (bounds.maxWidth >= 480 && bounds.maxHeight < 410) {
+          final summary = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              const SizedBox(height: 6),
+              for (final count in counts)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(count, style: style),
+                ),
+            ],
+          );
+          final insets = EdgeInsets.fromLTRB(14, 10, 12, bottom + 12);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: (bounds.maxWidth * .38).clamp(184.0, 290.0),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: insets,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (bounds.maxHeight - insets.vertical).clamp(
+                        0.0,
+                        double.infinity,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 4, 0, 12),
+                          child: summary,
+                        ),
+                        MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.4,
+                          child: action,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(2, 8, 12, bottom + 12),
+                  children: rows,
+                ),
+              ),
+            ],
+          );
+        }
+        final inline = bounds.maxHeight < 245;
+        return FloatingOverlayLayout(
+          bottom: inline ? null : action,
+          bodyBuilder: (context, padding) => ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              16 + (inline ? bottom : padding.bottom),
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 16),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    heading,
+                    Text(counts.join(' · '), style: style),
+                  ],
+                ),
+              ),
+              ...rows,
+              if (inline) ...[const SizedBox(height: 14), action],
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 

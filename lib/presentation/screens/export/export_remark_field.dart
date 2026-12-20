@@ -102,11 +102,15 @@ class ExportRemarkField extends StatelessWidget {
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        compact ? (value == null ? '添加备注' : '编辑备注') : label,
-                        style: compact
-                            ? theme.textTheme.bodyMedium
-                            : theme.textTheme.bodyLarge,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          compact ? (value == null ? '添加备注' : '编辑备注') : label,
+                          style: compact
+                              ? theme.textTheme.bodyMedium
+                              : theme.textTheme.bodyLarge,
+                        ),
                       ),
                       if (value != null && !compact)
                         Text(
