@@ -30,6 +30,24 @@ void main() {
     expect(selection.sum((record) => record.amount), 20);
   });
 
+  test('批量回读尊重勾选顺序，不恢复刷新期间主动取消的项', () async {
+    final selection = PersistentSelection<_Record>((record) => record.id);
+    selection.selectVisible(const [
+      _Record(3, 30),
+      _Record(1, 10),
+      _Record(2, 20),
+    ]);
+    final fresh = await selection.resolve((ids) async {
+      expect(ids, [3, 1, 2]);
+      return const [_Record(2, 29), _Record(3, 35), _Record(4, 100)];
+    });
+    expect(fresh.map((row) => row.id), [3, 2]);
+    selection.toggle(const _Record(3, 30));
+    selection.refreshSnapshot(fresh);
+    expect(selection.ids, {2});
+    expect(selection.sum((row) => row.amount), 29);
+  });
+
   test('visible refresh updates cached selected record values', () {
     final selection = PersistentSelection<_Record>((record) => record.id);
     selection.toggle(const _Record(1, 10));

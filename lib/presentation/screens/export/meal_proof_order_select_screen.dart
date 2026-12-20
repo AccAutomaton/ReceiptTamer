@@ -42,7 +42,8 @@ class MealProofOrderSelectScreen extends ConsumerStatefulWidget {
 
 class _MealProofOrderSelectScreenState
     extends ConsumerState<MealProofOrderSelectScreen> {
-  final _generation = LedgerCoordinator.generation;
+  int _generation = LedgerCoordinator.generation;
+  int _loadedRevision = LedgerCoordinator.revision;
   final PersistentSelection<Order> _selection = PersistentSelection<Order>(
     (order) => order.id,
   );
@@ -66,6 +67,7 @@ class _MealProofOrderSelectScreenState
   @override
   void initState() {
     super.initState();
+    LedgerCoordinator.changed.addListener(_ledgerChanged);
     _startDate = widget.initialRange?.startDate;
     _endDate = widget.initialRange?.endDate;
     _loadOrders();
@@ -73,11 +75,22 @@ class _MealProofOrderSelectScreenState
 
   @override
   void dispose() {
+    LedgerCoordinator.changed.removeListener(_ledgerChanged);
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadOrders({int? changedId}) async {
+  void _ledgerChanged() {
+    if (_generation != LedgerCoordinator.generation) {
+      _generation = LedgerCoordinator.generation;
+      _selection.clear();
+      _remarkContent = null;
+    }
+    _loadOrders();
+  }
+
+  Future<void> _loadOrders() async {
+    final revision = LedgerCoordinator.revision;
     final requestId = ++_loadRequestId;
     setState(() {
       _isLoading = true;
@@ -85,46 +98,35 @@ class _MealProofOrderSelectScreenState
     });
 
     try {
-      if (changedId != null && _selection.containsId(changedId)) {
-        final updated = await ref
-            .read(orderProvider.notifier)
-            .getOrderById(changedId);
-        if (!mounted) return;
-        _selection.refreshRecord(changedId, updated);
-      }
-      // 获取当前筛选后的订单
-      final orders = await ref
-          .read(orderProvider.notifier)
-          .searchOrdersWithInvoiceRelation(
-            keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
-            startDate: _startDate,
-            endDate: _endDate,
-            hasInvoice: _relationFilter == InvoiceRelationFilter.withInvoice
-                ? true
-                : _relationFilter == InvoiceRelationFilter.withoutInvoice
-                ? false
-                : null,
-          );
+      final repository = ref.read(orderRepositoryProvider);
+      final fresh = revision != _loadedRevision && _selection.isNotEmpty
+          ? await _selection.resolve(repository.getByIds)
+          : null;
+      if (!mounted || requestId != _loadRequestId) return;
+      final orders = await repository.searchWithInvoiceRelation(
+        keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
+        startDate: _startDate,
+        endDate: _endDate,
+        hasInvoice: _relationFilter == InvoiceRelationFilter.withInvoice
+            ? true
+            : _relationFilter == InvoiceRelationFilter.withoutInvoice
+            ? false
+            : null,
+      );
 
-      // 获取全部筛选下的订单数量（用于已选计数分母）
-      int totalCount;
-      if (_relationFilter == InvoiceRelationFilter.all) {
-        totalCount = orders.length;
-      } else {
-        final allOrders = await ref
-            .read(orderProvider.notifier)
-            .searchOrdersWithInvoiceRelation(
-              keyword: _searchKeyword.isNotEmpty ? _searchKeyword : null,
+      final totalCount =
+          _relationFilter == InvoiceRelationFilter.all && _searchKeyword.isEmpty
+          ? orders.length
+          : (await repository.searchWithInvoiceRelation(
               startDate: _startDate,
               endDate: _endDate,
-              hasInvoice: null, // 全部
-            );
-        totalCount = allOrders.length;
-      }
+            )).length;
 
       if (mounted && requestId == _loadRequestId) {
         setState(() {
           _orders = orders;
+          _loadedRevision = revision;
+          if (fresh != null) _selection.refreshSnapshot(fresh);
           _selection.refreshVisible(orders);
           _totalOrderCount = totalCount;
           _isLoading = false;
@@ -167,15 +169,6 @@ class _MealProofOrderSelectScreenState
     });
   }
 
-  Future<List<Order>> _resolveSelectedOrders() async {
-    final resolved = <Order>[];
-    for (final id in _selection.ids) {
-      final order = await ref.read(orderRepositoryProvider).getById(id);
-      if (order != null) resolved.add(order);
-    }
-    return resolved;
-  }
-
   void _showDateRangePicker() async {
     final result = await LedgerRangePicker.dates(
       context,
@@ -207,10 +200,7 @@ class _MealProofOrderSelectScreenState
 
   Future<void> _openDetail(int? id) async {
     if (id == null || id <= 0) return;
-    final revision = LedgerCoordinator.revision;
     await context.push('/orders/$id');
-    if (!mounted || LedgerCoordinator.revision == revision) return;
-    await _loadOrders(changedId: id);
   }
 
   Future<void> _confirmAndExport() async {
@@ -229,7 +219,7 @@ class _MealProofOrderSelectScreenState
       final result = await LedgerCoordinator.run(
         _savePdf,
         generation: _generation,
-        revision: LedgerCoordinator.revision,
+        revision: _loadedRevision,
       );
       if (result == null) return;
       final (:savedPath, :dateDir) = result;
@@ -291,7 +281,9 @@ class _MealProofOrderSelectScreenState
     try {
       // Resolve by ID so a filter cannot silently remove an already selected
       // order from the generated document.
-      final selectedOrders = await _resolveSelectedOrders();
+      final selectedOrders = await _selection.resolve(
+        ref.read(orderRepositoryProvider).getByIds,
+      );
       if (selectedOrders.length != _selection.length) {
         throw const LedgerChanged();
       }
@@ -401,7 +393,6 @@ class _MealProofOrderSelectScreenState
       },
       onAdd: () async {
         await context.push('/orders/new');
-        if (mounted) await _loadOrders();
       },
       loading: _isLoading,
       exporting: _isExporting,

@@ -55,6 +55,23 @@ class PersistentSelection<T> {
     }
   }
 
+  /// 从完整查询结果核对全部勾选，保留原勾选顺序，包括当前筛选外的单据。
+  void refreshSnapshot(Iterable<T> items) {
+    final byId = {for (final item in items) _idOf(item): item};
+    for (final id in ids) {
+      refreshRecord(id, byId[id]);
+    }
+  }
+
+  /// 仓库批量查询不保证顺序。按请求顺序返回仍存在的单据。
+  Future<List<T>> resolve(Future<List<T>> Function(List<int>) fetch) async {
+    final requested = _itemsById.keys.toList(growable: false);
+    if (requested.isEmpty) return [];
+    final records = await fetch(requested);
+    final byId = {for (final item in records) _idOf(item): item};
+    return [for (final id in requested) ?byId[id]];
+  }
+
   void refreshVisible(Iterable<T> items) {
     for (final item in items) {
       final id = _idOf(item);

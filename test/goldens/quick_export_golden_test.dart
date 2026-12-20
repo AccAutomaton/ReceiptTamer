@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
@@ -34,6 +35,10 @@ class _Invoices extends LedgerFixtureInvoiceRepository {
       );
 
   @override
+  Future<List<Invoice>> getByIds(List<int> ids) async =>
+      items.where((item) => ids.contains(item.id)).toList();
+
+  @override
   Future<List<Invoice>> search({
     String? keyword,
     String? invoiceNumber,
@@ -58,6 +63,13 @@ class _Invoices extends LedgerFixtureInvoiceRepository {
 }
 
 class _Orders extends LedgerFixtureOrderRepository {
+  _Orders() : super(items: [...LedgerVisualFixtures.orders]);
+
+  bool fail = false;
+  @override
+  Future<List<Order>> getByIds(List<int> ids) async =>
+      items.where((item) => ids.contains(item.id)).toList();
+
   @override
   Future<List<Order>> searchWithInvoiceRelation({
     String? keyword,
@@ -67,23 +79,29 @@ class _Orders extends LedgerFixtureOrderRepository {
     DateTime? endDate,
     bool? hasInvoice,
     int? excludeInvoiceId,
-  }) async => items
-      .where((item) => hasInvoice == null || item.hasInvoice == hasInvoice)
-      .toList();
+  }) async {
+    if (fail) throw StateError('数据库暂不可用');
+    return items
+        .where((item) => hasInvoice == null || item.hasInvoice == hasInvoice)
+        .where((item) => keyword == null || item.shopName.contains(keyword))
+        .toList();
+  }
 }
 
 Future<void> _pump(
   WidgetTester tester,
   Widget page,
-  LedgerGoldenVariant variant,
-) async {
+  LedgerGoldenVariant variant, {
+  _Orders? orders,
+  _Invoices? invoices,
+}) async {
   addTearDown(tester.resetLedgerGoldenView);
   await tester.pumpLedgerGolden(
     variant: variant,
     child: ProviderScope(
       overrides: [
-        invoiceRepositoryProvider.overrideWithValue(_Invoices()),
-        orderRepositoryProvider.overrideWithValue(_Orders()),
+        invoiceRepositoryProvider.overrideWithValue(invoices ?? _Invoices()),
+        orderRepositoryProvider.overrideWithValue(orders ?? _Orders()),
       ],
       child: Builder(
         builder: (context) =>
@@ -96,6 +114,75 @@ Future<void> _pump(
 
 void main() {
   setUpAll(loadLedgerGoldenFonts);
+
+  testWidgets('搜索订单显示日期范围总数，数据库失败可重试而不会显示虚假空列表', (tester) async {
+    final orders = _Orders();
+    await _pump(
+      tester,
+      const MealProofOrderSelectScreen(),
+      LedgerGoldenVariants.androidRegularLight,
+      orders: orders,
+    );
+    final search = find.byType(MiuixTextField);
+    await tester.enterText(search, '青禾');
+    await tester.pumpAndSettle();
+    expect(find.text('当前 1 / 共 3 笔'), findsOneWidget);
+    orders.fail = true;
+    await tester.enterText(search, '云帆');
+    await tester.pumpAndSettle();
+    expect(find.text('订单加载失败'), findsOneWidget);
+    expect(find.text('没有找到符合条件的订单'), findsNothing);
+    orders.fail = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('云帆便当'), findsOneWidget);
+  });
+
+  for (final invoice in [true, false]) {
+    testWidgets('快捷导出${invoice ? '发票' : '用餐证明'}同步筛选外金额、删除和整库恢复', (
+      tester,
+    ) async {
+      final invoices = _Invoices();
+      final orders = _Orders();
+      await _pump(
+        tester,
+        invoice
+            ? const InvoiceQuickSelectScreen()
+            : const MealProofOrderSelectScreen(),
+        LedgerGoldenVariants.androidRegularLight,
+        invoices: invoices,
+        orders: orders,
+      );
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(invoice ? '未关联订单' : '无发票').first);
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '筛选外 6 张' : '筛选外 2 笔'), findsOneWidget);
+      expect(find.text(invoice ? '合计 ¥228.00' : '合计 ¥154.64'), findsOneWidget);
+      if (invoice) {
+        invoices.items[0] = invoices.items.first.copyWith(totalAmount: 33.50);
+      } else {
+        orders.items[1] = orders.items[1].copyWith(amount: 105.84);
+      }
+      LedgerCoordinator.didChange();
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '合计 ¥248.00' : '合计 ¥174.64'), findsOneWidget);
+      if (invoice) {
+        invoices.items.removeAt(0);
+      } else {
+        orders.items.removeAt(1);
+      }
+      LedgerCoordinator.didChange();
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '合计 ¥214.50' : '合计 ¥68.80'), findsOneWidget);
+      expect(find.text(invoice ? '筛选外 5 张' : '筛选外 1 笔'), findsOneWidget);
+      LedgerCoordinator.didRestore();
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '已选 0 张' : '已选 0 笔'), findsOneWidget);
+      expect(find.textContaining('筛选外'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('快捷导出发票遇到缺件可以核对单据，取消后保留选择', (tester) async {
     await _pump(

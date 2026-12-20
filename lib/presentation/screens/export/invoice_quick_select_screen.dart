@@ -41,7 +41,8 @@ class InvoiceQuickSelectScreen extends ConsumerStatefulWidget {
 
 class _InvoiceQuickSelectScreenState
     extends ConsumerState<InvoiceQuickSelectScreen> {
-  final _generation = LedgerCoordinator.generation;
+  int _generation = LedgerCoordinator.generation;
+  int _loadedRevision = LedgerCoordinator.revision;
   final PersistentSelection<Invoice> _selection = PersistentSelection<Invoice>(
     (invoice) => invoice.id,
   );
@@ -67,17 +68,29 @@ class _InvoiceQuickSelectScreenState
   @override
   void initState() {
     super.initState();
+    LedgerCoordinator.changed.addListener(_ledgerChanged);
     // 独立发票导出默认查看全部发票；日期在这里仅是可选筛选。
     _loadInvoices();
   }
 
   @override
   void dispose() {
+    LedgerCoordinator.changed.removeListener(_ledgerChanged);
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadInvoices({int? changedId}) async {
+  void _ledgerChanged() {
+    if (_generation != LedgerCoordinator.generation) {
+      _generation = LedgerCoordinator.generation;
+      _selection.clear();
+      _remarkContent = null;
+    }
+    _loadInvoices();
+  }
+
+  Future<void> _loadInvoices() async {
+    final revision = LedgerCoordinator.revision;
     final requestId = ++_loadRequestId;
     setState(() {
       _isLoading = true;
@@ -85,15 +98,11 @@ class _InvoiceQuickSelectScreenState
     });
 
     try {
-      if (changedId != null && _selection.containsId(changedId)) {
-        final updated = await ref
-            .read(invoiceRepositoryProvider)
-            .getById(changedId);
-        if (!mounted) return;
-        _selection.refreshRecord(changedId, updated);
-      }
-      // 快捷导出使用局部查询，避免覆盖主发票 Tab 的缓存列表。
       final repository = ref.read(invoiceRepositoryProvider);
+      final fresh = revision != _loadedRevision && _selection.isNotEmpty
+          ? await _selection.resolve(repository.getByIds)
+          : null;
+      if (!mounted || requestId != _loadRequestId) return;
       final relationFilter =
           _orderRelationFilter == OrderRelationFilter.withOrder
           ? true
@@ -118,19 +127,12 @@ class _InvoiceQuickSelectScreenState
         }).toList();
       }
 
-      // 获取全部筛选下的发票数量（用于已选计数分母）
-      int totalCount;
-      if (_orderRelationFilter == OrderRelationFilter.all &&
-          _searchKeyword.isEmpty) {
-        totalCount = filteredInvoices.length;
-      } else {
-        final allInvoices = await repository.search(
-          startDate: _startDate,
-          endDate: _endDate,
-        );
-        // 搜索关键词不影响分母（分母只考虑日期筛选）
-        totalCount = allInvoices.length;
-      }
+      final totalCount = relationFilter == null
+          ? invoices.length
+          : (await repository.search(
+              startDate: _startDate,
+              endDate: _endDate,
+            )).length;
 
       final invoiceIds = filteredInvoices
           .map((invoice) => invoice.id)
@@ -143,6 +145,8 @@ class _InvoiceQuickSelectScreenState
       if (mounted && requestId == _loadRequestId) {
         setState(() {
           _invoices = filteredInvoices;
+          _loadedRevision = revision;
+          if (fresh != null) _selection.refreshSnapshot(fresh);
           _selection.refreshVisible(filteredInvoices);
           _invoiceOrderCounts = invoiceOrderCounts;
           _totalInvoiceCount = totalCount;
@@ -186,16 +190,6 @@ class _InvoiceQuickSelectScreenState
     });
   }
 
-  Future<List<Invoice>> _resolveSelectedInvoices() async {
-    final repository = ref.read(invoiceRepositoryProvider);
-    final resolved = <Invoice>[];
-    for (final id in _selection.ids) {
-      final invoice = await repository.getById(id);
-      if (invoice != null) resolved.add(invoice);
-    }
-    return resolved;
-  }
-
   void _showDateRangePicker() async {
     final result = await LedgerRangePicker.dates(
       context,
@@ -227,10 +221,7 @@ class _InvoiceQuickSelectScreenState
 
   Future<void> _openDetail(int? id) async {
     if (id == null || id <= 0) return;
-    final revision = LedgerCoordinator.revision;
     await context.push('/invoices/$id');
-    if (!mounted || LedgerCoordinator.revision == revision) return;
-    await _loadInvoices(changedId: id);
   }
 
   Future<void> _confirmAndExport() async {
@@ -249,7 +240,7 @@ class _InvoiceQuickSelectScreenState
       final result = await LedgerCoordinator.run(
         _savePdf,
         generation: _generation,
-        revision: LedgerCoordinator.revision,
+        revision: _loadedRevision,
       );
       if (result == null) return;
       final (:savedPath, :dateDir) = result;
@@ -309,7 +300,9 @@ class _InvoiceQuickSelectScreenState
     try {
       // Resolve by ID instead of intersecting with the currently visible
       // filter. Hidden selections remain part of the export.
-      final selectedInvoices = await _resolveSelectedInvoices();
+      final selectedInvoices = await _selection.resolve(
+        ref.read(invoiceRepositoryProvider).getByIds,
+      );
       if (selectedInvoices.length != _selection.length) {
         throw const LedgerChanged();
       }
@@ -434,7 +427,6 @@ class _InvoiceQuickSelectScreenState
       },
       onAdd: () async {
         await context.push('/invoices/new');
-        if (mounted) await _loadInvoices();
       },
       loading: _isLoading,
       exporting: _isExporting,
