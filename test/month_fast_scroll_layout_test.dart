@@ -171,6 +171,100 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final reducedMotion in [true, false]) {
+    testWidgets('长账本按需构建，跨越不等高账行后定位到月初（减少动画 $reducedMotion）', (tester) async {
+      _setViewport(tester);
+      final orders = [
+        for (var month = 7; month >= 4; month--)
+          for (var entry = 0; entry < 36; entry++)
+            Order(
+              id: month * 100 + entry,
+              shopName: entry.isOdd != reducedMotion
+                  ? '门店 $month-$entry'
+                  : '很长很长的门店名称用于验证跳到其他月份后的第一笔订单 $month-$entry',
+              amount: 25,
+              orderDate: '2026-0$month-01',
+              createdAt: '2026-0$month-01T12:00:00',
+            ),
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(
+              _FakeOrderRepository(orders),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reducedMotion),
+              child: child!,
+            ),
+            home: const OrdersScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final track = find.bySemanticsLabel('跳转月份');
+      final list = find.byType(CustomScrollView);
+      Future<void> tapMonth(int month) async {
+        final range = tester.getRect(track);
+        await tester.tapAt(
+          Offset(
+            range.center.dx,
+            range.top + (7 - month + .5) * range.height / 4,
+          ),
+        );
+      }
+
+      for (final (index, month) in [7, 4, 5, 7].indexed) {
+        if (index > 0) {
+          await tapMonth(month);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.getSemantics(track).value, '2026年$month月');
+        final title = find.text('2026 年 $month 月');
+        expect(
+          tester.getTopLeft(title).dy - tester.getTopLeft(list).dy,
+          inInclusiveRange(0, 42),
+        );
+        final first = find.byKey(ValueKey('order-ledger-row-${month}00'));
+        expect(first.hitTestable(), findsOneWidget);
+        final header = find.ancestor(
+          of: title,
+          matching: find.byKey(LedgerMonthSheetSliver.headerSurfaceKey),
+        );
+        expect(
+          tester.getTopLeft(first).dy,
+          closeTo(tester.getBottomLeft(header).dy, .5),
+        );
+        expect(
+          find.byType(LedgerEntryRow, skipOffstage: false).evaluate().length,
+          lessThan(36),
+          reason: '构建量应受可见区域和预载范围限制',
+        );
+        expect(tester.takeException(), isNull);
+      }
+      if (!reducedMotion) {
+        await tapMonth(4);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 76));
+        final finger = await tester.startGesture(tester.getCenter(list));
+        await finger.moveBy(const Offset(0, -45));
+        await tester.pump(const Duration(milliseconds: 160));
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(track).value,
+          isNot('2026年4月'),
+          reason: '触摸接管后不再校正旧的月份跳转',
+        );
+      }
+    });
+  }
+
   testWidgets('month rail jumps to the real ledger sheet anchor', (
     tester,
   ) async {
@@ -380,7 +474,12 @@ void _expectFastScrollLayout(WidgetTester tester) {
     find.byKey(LedgerMonthSheetSliver.headerSurfaceKey).first,
   );
   final entriesRect = tester.getRect(
-    find.byKey(LedgerMonthSheetSliver.entriesSurfaceKey).first,
+    find
+        .descendant(
+          of: find.byKey(LedgerMonthSheetSliver.entriesSurfaceKey).first,
+          matching: find.byType(LedgerEntryRow),
+        )
+        .first,
   );
   final viewportBottom = tester.view.physicalSize.height;
 

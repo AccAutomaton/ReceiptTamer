@@ -250,10 +250,9 @@ void main() {
                   totalLabel: '合计',
                   totalAmount: '¥100.00',
                   padding: const EdgeInsets.only(bottom: 14),
-                  entries: [
-                    for (var index = 0; index < 5; index++)
+                  entryCount: 5,
+                  entryBuilder: (_, index) =>
                       SizedBox(key: ValueKey('july-row-$index'), height: 80),
-                  ],
                 ),
                 LedgerMonthSheetSliver(
                   monthLabel: '2026 年 6 月',
@@ -261,7 +260,8 @@ void main() {
                   totalLabel: '合计',
                   totalAmount: '¥60.00',
                   padding: EdgeInsets.zero,
-                  entries: const [SizedBox(height: 80), SizedBox(height: 80)],
+                  entryCount: 2,
+                  entryBuilder: (_, _) => const SizedBox(height: 80),
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 500)),
               ],
@@ -338,15 +338,19 @@ void main() {
               child: Padding(
                 padding: const EdgeInsets.only(right: 20),
                 child: CustomScrollView(
-                  slivers: const [
+                  slivers: [
                     LedgerMonthSheetSliver(
                       monthLabel: '2026 年 7 月',
                       summary: '9 笔',
                       totalLabel: '合计',
                       totalAmount: '¥2,917.25',
-                      entries: [SizedBox(height: 80), SizedBox(height: 80)],
+                      entryCount: 2,
+                      entryBuilder: (_, index) => SizedBox(
+                        key: ValueKey('sheet-entry-$index'),
+                        height: 80,
+                      ),
                     ),
-                    SliverToBoxAdapter(child: SizedBox(height: 500)),
+                    const SliverToBoxAdapter(child: SizedBox(height: 500)),
                   ],
                 ),
               ),
@@ -413,13 +417,29 @@ void main() {
       final entries = find
           .byKey(LedgerMonthSheetSliver.entriesSurfaceKey)
           .first;
-      final entriesContainer = tester.widget<Container>(
-        find.descendant(of: entries, matching: find.byType(Container)).first,
-      );
-      final entriesDecoration = entriesContainer.decoration! as BoxDecoration;
+      final entriesDecoration =
+          tester.widget<DecoratedSliver>(entries).decoration as BoxDecoration;
       expect(entriesDecoration.border, isNull);
-      expect(entriesContainer.clipBehavior, Clip.antiAlias);
       final entriesRadius = entriesDecoration.borderRadius! as BorderRadius;
+      final clip = tester.widget<ClipRRect>(
+        find.descendant(of: entries, matching: find.byType(ClipRRect)),
+      );
+      expect(clip.clipBehavior, Clip.antiAlias);
+      expect(clip.borderRadius, entriesRadius);
+      expect(
+        find.descendant(
+          of: find.byWidget(clip),
+          matching: find.byKey(const ValueKey('sheet-entry-1')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byWidget(clip),
+          matching: find.byKey(const ValueKey('sheet-entry-0')),
+        ),
+        findsNothing,
+      );
       expect(
         entriesRadius.bottomLeft,
         const Radius.circular(ledgerMonthSheetRadius),

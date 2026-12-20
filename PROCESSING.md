@@ -295,7 +295,7 @@ tools/
 - `DatabaseHelper` 复用同一个数据库打开 Future，避免冷启动期间并发初始化同一数据库。
 - 订单和发票 DAO 保留默认排序、日期过滤、关键词组合及 `limit` / `offset` 边界；账页业务日期统一解析为非空业务日期，缺失或空白时回退 `createdAt`，列表排序、日期筛选、关键词日期搜索、今日/月度查询、月份汇总和金额统计均使用同一表达式，避免 UI 分组与查询结果不一致。另提供按 `createdAt` 排序的最近收录查询和批量按 ID 读取；raw SQL 的 offset-only 请求使用 SQLite 合法的 `LIMIT -1 OFFSET n`。
 - 发票—订单关系按最多 500 个 ID 分块批量查询关联 ID 和数量；`order_id` 唯一索引将关系强制为“一张发票可含多笔订单、每笔订单至多一张发票”。首页关联状态、发票月份摘要、订单/发票报销选择及兼容闭包均使用批量 API，避免逐行数据库往返。
-- `LedgerMonthSummary`、`HomeOverview`、`ExportState`、`InvoiceExportState` 和兼容的 `ReimbursementState` 都是只读或进程内投影，不写入数据库。订单与发票 UI 仍是长列表虚拟化，不把性能测试中的“40 条一页”声明为产品分页规则。
+- `LedgerMonthSummary`、`HomeOverview`、`ExportState`、`InvoiceExportState` 和兼容的 `ReimbursementState` 都是只读或进程内投影，不写入数据库。订单、发票及报销选择页共用按月分组的列表。月份标题与合计覆盖该月全部记录，账行按可见区域及预加载范围创建。月份索引跳转后按实际行高校准，触摸列表、重新筛选或另选月份会中断上一次定位。
 - `test/performance/ledger_sqlite_performance_test.dart` 使用 1,000 条订单、500 张发票和 36 个月的真实 SQLite 夹具，包含 40 条一页的查询工作负载、月份汇总、连续筛选和分块关系查询；其中“40 条”是 DAO 性能测试参数，不是当前 UI 的分页行为。
 
 ### 发布截图与回归资产

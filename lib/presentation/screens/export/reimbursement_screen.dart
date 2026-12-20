@@ -1131,9 +1131,9 @@ class _OrderSelectionLedger extends StatelessWidget {
               summary: '按订单日期',
               totalLabel: '本月',
               totalAmount: '${group.items.length} 笔',
-              entries: [
-                for (final order in group.items) _buildOrderRow(context, order),
-              ],
+              entryCount: group.items.length,
+              entryBuilder: (context, index) =>
+                  _buildOrderRow(context, group.items[index]),
             ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottomClearance)),
         ],
@@ -1284,10 +1284,9 @@ class _InvoiceSelectionLedger extends StatelessWidget {
               summary: '按开票日期',
               totalLabel: '本月',
               totalAmount: '${group.items.length} 张',
-              entries: [
-                for (final invoice in group.items)
-                  _buildInvoiceRow(context, invoice),
-              ],
+              entryCount: group.items.length,
+              entryBuilder: (context, index) =>
+                  _buildInvoiceRow(context, group.items[index]),
             ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottomClearance)),
         ],

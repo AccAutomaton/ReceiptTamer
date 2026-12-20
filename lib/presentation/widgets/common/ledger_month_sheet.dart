@@ -370,7 +370,8 @@ class LedgerMonthSheetSliver extends StatelessWidget {
   final String summary;
   final String totalLabel;
   final String totalAmount;
-  final List<Widget> entries;
+  final int entryCount;
+  final IndexedWidgetBuilder entryBuilder;
   final EdgeInsetsGeometry padding;
   final double bottomClearance;
 
@@ -380,7 +381,8 @@ class LedgerMonthSheetSliver extends StatelessWidget {
     required this.summary,
     required this.totalLabel,
     required this.totalAmount,
-    required this.entries,
+    required this.entryCount,
+    required this.entryBuilder,
     this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 14),
     this.bottomClearance = 0,
   });
@@ -389,8 +391,19 @@ class LedgerMonthSheetSliver extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedPadding = padding.resolve(Directionality.of(context));
 
+    final scaler = MediaQuery.textScalerOf(context);
+    // Only a resize or new input can change the month structure. A scroll
+    // updates the sliver constraints for every month, including offscreen ones.
+    (double, double)? lastSize;
+    Widget? sheet;
     return SliverLayoutBuilder(
-      builder: (context, constraints) {
+      builder: (_, constraints) {
+        final size = (
+          constraints.crossAxisExtent,
+          constraints.viewportMainAxisExtent,
+        );
+        if (size == lastSize) return sheet!;
+        lastSize = size;
         final sheetWidth =
             (constraints.crossAxisExtent - resolvedPadding.horizontal)
                 .clamp(0.0, double.infinity)
@@ -404,8 +417,8 @@ class LedgerMonthSheetSliver extends StatelessWidget {
         final compact = visibleHeight < 235;
         final extent = compact
             ? (sheetWidth >= 358 ? 44.0 : 60.0)
-            : ledgerMonthHeaderExtent(context, sheetWidth: sheetWidth);
-        return SliverPadding(
+            : _headerExtent(scaler, sheetWidth);
+        return sheet = SliverPadding(
           padding: resolvedPadding,
           sliver: SliverMainAxisGroup(
             slivers: [
@@ -420,7 +433,10 @@ class LedgerMonthSheetSliver extends StatelessWidget {
                   totalAmount: totalAmount,
                 ),
               ),
-              SliverToBoxAdapter(child: _LedgerMonthEntries(entries: entries)),
+              _LedgerMonthEntries(
+                entryCount: entryCount,
+                entryBuilder: entryBuilder,
+              ),
             ],
           ),
         );
@@ -435,20 +451,23 @@ class LedgerMonthSheetSliver extends StatelessWidget {
 bool _stackMonth(double availableWidth, TextScaler scaler) =>
     availableWidth < 13 * scaler.scale(14) || scaler.scale(14) >= 24;
 
-double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) {
+double ledgerMonthHeaderExtent(BuildContext context, {double? sheetWidth}) =>
+    _headerExtent(
+      MediaQuery.textScalerOf(context),
+      sheetWidth ?? MediaQuery.sizeOf(context).width - 32,
+    );
+
+double _headerExtent(TextScaler scaler, double sheetWidth) {
   // Text boxes with explicit line heights can still differ by a few logical
   // pixels across bundled serif fallback/rasterizer combinations. Keep that
   // variance below the copy so the top and bottom fade bands stay clear.
   const fontMetricSafety = 4.0;
-  final scaler = MediaQuery.textScalerOf(context);
   // Use a representative body size instead of scale(1). The app's additive
   // one-pixel type step would make scale(1) report 2 at the default platform
   // scale and almost double the sticky-header extent.
   final scale = scaler.scale(14) / 14;
-  final estimatedSheetWidth =
-      sheetWidth ?? MediaQuery.sizeOf(context).width - 32;
   // Match the inner width used by the header after its start/end padding.
-  final usesStackedLayout = _stackMonth(estimatedSheetWidth - 31, scaler);
+  final usesStackedLayout = _stackMonth(sheetWidth - 31, scaler);
 
   if (usesStackedLayout) {
     // 两行各放一对字段。按实际字号计算两个大字行的高度，兼容非线性缩放。
@@ -527,35 +546,53 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
 }
 
 class _LedgerMonthEntries extends StatelessWidget {
-  final List<Widget> entries;
+  final int entryCount;
+  final IndexedWidgetBuilder entryBuilder;
 
-  const _LedgerMonthEntries({required this.entries});
+  const _LedgerMonthEntries({
+    required this.entryCount,
+    required this.entryBuilder,
+  });
 
   @override
   Widget build(BuildContext context) {
+    const radius = BorderRadius.vertical(
+      bottom: Radius.circular(ledgerMonthSheetRadius),
+    );
     final borderColor = AppEntityTokens.borderFor(context);
-
-    return _LedgerSheetSegment(
+    // A single background avoids seams between fractional-height rows. Only
+    // the final row needs clipping for pressed and selected backgrounds.
+    return DecoratedSliver(
       key: LedgerMonthSheetSliver.entriesSurfaceKey,
-      borderRadius: const BorderRadius.only(
-        bottomLeft: Radius.circular(ledgerMonthSheetRadius),
-        bottomRight: Radius.circular(ledgerMonthSheetRadius),
+      decoration: BoxDecoration(
+        color: AppEntityTokens.fillFor(context),
+        borderRadius: radius,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var index = 0; index < entries.length; index++) ...[
-            if (index > 0)
-              HyperDivider(
-                height: 1,
-                thickness: 0.5,
-                indent: 68,
-                endIndent: 16,
-                color: borderColor,
-              ),
-            entries[index],
-          ],
-        ],
+      sliver: SliverList.builder(
+        itemCount: entryCount,
+        addSemanticIndexes: false,
+        itemBuilder: (context, index) {
+          Widget row = entryBuilder(context, index);
+          if (index > 0) {
+            row = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HyperDivider(
+                  height: 1,
+                  thickness: 0.5,
+                  indent: 68,
+                  endIndent: 16,
+                  color: borderColor,
+                ),
+                row,
+              ],
+            );
+          }
+          return index == entryCount - 1
+              ? ClipRRect(borderRadius: radius, child: row)
+              : row;
+        },
       ),
     );
   }

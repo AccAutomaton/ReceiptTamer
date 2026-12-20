@@ -92,6 +92,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
         if (_filter.kind != LedgerFilterKind.all || _failed) {
           _apply(const LedgerFilter.all());
         } else if (_scroll.hasClients) {
+          ++_jumpId;
           _scroll.jumpTo(0);
         }
       });
@@ -344,7 +345,11 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
               _scheduleMonthUpdate();
               return false;
             },
-            child: widget.scoped ? list : LedgerViewportClip(child: list),
+            child: Listener(
+              onPointerDown: (_) => ++_jumpId,
+              onPointerSignal: (_) => ++_jumpId,
+              child: widget.scoped ? list : LedgerViewportClip(child: list),
+            ),
           ),
         ),
       ),
@@ -361,7 +366,8 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       totalAmount: DateFormatter.formatAmount(
         rows.fold<double>(0, (sum, row) => sum + widget.amount(row)),
       ),
-      entries: [for (final row in rows) widget.row(context, row)],
+      entryCount: rows.length,
+      entryBuilder: (context, index) => widget.row(context, rows[index]),
     );
   }
 }

@@ -32,7 +32,8 @@ Future<void> revealMonthAnchor({
     return;
   }
 
-  bool requestIsCurrent() => isCurrent?.call() ?? true;
+  bool requestIsCurrent() =>
+      controller.hasClients && (isCurrent?.call() ?? true);
 
   Future<bool> alignBuiltAnchor() async {
     final anchorContext = anchors[targetIndex].currentContext;
@@ -43,10 +44,22 @@ Future<void> revealMonthAnchor({
       duration: duration,
       curve: Curves.easeInOut,
     );
+    // Initially an offscreen month only knows its first row's height.
+    // Traversing the intervening months replaces estimates with actual
+    // extents. Align again after layout, including for reduced motion.
+    for (var i = 0; i < anchors.length && requestIsCurrent(); i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!requestIsCurrent() || !anchorContext.mounted) break;
+      final position = controller.position;
+      if (position.isScrollingNotifier.value) break;
+      final offset = position.pixels;
+      await Scrollable.ensureVisible(anchorContext);
+      if ((position.pixels - offset).abs() < .5) break;
+    }
     return true;
   }
 
-  if (await alignBuiltAnchor()) return;
+  if (await alignBuiltAnchor() || !requestIsCurrent()) return;
 
   final position = controller.position;
   final totalWeight = itemCounts.fold<double>(
@@ -65,13 +78,13 @@ Future<void> revealMonthAnchor({
 
   for (var attempt = 0; attempt < 12 && requestIsCurrent(); attempt++) {
     await WidgetsBinding.instance.endOfFrame;
-    if (await alignBuiltAnchor()) return;
+    if (await alignBuiltAnchor() || !requestIsCurrent()) return;
 
     final builtIndices = <int>[
       for (var index = 0; index < anchors.length; index++)
         if (anchors[index].currentContext != null) index,
     ];
-    if (builtIndices.isEmpty || !controller.hasClients) return;
+    if (builtIndices.isEmpty) return;
 
     final currentPosition = controller.position;
     final moveForward = targetIndex > builtIndices.last;
