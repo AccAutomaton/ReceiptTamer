@@ -391,6 +391,22 @@ class _RewindScreenState extends State<RewindScreen> {
     return index < 0 ? '原请求 #${entry.turn}' : '第 ${index + 1} 轮';
   }
 
+  String _entryLabel(JournalEntry entry) =>
+      entry.manuallyChanged ? '原回执 · ${entry.label}' : entry.label;
+
+  String _batchTitle(List<JournalEntry> group) {
+    if (group.length == 1) return _entryLabel(group.single);
+    int count(String kind) => group.where((e) => e.kind == kind).length;
+    final orders = count('order'),
+        bills = count('invoice'),
+        links = count('link');
+    return [
+      if (orders > 0) '订单 $orders 笔',
+      if (bills > 0) '发票 $bills 张',
+      if (links > 0) '关联 $links 条',
+    ].join(' · ');
+  }
+
   Iterable<Widget> _operations() sync* {
     yield _historyHeading(widget.batch == null ? '本机助手记录 · 30 天' : '本批操作');
     final groups = journalBatches(_history ?? const []);
@@ -416,38 +432,56 @@ class _RewindScreenState extends State<RewindScreen> {
           key: ValueKey(first.batch),
           initiallyExpanded: _expanded[first.batch] ?? groups.length == 1,
           onExpansionChanged: (open) => _expanded[first.batch] = open,
-          title: Text('$day  $clock'),
-          detail: Text(
-            [
-              _origin(first),
-              if (active.isNotEmpty) '生效 ${active.length} 项',
-              if (inactive.isNotEmpty) '已撤销 ${inactive.length} 项',
-              if (group.any((e) => e.manuallyChanged)) '含手动变更',
-            ].join(' · '),
+          title: Text(_batchTitle(group)),
+          detail: Wrap(
+            spacing: 12,
+            children: [
+              Text('$day  $clock'),
+              if (active.isNotEmpty) Text('生效 ${active.length} 项'),
+              if (inactive.isNotEmpty) Text('已撤销 ${inactive.length} 项'),
+              if (group.any((e) => e.manuallyChanged)) const Text('含手动变更'),
+            ],
           ),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
           children: [
-            Wrap(
-              children: [
-                if (active.isNotEmpty)
-                  HyperAction(
-                    tone: HyperTone.text,
-                    icon: const HyperIcon(Icons.undo_rounded),
-                    child: const Text('撤销本批'),
-                    onPressed: () => _chooseOperations(active, false),
+            if (group.length == 1)
+              _operation(first, single: true)
+            else ...[
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    _origin(first),
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
-                if (inactive.isNotEmpty)
-                  HyperAction(
-                    tone: HyperTone.text,
-                    icon: const HyperIcon(Icons.redo_rounded),
-                    child: const Text('重做本批'),
-                    onPressed: () => _chooseOperations(inactive, true),
-                  ),
+                  if (active.isNotEmpty)
+                    HyperAction(
+                      tone: HyperTone.text,
+                      icon: const HyperIcon(Icons.undo_rounded),
+                      child: Text(
+                        active.any((e) => e.manuallyChanged)
+                            ? '本批撤销限制'
+                            : '撤销本批',
+                      ),
+                      onPressed: () => _chooseOperations(active, false),
+                    ),
+                  if (inactive.isNotEmpty)
+                    HyperAction(
+                      tone: HyperTone.text,
+                      icon: const HyperIcon(Icons.redo_rounded),
+                      child: Text(
+                        inactive.any((e) => e.manuallyChanged)
+                            ? '本批重做限制'
+                            : '重做本批',
+                      ),
+                      onPressed: () => _chooseOperations(inactive, true),
+                    ),
+                ],
+              ),
+              for (final entry in group) ...[
+                const HyperDivider(),
+                _operation(entry),
               ],
-            ),
-            for (final entry in group) ...[
-              const HyperDivider(),
-              _operation(entry),
             ],
           ],
         ),
@@ -455,10 +489,10 @@ class _RewindScreenState extends State<RewindScreen> {
     }
   }
 
-  Widget _operation(JournalEntry entry) {
+  Widget _operation(JournalEntry entry, {bool single = false}) {
     final theme = Theme.of(context);
     final label = Text(
-      entry.label,
+      single ? _origin(entry) : _entryLabel(entry),
       style: theme.textTheme.bodyMedium?.copyWith(
         color: entry.active ? null : theme.colorScheme.onSurfaceVariant,
       ),
@@ -466,7 +500,13 @@ class _RewindScreenState extends State<RewindScreen> {
     final action = HyperAction(
       tone: HyperTone.text,
       onPressed: () => _chooseOperations([entry], !entry.active),
-      child: Text(entry.active ? '撤销这一步' : '重做这一步'),
+      child: Text(
+        entry.manuallyChanged
+            ? '查看限制'
+            : entry.active
+            ? '撤销这一步'
+            : '重做这一步',
+      ),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -542,7 +582,11 @@ class _RewindScreenState extends State<RewindScreen> {
         !_saving;
 
     if (point != null) {
-      yield _heading('回到第 ${point.keep + 1} 轮发送前');
+      yield _heading(
+        _mode == _Mode.ledger
+            ? '从第 ${point.keep + 1} 轮起撤销账本操作'
+            : '回到第 ${point.keep + 1} 轮发送前',
+      );
       yield AppCard(
         margin: const EdgeInsets.only(bottom: 16),
         child: Text(point.target.question),
@@ -560,13 +604,52 @@ class _RewindScreenState extends State<RewindScreen> {
       }
     }
 
+    if (!enabled && !_saving) {
+      final reason = TextStyle(color: Theme.of(context).colorScheme.error);
+      yield _previewGroup(
+        title: _redo ? '无法重做' : '无法回退',
+        icon: Icons.lock_outline,
+        children: [
+          if (_error != null)
+            Text(_error!, style: reason)
+          else if (!available)
+            Text('对话已切换，请返回重新选择。', style: reason)
+          else if (missing)
+            Text('部分操作历史已不可用。', style: reason),
+          if (scope.protected.isNotEmpty) ...[
+            Text('手工修改受保护。以下是原回执。', style: reason),
+            for (final entry in scope.protected) Text(entry.label),
+          ],
+          if (scope.external.isNotEmpty) ...[
+            Text(_redo ? '请先重做其他批次的单据' : '请先撤销其他批次的关联', style: reason),
+            for (final entry in scope.external)
+              Text('${_origin(entry)} · ${entry.label}'),
+          ],
+          if (point != null) const Text('可切换到“仅对话”保留全部账目。'),
+        ],
+      );
+      final unchanged = entries.where((e) => !e.manuallyChanged);
+      if (unchanged.isNotEmpty) {
+        yield _previewGroup(
+          title: '一并保留的操作',
+          icon: Icons.history,
+          children: [for (final entry in unchanged) Text(entry.label)],
+        );
+      }
+      yield const SizedBox(height: 20);
+      yield HyperAction(onPressed: _back, child: const Text('返回'));
+      return;
+    }
+
     yield _previewGroup(
       title: '会改变',
       icon: Icons.history,
       children: [
         if (restore) ...[
           Text(
-            '移除当前分支最后 ${point.count} 轮，恢复这轮文字与 ${point.target.files.length} 份附件中仍可用的原件。',
+            point.target.files.isEmpty
+                ? '移除最后 ${point.count} 轮对话，恢复这轮文字。'
+                : '移除最后 ${point.count} 轮对话，恢复这轮文字与 ${point.target.files.length} 份附件中仍可用的原件。',
           ),
           if (widget.hasDraft) const Text('现有输入和附件列表会被替换。'),
         ],
@@ -602,39 +685,17 @@ class _RewindScreenState extends State<RewindScreen> {
       ],
     );
     yield _previewGroup(
-      title: '需处理',
+      title: '注意事项',
       icon: Icons.info_outline,
       children: [
-        if (scope.protected.isNotEmpty)
-          Text(
-            '下列记录已有手动变更，无法覆盖。',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        for (final entry in scope.protected) Text(entry.label),
-        if (scope.external.isNotEmpty)
-          Text(
-            _redo ? '请先重做其他批次的单据' : '请先撤销其他批次的关联',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        for (final entry in scope.external)
-          Text('${_origin(entry)} · ${entry.label}'),
-        if (entries.isNotEmpty && !scope.blocked) ...[
+        if (entries.isNotEmpty) ...[
           const Text('若记录有后续修改、其他关联或缺失文件，整次操作会中止。导出材料如有变化请重新生成。'),
           if (entries.any((e) => e.kind == 'link'))
             const Text('关联变化可能影响同票其他订单的分摊。'),
         ],
         if (restore) const Text('对话只在本机内存中保留。已发出的内容和模型费用无法撤回。'),
-        if (missing) const Text('部分操作历史已不可用，无法同步恢复账本。仅回退对话会保留全部账目。'),
-        if (!available) const Text('对话已切换，请返回重新选择。'),
-        if (scope.blocked && point != null) const Text('可切换到“仅对话”保留全部账目。'),
       ],
     );
-    if (_error != null && _mode != _Mode.chat) {
-      yield Text(
-        _error!,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      );
-    }
     yield const SizedBox(height: 20);
     if (_saving) {
       yield const HyperProgress.line();

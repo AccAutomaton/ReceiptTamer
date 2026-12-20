@@ -35,7 +35,14 @@ class _Offline extends DeepSeekAdapter {
 }
 
 class _Entry extends Fake implements JournalEntry {
-  _Entry(this.batch, this.seq, {this.active = true, this.path, this.hash});
+  _Entry(
+    this.batch,
+    this.seq, {
+    this.active = true,
+    this.path,
+    this.hash,
+    this.manuallyChanged = false,
+  });
   @override
   final String batch;
   @override
@@ -55,7 +62,7 @@ class _Entry extends Fake implements JournalEntry {
   @override
   String get kind => 'order';
   @override
-  bool get manuallyChanged => false;
+  final bool manuallyChanged;
   @override
   Iterable<String> get references => ['o$seq'];
 }
@@ -301,6 +308,38 @@ void main() {
     await tap(tester, '取消');
     expect(find.text('重做这一步'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    expect(journal.calls, isEmpty);
+  });
+
+  testWidgets('预检发现手工变更时只显示原回执及一并保留的操作，切到仅对话可继续', (tester) async {
+    journal.rows = [_Entry('old', 2, manuallyChanged: true), _Entry('old', 1)];
+    session.reserveTurn();
+    await preview(tester);
+    expect(find.text('回到第 1 轮发送前'), findsOneWidget);
+    expect(find.text('无法回退'), findsOneWidget);
+    expect(find.text('会改变'), findsNothing);
+    expect(find.text('订单 #2'), findsOneWidget);
+    expect(find.text('订单 #1'), findsOneWidget);
+    expect(find.text('确认回退'), findsNothing);
+    await tap(tester, '仅账本');
+    expect(find.text('从第 1 轮起撤销账本操作'), findsOneWidget);
+    await tap(tester, '仅对话');
+    expect(find.text('无法回退'), findsNothing);
+    await tap(tester, '确认回退');
+    expect(restored, '整理 old');
+    expect(journal.calls, isEmpty);
+  });
+
+  testWidgets('单步手工变更直接标出原回执，保留限制入口且不重复批量按钮', (tester) async {
+    journal.rows = [_Entry('old', 2, manuallyChanged: true)];
+    await preview(tester, receipt: true);
+    expect(find.text('原回执 · 订单 #2'), findsOneWidget);
+    expect(find.text('含手动变更'), findsOneWidget);
+    expect(find.text('撤销本批'), findsNothing);
+    await tap(tester, '查看限制');
+    expect(find.text('无法回退'), findsOneWidget);
+    await tap(tester, '返回');
+    expect(find.text('查看限制'), findsOneWidget);
     expect(journal.calls, isEmpty);
   });
 
