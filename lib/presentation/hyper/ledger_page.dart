@@ -26,14 +26,9 @@ class LedgerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width =
-        MediaQuery.sizeOf(context).width -
-        MediaQuery.paddingOf(context).horizontal;
-    final narrow = !scoped && width < 350;
     return HyperFlow(
       title: title,
       pinContent: true,
-      smallTitleLimit: narrow ? ((width - 244) / 4).clamp(17.0, 24.0) : 24,
       background: HyperCanvas(
         tint: invoice ? const Color(0xFFFFB881) : const Color(0xFF91C0FF),
         light: invoice ? const Color(0xFFFFE1A2) : const Color(0xFFA0EBE5),
@@ -55,14 +50,12 @@ class LedgerPage extends StatelessWidget {
             persistent: true,
             onPressed: onSearch,
           ),
-          SizedBox(width: narrow ? 4 : 8),
           HyperTool(
             symbol: MiuixIcons.os4.filter,
             tooltip: '筛选',
             persistent: true,
             onPressed: onFilter,
           ),
-          if (!narrow) const SizedBox(width: 6),
         ],
       ],
       content: (context, top) => Padding(

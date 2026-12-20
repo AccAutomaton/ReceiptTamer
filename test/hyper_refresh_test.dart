@@ -1,9 +1,57 @@
-import 'package:flutter_miuix/miuix.dart' show MiuixScrollBehaviorListener;
+import 'package:flutter_miuix/miuix.dart'
+    show MiuixScrollBehaviorListener, MiuixIcons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 
 void main() {
+  testWidgets('紧凑四字标题与两枚工具键在大字下保持间距和独立点击区域', (tester) async {
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 540),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: HyperFlow(
+            title: '选择发票',
+            pinContent: true,
+            actions: [
+              HyperTool(
+                symbol: MiuixIcons.os4.info,
+                tooltip: '规则',
+                onPressed: () => taps++,
+              ),
+              HyperTool(
+                symbol: MiuixIcons.os4.folder,
+                tooltip: '导出记录',
+                onPressed: () => taps += 2,
+              ),
+            ],
+            content: (_, top) => const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = tester.getRect(find.text('选择发票'));
+    final first = tester.getRect(find.byTooltip('规则'));
+    expect(first.left - title.right, greaterThanOrEqualTo(5));
+    expect(first.width, greaterThanOrEqualTo(48));
+    expect(first.height, greaterThanOrEqualTo(48));
+    await tester.tapAt(first.center);
+    expect(taps, 1);
+    await tester.tap(find.byTooltip('导出记录'));
+    expect(taps, 3);
+  });
+
   testWidgets('页面内容缩短使列表回到顶部时，标题随列表展开', (tester) async {
     final scroll = ScrollController();
     final rows = ValueNotifier(24);

@@ -462,7 +462,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                 ? null
                 : _selectHighest,
           ),
-          const SizedBox(width: 8),
         ],
         HyperTool(
           symbol: MiuixIcons.os4.info,
@@ -470,7 +469,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           persistent: true,
           onPressed: _showRules,
         ),
-        const SizedBox(width: 8),
         HyperTool(
           symbol: MiuixIcons.os4.folder,
           tooltip: '导出记录',
@@ -478,7 +476,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           onPressed: () =>
               showSavedFilesScreen(context, initialSubDir: 'materials'),
         ),
-        const SizedBox(width: 6),
       ],
       content: (context, top) {
         final visibleHeight = size.height - top - clearance;

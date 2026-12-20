@@ -21,19 +21,17 @@ class HyperFlow extends StatefulWidget {
     this.leading,
     this.background,
     this.onRefresh,
-    this.smallTitleLimit = 24,
     this.pinContent = false,
   });
 
   final String title;
   final HyperContent content;
-  final List<Widget> actions;
+  final List<HyperTool> actions;
   final Widget? leading;
   final Widget? background;
 
   /// Reserve only the current bar height for filter rows outside the scrollable.
   final bool pinContent;
-  final double smallTitleLimit;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -61,10 +59,36 @@ class _HyperFlowState extends State<HyperFlow> {
     final mi = MiuixTheme.of(context);
     final system = MediaQuery.textScalerOf(context);
     final large = system.scale(34).clamp(30.0, 44.0);
-    final small = system.scale(19).clamp(17.0, widget.smallTitleLimit);
     const line = 1.29;
     final compact =
         widget.pinContent && MediaQuery.sizeOf(context).height < 590;
+    final width =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal;
+    final narrow = width < 350;
+    final gap = narrow ? 4.0 : 8.0;
+    final count = widget.actions.length;
+    final actions = <Widget>[
+      for (var index = 0; index < count; index++) ...[
+        if (index > 0) SizedBox(width: gap),
+        widget.actions[index],
+      ],
+      if (!narrow && count > 0) const SizedBox(width: 6),
+    ];
+    // MiuixSmallTopAppBar centres the title in a Stack, independently of
+    // the buttons. Reserve equal space at both ends so they do not overlap.
+    final end =
+        MiuixTopAppBarDefaults.actionIconPadding +
+        count * HyperTool.dimension +
+        (count - 1) * gap +
+        (narrow ? 0 : 6);
+    final limit = count > 1 && widget.title.isNotEmpty
+        ? ((width - 2 * (end + 6)) / widget.title.characters.length).clamp(
+            17.0,
+            24.0,
+          )
+        : 24.0;
+    final small = system.scale(19).clamp(17.0, limit);
     final top =
         MediaQuery.paddingOf(context).top +
         (compact
@@ -95,7 +119,7 @@ class _HyperFlowState extends State<HyperFlow> {
                 title: widget.title,
                 color: Colors.transparent,
                 navigationIcon: widget.leading,
-                actions: widget.actions,
+                actions: actions,
               )
             : ListenableBuilder(
                 listenable: _behavior.state,
@@ -132,7 +156,7 @@ class _HyperFlowState extends State<HyperFlow> {
                         title: widget.title,
                         scrollBehavior: _behavior,
                         navigationIcon: widget.leading,
-                        actions: widget.actions,
+                        actions: actions,
                         buttonSize: 48,
                         bandBlurRadius: 0,
                         largeTitleBlurRadius:
@@ -297,6 +321,7 @@ class HyperTool extends StatelessWidget {
     this.persistent = false,
   });
 
+  static const dimension = 48.0;
   final MiuixVectorIcon symbol;
   final String tooltip;
   final VoidCallback? onPressed;
@@ -317,7 +342,7 @@ class HyperTool extends StatelessWidget {
         message: tooltip,
         child: MiuixGlassIconButton(
           onPressed: onPressed,
-          size: 48,
+          size: dimension,
           inheritTopBarMaterial: !persistent && !highlight,
           surfaceAlpha: highlight || solid ? 1 : .68,
           fill: highlight ? scheme.primary : AppEntityTokens.fillFor(context),

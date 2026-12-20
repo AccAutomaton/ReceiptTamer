@@ -117,7 +117,6 @@ class HomeScreen extends ConsumerWidget {
           onPressed: () => _openAddSheet(context),
           persistent: true,
         ),
-        const SizedBox(width: 8),
         HyperTool(
           key: const ValueKey('home-settings-action'),
           symbol: MiuixIcons.os4.settings,
@@ -125,7 +124,6 @@ class HomeScreen extends ConsumerWidget {
           onPressed: () => context.push('/settings'),
           persistent: true,
         ),
-        const SizedBox(width: 6),
       ],
       onRefresh: () => _refresh(ref),
       content: (context, top) => overview.when(
