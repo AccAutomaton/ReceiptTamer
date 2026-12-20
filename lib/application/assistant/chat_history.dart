@@ -37,6 +37,14 @@ class ChatHistory {
   ChatHistory(this.journal) : generation = LedgerCoordinator.generation;
   final AssistantJournal journal;
   final int generation;
+
+  Future<Directory> attachmentFolder() => run((db) async {
+    final ledger = await AssistantSchema.identity(db);
+    final folder = Directory(
+      p.join(_archive(await journal._root).path, 'chat', ledger),
+    );
+    return folder.create(recursive: true);
+  });
   Future<T> run<T>(Future<T> Function(Database) work) => LedgerCoordinator.run(
     () async => work(await journal._db),
     generation: generation,

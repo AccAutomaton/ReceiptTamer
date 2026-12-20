@@ -1,0 +1,189 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/harness_session.dart';
+import 'package:receipt_tamer/application/assistant/harness_tools.dart';
+import 'package:receipt_tamer/application/assistant/intake.dart';
+import 'package:receipt_tamer/application/assistant/intake_duplicates.dart';
+import 'package:receipt_tamer/application/assistant/intake_reader.dart';
+import 'package:receipt_tamer/application/assistant/journal.dart';
+import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
+import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
+import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _Model extends DeepSeekAdapter {
+  final prompts = <List<Map<String, Object?>>>[];
+  final replies = <Map<String, dynamic> Function(String)>[];
+  int summaries = 0;
+  @override
+  Future<DeepSeekAccount> account() async =>
+      const DeepSeekAccount(connectionId: 'test');
+  @override
+  Future<String> summarize(
+    String id,
+    String text,
+    Future<void> cancelSignal,
+  ) async {
+    summaries++;
+    return '曾经处理过一张发票';
+  }
+
+  @override
+  Future<ChatData> agentTurn({
+    required String connectionId,
+    required List<Map<String, Object?>> messages,
+    required List<ChatData> functions,
+    required Future<void> cancelSignal,
+  }) async {
+    prompts.add(messages);
+    return replies.isEmpty
+        ? {'content': '完成'}
+        : replies.removeAt(0)(jsonEncode(messages));
+  }
+
+  void tool(String name, ChatData Function(String) args) {
+    replies.add(
+      (prompt) => {
+        'tool_calls': [
+          {
+            'id': 'call_${prompts.length}',
+            'type': 'function',
+            'function': {'name': name, 'arguments': jsonEncode(args(prompt))},
+          },
+        ],
+      },
+    );
+  }
+}
+
+class _Reader extends IntakeReader {
+  @override
+  Future<IntakeDraft> read(AssistantAttachment file) async => IntakeDraft(
+    path: file.path,
+    isInvoice: false,
+    hash: await intakeDigest(file.path),
+    evidence: '青禾小馆 实付 26.80',
+  );
+}
+
+void main() {
+  late Database db;
+  late Directory root;
+  late AssistantJournal journal;
+  late _Model model;
+  late HarnessSession session;
+  setUp(() async {
+    sqfliteFfiInit();
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await DatabaseHelper.createBusinessSchema(db);
+    await AssistantSchema.install(db);
+    root = await Directory.systemTemp.createTemp('rt_harness_');
+    journal = AssistantJournal(database: db, directory: root);
+    session = HarnessSession(model = _Model(), journal, reader: _Reader());
+    await session.ready;
+  });
+  tearDown(() async {
+    session.dispose();
+    model.dispose();
+    await db.close();
+    await root.delete(recursive: true);
+  });
+  test('普通自然语言和原图走同一次工具循环，逐步展示，隔轮可改账和回滚', () async {
+    final f = await File(
+      '${root.path}/test.png',
+    ).writeAsBytes([137, 80, 78, 71, 3, 4]);
+    model.tool('orders_search', (_) => {'name': '青禾小馆'});
+    model.tool('add_order', (s) {
+      final content = (jsonDecode(s) as List)[1]['content'] as List;
+      final text = content.first['text'] as String;
+      final id = jsonDecode(text.substring(text.indexOf('{')))['file_id'];
+      return {
+        'file_id': id,
+        'name': '青禾小馆',
+        'amount_cents': 2680,
+        'meal': 'lunch',
+        'date': '2026-03-01',
+        'delivery_cents': 200,
+      };
+    });
+    model.tool('orders_search', (_) => {'name': '青禾小馆'});
+    await session.send('帮我整理一下', [AssistantAttachment(f.path)]);
+    expect(session.issue, isNull);
+    expect(session.entries.map((e) => e.kind), [
+      'user',
+      'tool',
+      'tool',
+      'tool',
+      'assistant',
+    ], reason: session.entries.map((e) => e.body).join(' '));
+    expect(jsonEncode(model.prompts.first), contains('data:image/png;base64'));
+    expect(jsonEncode(model.prompts.last), contains('delivery_cents'));
+    expect(
+      (session.entries[3].data['result']['records'] as List)
+          .single['delivery_cents'],
+      200,
+    );
+    expect((await db.query('orders')).single['amount'], 26.80);
+    model.tool(
+      'edit_record',
+      (_) => {'kind': 'order', 'id': 1, 'amount_cents': 2760},
+    );
+    await session.send('刚才的金额改为 27.60', []);
+    expect((await db.query('orders')).single['amount'], 27.60);
+    expect(jsonEncode(model.prompts.last), contains('青禾小馆'));
+    await session.rewind(session.entries[2], session.entries.last.id);
+    expect(await db.query('orders'), isEmpty);
+    expect(session.entries.map((e) => e.kind), ['user', 'tool']);
+  });
+  test('上下文压缩与清除分别保留可追溯分隔符，跨重启不带入清除前消息', () async {
+    for (int i = 0; i < 17; i++) {
+      await session.send('历史文字$i', []);
+    }
+    expect(model.summaries, 1);
+    expect(jsonEncode(model.prompts.last), contains('曾经处理过一张发票'));
+    expect(jsonEncode(model.prompts.last), isNot(contains('历史文字0')));
+    await session.clearContext();
+    session.dispose();
+    session = HarnessSession(model, journal);
+    await session.ready;
+    expect(session.entries.where((e) => e.boundary), hasLength(2));
+    await session.send('新的问题', []);
+    expect(jsonEncode(model.prompts.last), isNot(contains('历史文字')));
+    expect(jsonEncode(model.prompts.last), isNot(contains('曾经处理过')));
+  });
+  test('工具出错会在消息流显示并反馈给模型，合法 ChatKit 卡片可继续展示', () async {
+    model.tool(
+      'link_orders',
+      (_) => {
+        'invoice_id': 9,
+        'order_ids': [1, 2],
+      },
+    );
+    model.tool(
+      'show_widget',
+      (_) => {
+        'widget': jsonEncode({
+          'type': 'Card',
+          'children': [
+            {'type': 'Title', 'value': '尚缺发票'},
+          ],
+        }),
+      },
+    );
+    await session.send('关联订单', []);
+    expect(session.entries[1].data['result']['error'], contains('发票不存在'));
+    expect(session.entries[2].data['result']['displayed'], true);
+    expect(session.entries.last.body, '完成');
+    expect(
+      validChatWidget({
+        'type': 'Card',
+        'children': [
+          {'type': 'Script'},
+        ],
+      }),
+      false,
+    );
+  });
+}

@@ -41,9 +41,9 @@ class _Turn {
   }
 }
 
-extension _ReadTools on LedgerReader {
-  List<ReadTool> _tools(_Turn turn) {
-    ReadTool tool(
+extension _AgentTools on LedgerReader {
+  List<AgentTool> _tools(_Turn turn) {
+    AgentTool tool(
       String name,
       String description,
       Future<_Json> Function(_Json args) run, [
@@ -55,13 +55,13 @@ extension _ReadTools on LedgerReader {
         'properties': properties ?? const {'ref': _reference},
         'required': <String>[if (properties == null) 'ref'],
       };
-      return ReadTool(
+      return AgentTool(
         name: name,
         description: description,
         parameters: parameters,
         call: (args) async {
           if (_turn != turn) return _staleReference;
-          if (!validReadArguments(parameters, args)) return _invalidRequest;
+          if (!validToolArguments(parameters, args)) return _invalidRequest;
           try {
             final result = await LedgerCoordinator.run(
               () async => turn == _turn ? await run(args) : _staleReference,

@@ -58,7 +58,7 @@ class LedgerReader {
   }
 
   List<LedgerLink> get links => List.unmodifiable(_turn.links.values);
-  List<ReadTool> get tools => _tools(_turn);
+  List<AgentTool> get tools => _tools(_turn);
 
   void beginTurn({bool stageResults = false}) {
     if (_ledgerGeneration != LedgerCoordinator.generation) clear();

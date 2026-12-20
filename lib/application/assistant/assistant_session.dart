@@ -328,7 +328,7 @@ class AssistantSession extends ChangeNotifier {
       if (cancel.isCompleted) return false;
       if (withTools) _reader.beginTurn(stageResults: true);
       final answer = withTools
-          ? await ReadAgent(_adapter).run(
+          ? await ReceiptAgent(_adapter).run(
               connectionId: approvedConnection,
               messages: messages,
               cancelSignal: cancel.future,

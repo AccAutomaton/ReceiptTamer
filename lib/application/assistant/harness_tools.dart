@@ -1,0 +1,382 @@
+import 'dart:convert';
+import 'package:sqflite/sqflite.dart';
+import '../../core/utils/date_formatter.dart';
+import 'intake.dart';
+import 'intake_parser.dart';
+import 'journal.dart';
+import 'read_agent.dart';
+
+typedef AssistantFile = ({String path, ChatData info});
+typedef ToolRun = Future<ChatData> Function(ChatData);
+const _text = {'type': 'string'};
+const _positive = {'type': 'integer', 'minimum': 1};
+const _money = {'type': 'integer', 'minimum': 0, 'maximum': 999999999};
+const _kind = {
+  'type': 'string',
+  'enum': ['order', 'invoice'],
+};
+const _meal = {
+  'type': 'string',
+  'enum': ['breakfast', 'lunch', 'dinner'],
+};
+const _common = {
+  'name': _text,
+  'date': _text,
+  'amount_cents': _positive,
+  'number': _text,
+};
+const _search = {
+  'id': _positive,
+  'name': _text,
+  'number': _text,
+  'start_date': _text,
+  'end_date': _text,
+  'min_cents': _money,
+  'max_cents': _money,
+  'offset': _money,
+  'linked': {
+    'type': 'string',
+    'enum': ['yes', 'no'],
+  },
+};
+const _links = {
+  'invoice_id': _positive,
+  'order_ids': {'type': 'array', 'items': _positive, 'minItems': 1},
+};
+
+class HarnessTools {
+  HarnessTools(
+    this.history,
+    this.turn,
+    this.files,
+    this.cancelled,
+    this.progress,
+    this.onEntry,
+  );
+  final ChatHistory history;
+  final int turn;
+  final Map<String, AssistantFile> files;
+  final bool Function() cancelled;
+  final void Function(String?) progress;
+  final void Function(ChatEntry) onEntry;
+
+  static const titles = {
+    'orders_search': '查询订单',
+    'invoices_search': '查询发票',
+    'seller_history': '查找销售方对应的店铺',
+    'read_attachment': '读取附件',
+    'add_order': '添加订单',
+    'add_invoice': '添加发票',
+    'edit_record': '修改单据',
+    'link_orders': '关联订单',
+    'unlink_orders': '解除关联',
+    'show_widget': '展示结果',
+  };
+
+  List<AgentTool> get tools => [
+    for (final bill in [false, true])
+      _tool(
+        bill ? 'invoices_search' : 'orders_search',
+        '查${bill ? '发票' : '订单'}及关联 ID，按名称包含、单号、日期范围（含首尾）、关联状态或金额筛选，返回全部命中合计与 20 条记录。offset 翻页。',
+        _search,
+        [],
+      ),
+    _tool(
+      'seller_history',
+      '按发票销售方查历史关联的店铺、票数、订单数和实付，辅助判断单开和合开。',
+      {'seller': _text},
+      ['seller'],
+    ),
+    _tool(
+      'read_attachment',
+      '按文件 ID 重新读取附件文字和识别线索。',
+      {'file_id': _text},
+      ['file_id'],
+    ),
+    for (final bill in [false, true])
+      _tool(
+        bill ? 'add_invoice' : 'add_order',
+        '用附件新增${bill ? '发票，name 为销售方，金额为价税合计，支持图片或 PDF' : '图片订单，name 为店铺，金额为实际支付。可选填写明确的实付配送费和可开票金额'}，返回真实 ID。金额均为分。',
+        {
+          'file_id': _text,
+          ..._common,
+          if (!bill) ...{
+            'meal': _meal,
+            'delivery_cents': _money,
+            'billable_cents': _positive,
+          },
+        },
+        ['file_id', 'name', 'date', 'amount_cents', if (!bill) 'meal'],
+      ),
+    _tool(
+      'edit_record',
+      '修改已有订单或发票，传数据库 ID 和要改的字段，meal 仅用于订单。',
+      {'kind': _kind, 'id': _positive, ..._common, 'meal': _meal},
+      ['kind', 'id'],
+    ),
+    _tool(
+      'link_orders',
+      '把一个或多个订单关联到同一张发票，传数据库 ID。',
+      _links,
+      _links.keys.toList(),
+    ),
+    _tool('unlink_orders', '解除指定发票和所列订单的关联。', _links, _links.keys.toList()),
+    _tool(
+      'show_widget',
+      '将比较、重点或统计作为 ChatKit 组件显示。widget 为 JSON 字符串，根节点 Card 或 ListView，children 数组。列表子项 ListViewItem。内容节点 Title、Text、Caption 用 value 字符串，支持 Row、Col、Divider。无需重复朗读。',
+      {'widget': _text},
+      ['widget'],
+    ),
+  ];
+
+  AgentTool _tool(
+    String name,
+    String description,
+    ChatData properties,
+    List<String> required,
+  ) => AgentTool(
+    name: name,
+    description: description,
+    parameters: {
+      'type': 'object',
+      'properties': properties,
+      'required': required,
+      'additionalProperties': false,
+    },
+    call: (args) => execute(name, args),
+  );
+
+  Future<ChatData> execute(String tool, ChatData args) async {
+    if (cancelled()) throw const JournalConflict('已停止');
+    final title = titles[tool]!;
+    progress(title);
+    final ChatEntry entry;
+    try {
+      entry = await _dispatch(tool, args, title);
+    } on Object catch (e) {
+      if (cancelled()) rethrow;
+      final error = e is JournalConflict
+          ? e.message
+          : e is FormatException
+          ? e.message
+          : '执行失败，请核对单据和参数';
+      final result = {'error': error};
+      final failed = await history.append('tool', '$title · $error', {
+        'tool': tool,
+        'args': args,
+        'result': result,
+      });
+      onEntry(failed);
+      return result;
+    } finally {
+      progress(null);
+    }
+    onEntry(entry);
+    return entry.data['result'] as ChatData;
+  }
+
+  Future<ChatEntry> _dispatch(String tool, ChatData args, String title) async {
+    ChatData result;
+    switch (tool) {
+      case 'add_order':
+      case 'add_invoice':
+        final bill = tool == 'add_invoice';
+        final file = _file(args), info = file.info;
+        if (!bill && info['pdf'] == true) {
+          throw const FormatException('订单需要图片原件');
+        }
+        final cents = args['amount_cents'] as int;
+        final delivery = args['delivery_cents'] as int?,
+            billable = args['billable_cents'] as int?;
+        if (delivery != null && delivery >= cents ||
+            billable != null &&
+                (billable > cents ||
+                    delivery != null && billable + delivery != cents)) {
+          throw const FormatException('配送费与可开票金额不一致');
+        }
+        final draft = IntakeDraft(
+          path: file.path,
+          isInvoice: bill,
+          name: args['name'],
+          number: args['number'] ?? '',
+          date: _date(args['date']),
+          amountCents: cents,
+          deliveryCents: delivery,
+          billableCents: billable,
+          mealType: bill ? null : MealTime.values.byName(args['meal']),
+          checked: true,
+          hash: info['hash'],
+          source: '助手',
+        );
+        return history.create(draft, tool, args, turn, cancelled);
+      case 'link_orders':
+      case 'unlink_orders':
+        return history.relate(
+          args,
+          turn,
+          cancelled,
+          unlink: tool == 'unlink_orders',
+        );
+      case 'edit_record':
+        final bill = args['kind'] == 'invoice';
+        if (bill && args.containsKey('meal')) {
+          throw const FormatException('发票没有餐次');
+        }
+        return history.edit(
+          args,
+          {
+            if (args['name'] != null)
+              (bill ? 'seller_name' : 'shop_name'): args['name'],
+            if (args['amount_cents'] != null)
+              (bill ? 'total_amount' : 'amount'): args['amount_cents'] / 100,
+            if (args['date'] != null)
+              (bill ? 'invoice_date' : 'order_date'):
+                  DateFormatter.formatStorage(_date(args['date'])),
+            if (args['number'] != null)
+              (bill ? 'invoice_number' : 'order_number'): args['number'],
+            if (args['meal'] != null) 'meal_time': args['meal'],
+          },
+          turn,
+          cancelled,
+        );
+      case 'orders_search':
+      case 'invoices_search':
+        result = await history.run(
+          (db) => _find(db, tool == 'invoices_search', args),
+        );
+        title =
+            '$title · 共 ${result['count']} ${tool == 'invoices_search' ? '张' : '笔'}';
+      case 'read_attachment':
+        final file = _file(args);
+        result = {...file.info}..remove('hash');
+        title = '读取 ${result['name']}';
+      case 'seller_history':
+        final rows = await history.run(
+          (db) => db.rawQuery(
+            """
+       SELECT o.shop_name, COUNT(DISTINCT i.id) AS invoice_count,COUNT(*) AS order_count,
+          SUM(CAST(ROUND(o.amount*100) AS INTEGER)) AS paid_cents,MAX(i.invoice_date) AS latest
+       FROM invoices i JOIN invoice_order_relations l ON i.id=l.invoice_id JOIN orders o ON l.order_id=o.id
+       WHERE trim(i.seller_name)=? GROUP BY o.shop_name ORDER BY invoice_count DESC""",
+            [args['seller'].trim()],
+          ),
+        );
+        result = {'shops': rows};
+        title = '${args['seller']} · 历史关联 ${rows.length} 家店';
+      case 'show_widget':
+        Object? node;
+        try {
+          node = jsonDecode(args['widget']);
+        } on FormatException {
+          throw const FormatException('组件 JSON 格式无效');
+        }
+        if (!validChatWidget(node)) {
+          throw const FormatException('请提供包含有效 children 的 Card 或 ListView');
+        }
+        result = {'displayed': true};
+      default:
+        throw const FormatException('工具不存在');
+    }
+    if (cancelled()) throw const JournalConflict('已停止');
+    return history.append('tool', title, {
+      'tool': tool,
+      'args': args,
+      'result': result,
+    });
+  }
+
+  AssistantFile _file(ChatData args) =>
+      files[args['file_id']] ?? (throw const FormatException('找不到附件，请重新选择'));
+  DateTime _date(String text) =>
+      IntakeParser.date(text) ??
+      (throw const FormatException('日期请使用 YYYY-MM-DD'));
+
+  Future<ChatData> _find(Database db, bool bill, ChatData args) async {
+    final table = bill ? 'invoices' : 'orders',
+        amount = bill ? 'total_amount' : 'amount',
+        name = bill ? 'seller_name' : 'shop_name',
+        number = bill ? 'invoice_number' : 'order_number',
+        day = bill ? 'invoice_date' : 'order_date',
+        owner = bill ? 'invoice_id' : 'order_id',
+        related = bill ? 'order_id' : 'invoice_id';
+    final clauses = <String>[], values = <Object?>[];
+    for (final (key, sql) in [
+      ('id', 't.id=?'),
+      ('number', 't.$number=?'),
+      ('name', 'instr(t.$name,?)>0'),
+      ('start_date', 't.$day>=?'),
+      ('end_date', 't.$day<=?'),
+      ('min_cents', 'round(t.$amount*100)>=?'),
+      ('max_cents', 'round(t.$amount*100)<=?'),
+    ]) {
+      if (args[key] != null) {
+        clauses.add(sql);
+        values.add(
+          key.endsWith('_date')
+              ? DateFormatter.formatStorage(_date(args[key]))
+              : args[key],
+        );
+      }
+    }
+    if (args['linked'] != null) {
+      clauses.add(
+        "${args['linked'] == 'no' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM invoice_order_relations l WHERE l.$owner=t.id)",
+      );
+    }
+    final sql =
+        'FROM $table t ${clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}'}';
+    final offset = args['offset'] as int? ?? 0;
+    return db.transaction((tx) async {
+      final totals = (await tx.rawQuery(
+        'SELECT COUNT(*) AS count,COALESCE(SUM(CAST(round(t.$amount*100) AS INTEGER)),0) AS total_cents $sql',
+        values,
+      )).single;
+      final rows = await tx.rawQuery(
+        '''SELECT t.id,t.$name AS name,t.$number AS number,t.$day AS date,CAST(round(t.$amount*100) AS INTEGER) AS amount_cents,
+      ${bill ? '' : 't.meal_time AS meal,(SELECT b.delivery FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS delivery_cents,(SELECT b.billable FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS billable_cents,'}
+      (SELECT group_concat(l.$related) FROM invoice_order_relations l WHERE l.$owner=t.id) AS related_ids $sql ORDER BY t.$day DESC,t.id DESC LIMIT 20 OFFSET ?''',
+        [...values, offset],
+      );
+      return {
+        ...totals,
+        'kind': bill ? 'invoice' : 'order',
+        'records': [
+          for (final row in rows)
+            {
+              ...row,
+              'related_ids': [
+                for (final id in (row['related_ids'] as String? ?? '').split(
+                  ',',
+                ))
+                  if (id.isNotEmpty) int.parse(id),
+              ],
+            },
+        ],
+        if (offset + rows.length < (totals['count'] as int))
+          'next_offset': offset + rows.length,
+      };
+    });
+  }
+}
+
+/// Small, native subset of OpenAI ChatKit's widget wire format.
+bool validChatWidget(Object? node, {int depth = 0, String? parent}) {
+  if (depth > 7 || node is! ChatData) return false;
+  final type = node['type'];
+  if (depth == 0 && type != 'Card' && type != 'ListView') return false;
+  if ((parent == 'ListView') != (type == 'ListViewItem')) return false;
+  if (const {'Title', 'Caption', 'Text'}.contains(type)) {
+    return node['value'] is String;
+  }
+  if (type == 'Divider') return true;
+  if (!const {'Card', 'ListView', 'ListViewItem', 'Row', 'Col'}.contains(type)) {
+    return false;
+  }
+  final children = node['children'];
+  return children is List &&
+      children.isNotEmpty &&
+      children.length <= 40 &&
+      children.every(
+        (child) => validChatWidget(child, depth: depth + 1, parent: type),
+      );
+}

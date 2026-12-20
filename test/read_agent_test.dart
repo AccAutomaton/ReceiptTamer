@@ -60,15 +60,16 @@ void main() {
   late String id;
   late Completer<void> stop;
   late List<Map<String, dynamic>> executed;
-  late ReadTool tool;
+  late AgentTool tool;
   final rejected = throwsA(isA<DeepSeekException>());
 
-  Future<String> run({List<ReadTool>? tools}) => ReadAgent(fx.adapter).run(
-    connectionId: id,
-    messages: messages,
-    cancelSignal: stop.future,
-    tools: tools ?? [tool],
-  );
+  Future<String> run({List<AgentTool>? tools}) =>
+      ReceiptAgent(fx.adapter, maxRequests: 4, maxCalls: 6).run(
+        connectionId: id,
+        messages: messages,
+        cancelSignal: stop.future,
+        tools: tools ?? [tool],
+      );
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -77,7 +78,7 @@ void main() {
     fx.requests.clear();
     stop = Completer<void>();
     executed = [];
-    tool = ReadTool(
+    tool = AgentTool(
       name: 'orders_search',
       description: '查询已授权订单',
       parameters: const {
@@ -282,7 +283,7 @@ void main() {
     () async {
       final entered = Completer<void>();
       final late = Completer<Map<String, dynamic>>();
-      final slow = ReadTool(
+      final slow = AgentTool(
         name: tool.name,
         description: tool.description,
         parameters: tool.parameters,
@@ -311,7 +312,7 @@ void main() {
     () async {
       fx.intercept = (_) async => _answer(calls: [_call('a', '{"page":1}')]);
       for (final fail in [true, false]) {
-        final sensitive = ReadTool(
+        final sensitive = AgentTool(
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,
