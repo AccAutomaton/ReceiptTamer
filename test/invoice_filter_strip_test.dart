@@ -127,11 +127,18 @@ void main() {
       tester.getTopRight(find.byTooltip('筛选')).dx,
       tester.getTopRight(strip).dx,
     );
-    expect(
-      tester.getRect(strip).top,
-      closeTo(tester.getRect(appBarFinder).bottom, 0.01),
-      reason: '筛选区应紧接顶栏底部，不应再保留 28dp 顶部占位',
-    );
+    void expectBalancedStrip() {
+      final bar = tester.getRect(strip);
+      final above = bar.top - tester.getBottomLeft(search).dy;
+      final visibleTop =
+          tester.getTopLeft(find.byType(CustomScrollView)).dy +
+          ledgerMonthFadeSafeTop / 2;
+      expect(above, closeTo(visibleTop - bar.bottom, .1));
+      expect(above, greaterThanOrEqualTo(10));
+      expect(tester.getCenter(firstChip).dy, closeTo(bar.center.dy, .1));
+    }
+
+    expectBalancedStrip();
     expect(
       initialFirstChipLeft,
       greaterThanOrEqualTo(16),
@@ -176,10 +183,7 @@ void main() {
       closeTo(tester.getCenter(search).dy, .01),
     );
     expect(tester.getTopLeft(strip).dy, lessThan(initialTop));
-    expect(
-      tester.getTopLeft(strip).dy,
-      closeTo(tester.getRect(appBarFinder).bottom, .01),
-    );
+    expectBalancedStrip();
     expect(
       tester.getTopLeft(firstChip).dx,
       closeTo(initialFirstChipLeft, 0.01),

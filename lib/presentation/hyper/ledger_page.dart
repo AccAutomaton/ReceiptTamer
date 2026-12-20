@@ -1,6 +1,7 @@
 import 'package:flutter_miuix/miuix.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/common/ledger_month_sheet.dart';
 import 'hyper_canvas.dart';
 import 'hyper_flow.dart';
 
@@ -16,6 +17,7 @@ class LedgerPage extends StatelessWidget {
     this.invoice = false,
     this.scoped = false,
     this.toolbarFilters,
+    this.pinnedFilters,
   });
 
   final String title;
@@ -25,6 +27,7 @@ class LedgerPage extends StatelessWidget {
   final bool invoice;
   final bool scoped;
   final Widget? toolbarFilters;
+  final Widget? pinnedFilters;
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +65,28 @@ class LedgerPage extends StatelessWidget {
           ),
         ],
       ],
-      content: (context, top) => Padding(
-        padding: EdgeInsets.only(top: top),
-        child: child,
-      ),
+      content: (context, top) {
+        final height = top - MediaQuery.paddingOf(context).top;
+        final belowButtons = (height - HyperTool.dimension) / 2;
+        // The visible paper starts inside the fade. Split the existing gap
+        // around the filter as the bar folds, keeping the viewport stationary.
+        const gap = 10.0;
+        final before = ((gap + ledgerMonthFadeSafeTop / 2 - belowButtons) / 2)
+            .clamp(0.0, gap);
+        return Padding(
+          padding: EdgeInsets.only(top: top),
+          child: Column(
+            children: [
+              if (pinnedFilters case final strip?)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16, before, 16, gap - before),
+                  child: strip,
+                ),
+              Expanded(child: child),
+            ],
+          ),
+        );
+      },
     );
   }
 }

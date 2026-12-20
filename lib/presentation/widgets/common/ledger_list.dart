@@ -303,7 +303,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       filter: _filter,
       onChanged: _apply,
     );
-    final strip = showStrip
+    final inlineFilters = inline && !inBar && showStrip
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: filters,
@@ -311,17 +311,13 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
         : null;
     return LedgerPage(
       toolbarFilters: inBar ? filters : null,
+      pinnedFilters: showStrip && !inline ? filters : null,
       title: widget.title,
       invoice: widget.invoice,
       scoped: widget.scoped,
       onSearch: () => filters.search(context),
       onFilter: () => filters.open(context),
-      child: Column(
-        children: [
-          if (!inline && strip != null) strip,
-          Expanded(child: _body(inline && !inBar ? strip : null)),
-        ],
-      ),
+      child: _body(inlineFilters),
     );
   }
 
