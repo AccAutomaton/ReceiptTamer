@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,7 +20,61 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dar
 import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
-Future<List<AssistantAttachment>> pickAssistantAttachments() async {
+enum _PickSource { photos, camera, files }
+
+Future<List<AssistantAttachment>> pickAssistantAttachments(
+  BuildContext context,
+) async {
+  final source = await showGlassContentBottomSheet<_PickSource>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlassActionTile(
+              icon: Icons.photo_library_outlined,
+              title: '照片',
+              onTap: () => Navigator.pop(sheet, _PickSource.photos),
+            ),
+            const SizedBox(height: 8),
+            GlassActionTile(
+              icon: Icons.camera_alt_outlined,
+              color: FeatureIcon.jade,
+              title: '拍照',
+              onTap: () => Navigator.pop(sheet, _PickSource.camera),
+            ),
+            const SizedBox(height: 8),
+            GlassActionTile(
+              icon: Icons.folder_open_rounded,
+              color: FeatureIcon.orange,
+              title: '文件',
+              onTap: () => Navigator.pop(sheet, _PickSource.files),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (source == null || !context.mounted) return const [];
+  if (source == _PickSource.photos) {
+    final platform = ImagePickerPlatform.instance;
+    if (platform is ImagePickerAndroid) platform.useAndroidPhotoPicker = true;
+    final images = await ImagePicker().pickMultiImage(
+      requestFullMetadata: false,
+    );
+    return [for (final image in images) AssistantAttachment(image.path)];
+  }
+  if (source == _PickSource.camera) {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      requestFullMetadata: false,
+    );
+    return [if (image != null) AssistantAttachment(image.path)];
+  }
   final result = await FilePicker.platform.pickFiles(
     allowMultiple: true,
     type: FileType.custom,
@@ -71,7 +128,6 @@ Future<bool> openAssistantAttachment(
               icon: Icons.visibility_outlined,
               color: FeatureIcon.jade,
               title: '预览原件',
-              value: '仅本机',
               onTap: () => Navigator.pop(sheet, _FileAction.preview),
             ),
             if (!attachment.isPdf) ...[
@@ -140,7 +196,7 @@ class AssistantAttachments extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '本机附件 · ${items.length} 份',
+                '附件 · ${items.length} 份',
                 style: theme.textTheme.titleMedium,
               ),
             ),

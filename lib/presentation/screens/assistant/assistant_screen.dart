@@ -1,55 +1,50 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import '../../../application/assistant/harness_session.dart';
+import '../../../core/utils/date_formatter.dart';
+import '../../hyper/hyper_calendar.dart';
+import 'chat_message.dart';
+import 'assistant_refresh.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
-import 'package:receipt_tamer/application/assistant/assistant_session.dart';
-import 'package:receipt_tamer/application/assistant/intake_request.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
-import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
-import 'package:receipt_tamer/application/assistant/task_store.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
-import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
-import 'package:receipt_tamer/presentation/widgets/common/merchant_name.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
-import 'assistant_authorization.dart';
 import 'assistant_conversation.dart';
-import 'pair_review_card.dart';
-import 'review_desk.dart';
-import 'rewind_screen.dart';
 import 'task_panel.dart';
 
-/// The shell retains this branch. Drafts and chat do not enter preferences,
-/// the business database, the file archive or backups.
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
     super.key,
     this.adapter,
     this.journal,
     this.tasks,
-    this.pickFiles = pickAssistantAttachments,
+    this.pickFiles,
+    this.history,
   });
 
   final DeepSeekAdapter? adapter;
   final AssistantJournal? journal;
+  final ChatHistory? history;
   final TaskHub? tasks;
-  final Future<List<AssistantAttachment>> Function() pickFiles;
+  final Future<List<AssistantAttachment>> Function()? pickFiles;
 
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
@@ -58,201 +53,227 @@ class AssistantScreen extends StatefulWidget {
 class _AssistantScreenState extends State<AssistantScreen> {
   late final _journal = widget.journal ?? AssistantJournal();
   late final _tasks = widget.tasks ?? TaskHub.instance;
-  late final _session = AssistantSession(
+  late final _session = HarnessSession(
     widget.adapter ?? DeepSeekAdapter.instance,
+    _journal,
     tasks: _tasks,
+    history: widget.history,
   );
-  late final _updates = Listenable.merge([_session, _tasks]);
   final _draft = TextEditingController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
-  final _answerStart = GlobalKey();
-  final _taskAnchor = GlobalKey();
-  final _welcomeTasks = GlobalKey();
-  final _composerKey = GlobalKey();
-  final _viewport = GlobalKey();
-  int _scrollEpoch = 0;
-  bool _revealAnswer = false;
   final _files = <AssistantAttachment>[];
-  bool _allowAutoSave = false;
-
-  bool _automatic(String text) =>
-      _allowAutoSave && _tasks.autoSave && permitsAutoSave(text);
-
+  DateTime? _day;
   bool _picking = false;
-  bool _asking = false;
-  String? _selectedId;
-  int _noticeRevision = 0;
-  bool _scheduled = false;
-
+  int _last = 0;
+  bool get _free => !_session.busy && !_session.loading && !_picking;
   @override
   void initState() {
     super.initState();
-    LedgerCoordinator.restored.addListener(_clearDraft);
-    _tasks.addListener(_noticeOpened);
-    _noticeOpened();
+    _session.addListener(_changed);
+    LedgerCoordinator.restored.addListener(_reset);
   }
 
-  void _clearDraft() {
-    _inputFocus.unfocus();
-    _draft.clear();
-    _selectedId = null;
-    setState(_files.clear);
-  }
-
-  void _noticeOpened() {
-    if (_scheduled || _tasks.openedId == null) return;
-    _scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
-      if (!mounted) return;
-      final id = _tasks.openedId;
-      if (id == null) return;
-      _tasks.consumeOpen();
-      _inputFocus.unfocus();
-      final found =
-          _tasks.pending.any((e) => e.id == id) ||
-          _tasks.links.any((e) => e.id == id);
+  void _reset() {
+    if (mounted) {
       setState(() {
-        _selectedId = found ? id : null;
-        _noticeRevision++;
+        _files.clear();
+        _draft.clear();
+        _day = null;
       });
-      _toLatest();
-      if (found) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selectedId != id || !_scroll.hasClients) return;
-          final target = _taskAnchor.currentContext?.findRenderObject();
-          if (target != null && target.attached) {
-            unawaited(_scroll.position.ensureVisible(target, alignment: .5));
-          }
-        });
+    }
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final latest = _session.entries.lastOrNull;
+    if (latest != null && _last != latest.id) {
+      _last = latest.id;
+      if (latest.batch != null && _session.busy) {
+        unawaited(refreshLedger(context));
       }
-      if (!found && _session.pending == null) {
-        AppNotice.info(context, '任务状态已更新，请查看最新记录。');
-      }
+      if (_session.busy && _day == null) _bottom();
+    }
+  }
+
+  void _bottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
     });
-  }
-
-  void _notifications() {
-    _inputFocus.unfocus();
-    unawaited(showTaskNotifications(context, _tasks));
-  }
-
-  Future<void> _rewind({
-    int? keep,
-    String? batch,
-    bool conversation = false,
-  }) async {
-    if (_asking || _picking || _session.pending != null) {
-      AppNotice.info(context, '请先停止或完成当前操作。');
-      return;
-    }
-    if (_tasks.autoSave &&
-        _tasks.pending.any(
-          (t) => _tasks.isRunning(t.id) && t.branch == _session.branch,
-        )) {
-      AppNotice.info(context, '本轮附件仍在处理，请先停止或等待完成后再回退。');
-      return;
-    }
-    if (keep == _session.turns.length) {
-      AppNotice.info(context, '这已经是最后一条回复。');
-      return;
-    }
-    _inputFocus.unfocus();
-    _asking = true;
-    try {
-      final result = await Navigator.of(context, rootNavigator: true)
-          .push<String>(
-            MaterialPageRoute(
-              builder: (_) => RewindScreen(
-                session: _session,
-                journal: _journal,
-                onNotifications: _notifications,
-                initialKeep: keep,
-                batch: batch,
-                conversation: conversation,
-                hasDraft: _draft.text.isNotEmpty || _files.isNotEmpty,
-                retainedFiles: () =>
-                    _tasks.pending.expand((t) => t.recordedFiles()),
-                onRestore: (text, files) {
-                  if (!mounted) return;
-                  setState(() {
-                    _draft.value = TextEditingValue(
-                      text: text,
-                      selection: TextSelection.collapsed(offset: text.length),
-                    );
-                    _allowAutoSave = false;
-                    _files
-                      ..clear()
-                      ..addAll(files);
-                  });
-                },
-              ),
-            ),
-          );
-      if (mounted) unawaited(_tasks.refreshLinks());
-      if (mounted && result != null) {
-        _toLatest(
-          revealAnswer:
-              _files.isEmpty && _session.turns.lastOrNull?.batch != null,
-        );
-        AppNotice.info(context, result);
-      }
-    } finally {
-      _asking = false;
-    }
   }
 
   @override
   void dispose() {
-    _tasks.removeListener(_noticeOpened);
-    LedgerCoordinator.restored.removeListener(_clearDraft);
+    LedgerCoordinator.restored.removeListener(_reset);
+    _session.removeListener(_changed);
     _session.dispose();
-    _scroll.dispose();
     _draft.dispose();
     _inputFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _toLatest({bool revealAnswer = false}) {
-    final epoch = ++_scrollEpoch;
-    _revealAnswer = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || epoch != _scrollEpoch || !_scroll.hasClients) return;
-      _scroll.jumpTo(0);
-      _revealAnswer = revealAnswer;
-      if (revealAnswer && MediaQuery.viewInsetsOf(context).bottom == 0) {
-        _revealAfterLayout();
-      }
-    });
+  void _prompt(String value) {
+    if (!_free) return;
+    if (!_draft.text.contains(value)) {
+      final next = [
+        if (_draft.text.trim().isNotEmpty) _draft.text,
+        value,
+      ].join('\n');
+      _draft.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
+    _inputFocus.requestFocus();
   }
 
-  // The reversed list needs one layout to measure the composer after the
-  // keyboard closes and a second to apply its bottom padding to the feed.
-  Future<void> _revealAfterLayout() async {
-    _revealAnswer = false;
-    final epoch = _scrollEpoch;
-    final frames = WidgetsBinding.instance;
-    frames.scheduleFrame();
-    await frames.endOfFrame;
-    await frames.endOfFrame;
-    if (!mounted ||
-        epoch != _scrollEpoch ||
-        !_scroll.hasClients ||
-        _scroll.position.isScrollingNotifier.value ||
-        _scroll.offset != 0 ||
-        MediaQuery.viewInsetsOf(context).bottom > 0) {
+  Future<void> _pick() async {
+    if (!_free) return;
+    _inputFocus.unfocus();
+    final generation = LedgerCoordinator.generation;
+    setState(() => _picking = true);
+    try {
+      final chosen =
+          await (widget.pickFiles?.call() ?? pickAssistantAttachments(context));
+      if (!mounted || generation != LedgerCoordinator.generation) return;
+      final paths = _files.map((f) => f.path).toSet();
+      setState(() {
+        _day = null;
+        _files.addAll(chosen.where((f) => f.supported && paths.add(f.path)));
+      });
+      _bottom();
+      if (chosen.any((f) => !f.supported)) {
+        AppNotice.warning(context, '请选择 JPG、PNG、WebP 或 PDF');
+      }
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '无法打开选择器，请重试');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _open(AssistantAttachment f) async {
+    if (await openAssistantAttachment(context, f) && mounted) {
+      setState(() => _files.remove(f));
+    }
+  }
+
+  Future<void> _preview(ChatData info) async {
+    try {
+      final dir = await ChatHistory(_journal).attachmentFolder();
+      final file = File(p.join(dir.path, '${info['file_id']}${info['ext']}'));
+      if (!await file.exists()) throw const FileSystemException();
+      if (mounted) {
+        await previewAssistantAttachment(
+          context,
+          AssistantAttachment(file.path),
+        );
+      }
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '原件不可用');
+    }
+  }
+
+  Future<void> _send({String? continuation}) async {
+    if (!_free) return;
+    if (!_session.connected) {
+      await _settings();
       return;
     }
-    final marker = _answerStart.currentContext?.findRenderObject();
-    final view = _viewport.currentContext?.findRenderObject();
-    if (marker is! RenderBox || view is! RenderBox) return;
-    final top = marker.localToGlobal(Offset.zero, ancestor: view).dy;
-    final inset = view.size.height < 300 ? 12.0 : 28.0;
-    if (top < inset) {
-      _scroll.jumpTo(
-        (inset - top).clamp(0.0, _scroll.position.maxScrollExtent),
-      );
+    _inputFocus.unfocus();
+    final files = continuation == null ? [..._files] : <AssistantAttachment>[];
+    final text = continuation ?? _draft.text;
+    setState(() {
+      _day = null;
+      if (continuation == null) {
+        _draft.clear();
+        _files.clear();
+      }
+    });
+    final generation = LedgerCoordinator.generation;
+    final sent = await _session.send(text, files);
+    if (!mounted || generation != LedgerCoordinator.generation) return;
+    if (!sent && continuation == null) {
+      setState(() {
+        _draft.text = text;
+        _files.addAll(files);
+      });
+    }
+  }
+
+  Future<void> _clear() async {
+    if (!_free) return;
+    _inputFocus.unfocus();
+    setState(() => _day = null);
+    try {
+      await _session.clearContext();
+      _bottom();
+    } catch (_) {
+      if (mounted) AppNotice.warning(context, '未能清除上下文');
+    }
+  }
+
+  Future<void> _calendar() async {
+    _inputFocus.unfocus();
+    final current = DateTime.now();
+    final first = _session.entries.firstOrNull?.time ?? current;
+    final date = await showHyperDatePicker(
+      context: context,
+      firstDate: DateTime(first.year, first.month, 1),
+      lastDate: current,
+      initialDate: _day ?? current,
+    );
+    if (date != null && mounted) {
+      setState(() => _day = date);
+      _bottom();
+    }
+  }
+
+  Future<void> _rollback(ChatEntry point) async {
+    if (!_free) return;
+    _inputFocus.unfocus();
+    final tail = _session.entries.where((e) => e.id >= point.id).toList();
+    final writes = tail
+        .where((e) => e.batch != null)
+        .map((e) => e.body)
+        .toList();
+    final confirm = await showGlassContentBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      builder: (sheet) => _DecisionSheet(
+        title: '回滚到此处？',
+        description: [
+          '移除这次调用及之后的 ${tail.length} 条记录。',
+          if (writes.isEmpty)
+            '账本保持原样。'
+          else ...[
+            '同时撤销 ${writes.length} 次账本操作',
+            ...writes,
+          ],
+        ].join('\n'),
+        primary: '确认回滚',
+        onPrimary: () => Navigator.pop(sheet, true),
+      ),
+    );
+    if (!mounted || confirm != true) return;
+    try {
+      await _session.rewind(point, tail.last.id);
+      if (!mounted) return;
+      if (writes.isNotEmpty) await refreshLedger(context);
+      if (mounted) {
+        setState(() => _day = null);
+        _bottom();
+        AppNotice.info(context, '已回滚到调用前');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppNotice.warning(
+          context,
+          e is JournalConflict ? e.message : '账本或对话已变化，未回滚',
+        );
+      }
     }
   }
 
@@ -262,557 +283,157 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (mounted) await _session.refresh();
   }
 
-  Future<void> _pick() async {
-    if (_picking) return;
+  void _notifications() {
     _inputFocus.unfocus();
-    _picking = true;
-    final generation = LedgerCoordinator.generation;
-    try {
-      final selected = await widget.pickFiles();
-      if (!mounted ||
-          selected.isEmpty ||
-          generation != LedgerCoordinator.generation) {
-        return;
-      }
-      final paths = _files.map((file) => file.path).toSet();
-      setState(() {
-        if (_files.isEmpty) _allowAutoSave = _tasks.autoSave;
-        _files.addAll(
-          selected.where((file) => file.supported && paths.add(file.path)),
-        );
-      });
-      if (selected.any((file) => !file.supported)) {
-        AppNotice.warning(context, '部分文件不可用，请选择 JPG、PNG、WebP 或 PDF。');
-      }
-      _toLatest();
-    } catch (_) {
-      if (mounted) AppNotice.warning(context, '无法选择文件，请稍后重试。');
-    } finally {
-      _picking = false;
-    }
+    unawaited(showTaskNotifications(context, _tasks));
   }
 
-  Future<void> _open(AssistantAttachment file) async {
-    _inputFocus.unfocus();
-    final consumed = await openAssistantAttachment(context, file);
-    if (consumed && mounted) setState(() => _files.remove(file));
-  }
-
-  Future<void> _reset() async {
-    if (_draft.text.isEmpty && _files.isEmpty && _session.turns.isEmpty) {
-      _session.clear();
-      _inputFocus.requestFocus();
-      return;
+  Widget _conversation(double padding) {
+    final entries = _day == null
+        ? _session.entries
+        : _session.entries
+              .where((e) => DateUtils.isSameDay(e.time, _day))
+              .toList();
+    if (entries.isEmpty &&
+        _day == null &&
+        _files.isEmpty &&
+        !_session.busy &&
+        _session.issue == null) {
+      return AssistantWelcome(
+        bottomClearance: padding,
+        onPick: _pick,
+        onPrompt: _prompt,
+      );
     }
-    _inputFocus.unfocus();
-    final confirmed = await showGlassContentBottomSheet<bool>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      builder: (sheet) => _DecisionSheet(
-        title: '开启新对话？',
-        description: '将清空当前对话、未发送的文字和附件列表。原始文件和已保存的记录会保留。',
-        primary: '清空并新建',
-        onPrimary: () => Navigator.pop(sheet, true),
-      ),
-    );
-    if (confirmed == true && mounted) {
-      _draft.clear();
-      _files.clear();
-      _session.clear();
-    }
-  }
-
-  Future<void> _review(
-    String text,
-    List<AssistantAttachment> files, {
-    AssistantTask? resume,
-    LinkBatch? links,
-  }) async {
-    if (_asking || _session.pending != null || _picking) {
-      AppNotice.info(context, '请先完成或停止当前操作。');
-      return;
-    }
-    if (resume != null &&
-        !_tasks.pending.any(
-          (e) => e.id == resume.id && e.generation == resume.generation,
-        )) {
-      AppNotice.info(context, '批次状态已更新，请重新选择。');
-      return;
-    }
-    _inputFocus.unfocus();
-    _asking = true;
-    final generation = LedgerCoordinator.generation;
-    final branch = _session.branch;
-    final turn =
-        resume != null && resume.branch == branch && _tasks.isRunning(resume.id)
-        ? resume.turn
-        : _session.reserveTurn();
-    var committed = false;
-    var originals = files;
-    final automatic = resume == null && links == null && _automatic(text);
-    try {
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ReviewDesk(
-            journal: _journal,
-            hub: _tasks,
-            allowAutoSave: automatic,
-            files: files,
-            request: text,
-            resume: resume,
-            links: links,
-            onPrepared: (prepared) => originals = prepared,
-            onSaved: (receipt) {
-              if (!mounted ||
-                  committed ||
-                  generation != LedgerCoordinator.generation) {
-                return;
+    final latest = _day == null;
+    final colors = Theme.of(context).colorScheme;
+    final small = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
+    return Column(
+      children: [
+        if (!latest)
+          Row(
+            children: [
+              Expanded(child: Text(DateFormatter.formatDisplay(_day))),
+              HyperAction(
+                tone: HyperTone.text,
+                onPressed: () {
+                  setState(() => _day = null);
+                  _bottom();
+                },
+                child: const Text('回到最新'),
+              ),
+            ],
+          ),
+        Expanded(
+          child: ListView.builder(
+            key: ValueKey(_day),
+            controller: _scroll,
+            reverse: true,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.only(top: 30, bottom: padding + 8),
+            itemCount: entries.length + 1,
+            itemBuilder: (_, i) {
+              if (i == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!latest && entries.isEmpty)
+                      const Center(child: Text('当天没有消息')),
+                    if (latest && _session.stage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
+                          children: [
+                            SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(_session.stage!, style: small),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (latest && _session.issue != null)
+                      Text(_session.issue!, style: small),
+                    if (latest && _files.isNotEmpty)
+                      AssistantAttachments(
+                        items: _files,
+                        onOpen: _open,
+                        onRemove: (f) => setState(() => _files.remove(f)),
+                      ),
+                  ],
+                );
               }
-              final remaining = files.length - receipt.consumed.length;
-              committed = _session.committed(
-                branch: branch,
-                turn: turn,
-                batch: receipt.batch,
-                request: text,
-                files: originals,
-                confirmation: [
-                  '已自动保存 ${receipt.consumed.length} 份单据。',
-                  if (receipt.links > 0) '按店铺授权关联了 ${receipt.links} 笔订单。',
-                  if (receipt.review) '还有待核对的发票关联。',
-                  if (remaining > 0) '另有 $remaining 份留在待办。',
-                ].join(),
-              );
-              if (!committed) {
-                AppNotice.info(context, '单据已保存，可在操作历史查看。');
-              } else if (!_asking &&
-                  _files.isEmpty &&
-                  _scroll.hasClients &&
-                  _scroll.offset <= 0) {
-                _toLatest(revealAnswer: true);
-              }
-            },
-            branch: branch,
-            turn: turn,
-            onConsumed: (path) {
-              if (resume != null ||
-                  !mounted ||
-                  generation != LedgerCoordinator.generation) {
-                return;
-              }
-              setState(() => _files.removeWhere((e) => e.path == path));
-              if (_files.isEmpty && _draft.text.trim() == text) _draft.clear();
-            },
-            onCommitted: (plan) {
-              if (!mounted ||
-                  committed ||
-                  generation != LedgerCoordinator.generation) {
-                return;
-              }
-              committed = _session.committed(
-                branch: branch,
-                turn: turn,
-                batch: plan.batch,
-                confirmation: PairSaveCounts(plan).message,
-                request: text,
-                files: originals,
+              final index = entries.length - i;
+              final entry = entries[index];
+              final day =
+                  index == 0 ||
+                  !DateUtils.isSameDay(entries[index - 1].time, entry.time);
+              return Column(
+                key: ValueKey(entry.id),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (day && latest)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Center(
+                        child: Text(
+                          DateFormatter.formatDisplay(entry.time),
+                          style: small,
+                        ),
+                      ),
+                    ),
+                  ChatMessage(
+                    entry: entry,
+                    onFile: _preview,
+                    onRollback: _free ? () => _rollback(entry) : null,
+                    onRetry: latest && index == entries.length - 1 && _free
+                        ? () => _send(continuation: '请继续上次未完成的任务，已完成的步骤不要重复。')
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                ],
               );
             },
           ),
         ),
-      );
-      if (!mounted || generation != LedgerCoordinator.generation) return;
-      if (committed) _selectedId = null;
-      _toLatest(revealAnswer: committed);
-      unawaited(_tasks.refresh());
-    } finally {
-      _asking = false;
-    }
-  }
-
-  Future<void> _follow(LedgerStep step) async {
-    if (_asking || _picking || _session.pending != null) {
-      AppNotice.info(context, '请先停止或完成当前操作。');
-      return;
-    }
-    _inputFocus.unfocus();
-    _asking = true;
-    try {
-      final answered = await _session.follow(step);
-      if (mounted) {
-        _toLatest(revealAnswer: answered && _session.problem == null);
-      }
-    } finally {
-      _asking = false;
-    }
-  }
-
-  bool _openingLink = false;
-
-  Future<void> _openLink(LedgerLink link) async {
-    if (_openingLink) return;
-    _openingLink = true;
-    _inputFocus.unfocus();
-    try {
-      final generation = LedgerCoordinator.generation;
-      String? path;
-      try {
-        path = await link.route();
-      } catch (_) {
-        path = null;
-      }
-      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-      if (path == null || generation != LedgerCoordinator.generation) {
-        AppNotice.warning(context, '这条记录已发生变化，请重新查询。');
-        return;
-      }
-      await context.push(path);
-    } finally {
-      _openingLink = false;
-    }
-  }
-
-  Future<void> _offerProvider() async {
-    _asking = true;
-    final branch = _session.branch;
-    try {
-      final open = await showGlassContentBottomSheet<bool>(
-        context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        builder: (sheet) => _DecisionSheet(
-          title: '这条消息需要云端模型',
-          description: '尚未发送，草稿已保留。设置后仍需你确认发送，也可以继续在本机查账。',
-          primary: '设置模型供应商',
-          onPrimary: () => Navigator.pop(sheet, true),
-        ),
-      );
-      if (open == true && mounted && branch == _session.branch) {
-        await _settings();
-      }
-    } finally {
-      _asking = false;
-    }
-  }
-
-  Future<void> _send() async {
-    if (_asking || _picking || _session.pending != null) return;
-    _inputFocus.unfocus();
-    final text = _draft.text.trim();
-    final generation = LedgerCoordinator.generation;
-    if (text == '/rewind') {
-      _draft.clear();
-      await _rewind(conversation: true);
-      return;
-    }
-    final files = List<AssistantAttachment>.unmodifiable(_files);
-    if (files.isNotEmpty && IntakeRequest(text).processesFiles) {
-      await _review(text, files);
-      return;
-    }
-    if (text.isEmpty) return;
-    _asking = true;
-    final previous = _session.turns.length;
-    final answered = await _session.answerLocally(text, files: files);
-    _asking = false;
-    if (!mounted ||
-        text != _draft.text.trim() ||
-        generation != LedgerCoordinator.generation) {
-      return;
-    }
-    if (answered) {
-      final added = _session.turns.length > previous;
-      if (added) _draft.clear();
-      _toLatest(revealAnswer: added);
-      return;
-    }
-    final connection = _session.connectionId;
-    final provider = _session.provider;
-    if (connection == null || provider == null) {
-      await _offerProvider();
-      return;
-    }
-    _asking = true;
-    final recent = _session.recentContext;
-    final choice = await showGlassContentBottomSheet<TextScope>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      builder: (sheet) => AssistantAuthorization(
-        provider: provider,
-        text: text,
-        recent: recent,
-      ),
-    );
-    _asking = false;
-    if (choice == null ||
-        !mounted ||
-        text != _draft.text.trim() ||
-        generation != LedgerCoordinator.generation) {
-      return;
-    }
-    _toLatest();
-    final received = await _session.send(
-      approvedConnection: connection,
-      approvedProvider: provider,
-      text: text,
-      includeContext: choice == TextScope.recent,
-      approvedHistory: recent,
-      withTools: choice == TextScope.ledger,
-      files: files,
-    );
-    if (!mounted) return;
-    if (received && text == _draft.text.trim()) _draft.clear();
-    _toLatest(revealAnswer: received);
-  }
-
-  String _billTotal(Iterable<LinkBatch> batches) {
-    final cents = batches
-        .expand((b) => b.invoices.values)
-        .fold<int>(0, (s, i) => s + (i.totalAmount * 100).round());
-    return '¥${(cents / 100).toStringAsFixed(2)}';
-  }
-
-  String _billNames(LinkBatch batch) => batch.invoices.values
-      .map(
-        (i) => [
-          '#${i.id}',
-          if (i.sellerName.trim().isNotEmpty) i.sellerName.trim(),
-        ].join(' '),
-      )
-      .join('、');
-
-  Widget _reminders(List<LinkBatch> batches) {
-    final compact =
-        MediaQuery.sizeOf(context).width - 128 <
-        MediaQuery.textScalerOf(context).scale(17) * 13;
-    final focus = batches.where((b) => b.id == _selectedId).firstOrNull;
-    Widget item(LinkBatch batch) => HyperPreference(
-      key: batch.id == _selectedId ? _taskAnchor : ValueKey(batch.id),
-      selected: _selectedId == batch.id,
-      leading: compact ? null : const HyperIcon(Icons.link_rounded),
-      title: compact
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('核对关联'),
-                Wrap(
-                  spacing: 12,
-                  children: [
-                    Text('${batch.invoices.length} 张发票'),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(_billTotal([batch])),
-                    ),
-                  ],
-                ),
-              ],
-            )
-          : Text(
-              '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal([batch])}',
-            ),
-      detail: MerchantName(
-        _billNames(batch),
-        maxLines: batches.length == 1 ? 2 : null,
-      ),
-      trailing: const HyperIcon(Icons.chevron_right_rounded),
-      onTap: () => _review('核对已保存发票的关联', const [], links: batch),
-    );
-    final n = batches.fold<int>(0, (n, b) => n + b.invoices.length);
-    return AppCard(
-      margin: const EdgeInsets.only(top: 12),
-      padding: EdgeInsets.zero,
-      child: batches.length == 1
-          ? item(batches.single)
-          : HyperDisclosure(
-              // A second tap on the same notification must reopen a collapsed list.
-              key: ValueKey(focus == null ? null : _noticeRevision),
-              initiallyExpanded: focus != null,
-              title: Text('待关联发票 · $n 张'),
-              detail: Text('${batches.length} 批 · ${_billTotal(batches)}'),
-              childrenPadding: EdgeInsets.zero,
-              children: [for (final b in batches) item(b)],
-            ),
-    );
-  }
-
-  void _showWelcomeTasks() {
-    final target = _welcomeTasks.currentContext;
-    if (target == null) return;
-    _inputFocus.unfocus();
-    unawaited(
-      Scrollable.ensureVisible(
-        target,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      ),
-    );
-  }
-
-  Widget _taskCards({Key? key}) => Column(
-    key: key,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (_tasks.links.isNotEmpty) _reminders(_tasks.links),
-      if (_tasks.pending.isNotEmpty)
-        TaskPanel(
-          key:
-              !_tasks.links.any((batch) => batch.id == _selectedId) &&
-                  _tasks.pending.any((task) => task.id == _selectedId)
-              ? _taskAnchor
-              : null,
-          hub: _tasks,
-          selectedId: _selectedId,
-          onSelected: (id) => setState(() => _selectedId = id),
-          onResume: (task) =>
-              _review(task.reviewRequest, task.files, resume: task),
-          onNotifications: _files.isEmpty ? _notifications : null,
-        ),
-    ],
-  );
-
-  Widget _conversation(double bottomClearance, {bool wide = false}) {
-    final turns = _session.turns;
-    final pending = _session.pending != null;
-    final problem = _session.problem;
-    final hasTasks = _tasks.pending.isNotEmpty || _tasks.links.isNotEmpty;
-    if (turns.isEmpty && !pending && problem == null && _files.isEmpty) {
-      return AssistantWelcome(
-        tasks: hasTasks ? _taskCards(key: _welcomeTasks) : null,
-        onShowTasks: _showWelcomeTasks,
-        controller: hasTasks ? _scroll : null,
-        bottomClearance: bottomClearance,
-        onPick: _pick,
-        onPrompt: (prompt) {
-          final previous = _draft.text.trimRight();
-          final text = previous.endsWith(prompt)
-              ? previous
-              : [if (previous.isNotEmpty) previous, prompt].join('\n');
-          _draft.value = TextEditingValue(
-            text: text,
-            selection: TextSelection.collapsed(offset: text.length),
-          );
-          _inputFocus.requestFocus();
-        },
-      );
-    }
-    Widget exchange(int i) {
-      final turn = turns[i];
-      return AssistantExchange(
-        turn: turn,
-        ordinal: i + 1,
-        onBefore: () => _rewind(keep: i),
-        answerKey: i + 1 == turns.length ? _answerStart : null,
-        wide: wide,
-        onAfter: i + 1 == turns.length ? null : () => _rewind(keep: i + 1),
-        onReceipt: () => _rewind(batch: turn.batch),
-        onFollow: _follow,
-        onOpen: _openLink,
-      );
-    }
-
-    return ListView.builder(
-      key: _viewport,
-      controller: _scroll,
-      reverse: true,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(top: 30, bottom: bottomClearance),
-      itemCount: turns.isEmpty ? 1 : turns.length,
-      itemBuilder: (context, index) {
-        if (index > 0) return exchange(turns.length - 1 - index);
-        // Keep the newest answer measurable even when tasks and attachments
-        // alone exceed the viewport and its lazy-list cache.
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (turns.isNotEmpty) exchange(turns.length - 1),
-            if (hasTasks) _taskCards(),
-            if (_files.isNotEmpty)
-              AssistantAttachments(
-                items: _files,
-                onOpen: _open,
-                onNotifications: _notifications,
-                notificationsEnabled: _tasks.enabled,
-                onRemove: (file) => setState(() => _files.remove(file)),
-              ),
-            if (!pending && _files.isNotEmpty && _tasks.autoSave)
-              ValueListenableBuilder(
-                valueListenable: _draft,
-                builder: (context, value, _) {
-                  if (!permitsAutoSave(value.text)) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: HyperSegments<bool>(
-                      options: const {false: '本次先核对', true: '自动保存'},
-                      selected: _allowAutoSave,
-                      onChanged: (automatic) =>
-                          setState(() => _allowAutoSave = automatic),
-                    ),
-                  );
-                },
-              ),
-            if (pending || problem != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 8,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          problem ?? '正在等待 ${_session.modelLabel} 回复…',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: problem == null
-                                    ? Theme.of(context).colorScheme.primary
-                                    : Theme.of(context).colorScheme.error,
-                              ),
-                        ),
-                      ),
-                    ),
-                    if (pending && _tasks.pending.isEmpty && _files.isEmpty)
-                      HyperIconAction(
-                        tooltip: '进度通知设置',
-                        onPressed: _notifications,
-                        icon: HyperIcon(
-                          _tasks.enabled
-                              ? Icons.notifications_active_outlined
-                              : Icons.notifications_outlined,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
+      ],
     );
   }
 
   Widget _header({bool compact = false}) {
     final scheme = Theme.of(context).colorScheme;
-    final connected = _session.connectionId != null;
-    final free = _session.pending == null;
+    final connected = _session.connected;
+    final free = _free;
     const caption = '模型供应商';
+    final narrow = compact || MediaQuery.sizeOf(context).width <= 375;
+    final gap = narrow ? 4.0 : 8.0;
     final surface = AppEntityTokens.fillFor(context).withValues(alpha: .80);
     return HyperBarTools(
       ink: scheme.onSurface,
       fill: surface,
       child: Row(
         children: [
+          if (!compact)
+            HyperIconAction(
+              tooltip: '进度通知设置',
+              onPressed: _notifications,
+              icon: const HyperIcon(Icons.notifications_outlined),
+            ),
+          if (!compact) const SizedBox(width: 6),
           HyperIconAction(
-            tooltip: '操作历史',
-            onPressed: free ? () => _rewind() : null,
-            icon: const HyperIcon(Icons.history_rounded),
+            tooltip: '按日期查找',
+            onPressed: _calendar,
+            icon: const HyperIcon(Icons.calendar_today_outlined),
           ),
-          SizedBox(width: compact ? 6 : 10),
+          SizedBox(width: gap),
           Expanded(
             child: Center(
               heightFactor: 1,
@@ -829,7 +450,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   backgroundColor: surface,
                   foregroundColor: scheme.onSurface,
                   padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 9 : 18,
+                    horizontal: narrow ? 6 : 12,
                     vertical: 10,
                   ),
                   radius: 24,
@@ -849,8 +470,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           const SizedBox(width: 8),
                         ],
                         const Text(caption),
-                        const SizedBox(width: 7),
-                        const HyperIcon(Icons.expand_more_rounded, size: 16),
+                        if (!narrow) ...[
+                          const SizedBox(width: 7),
+                          const HyperIcon(Icons.expand_more_rounded, size: 16),
+                        ],
                       ],
                     ),
                   ),
@@ -858,28 +481,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ),
             ),
           ),
-          SizedBox(width: compact ? 6 : 10),
-          HyperIconAction(
-            tooltip: '新对话',
-            onPressed: free ? _reset : null,
-            icon: const HyperIcon(Icons.edit_square),
+          SizedBox(width: gap),
+          SizedBox(
+            width: compact ? 80 : 102,
+            child: HyperAction(
+              tone: HyperTone.secondary,
+              onPressed: free ? _clear : null,
+              backgroundColor: surface,
+              foregroundColor: scheme.onSurface,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 6 : 10,
+                vertical: 10,
+              ),
+              radius: 24,
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('清除上下文'),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  String? _fileAction(String text) {
-    final request = IntakeRequest(text);
-    if (_files.isEmpty || !request.processesFiles) return null;
-    if (request.duplicatesOnly) return '仅检查重复';
-    if (request.previewOnly) return '只识别不保存';
-    if (_automatic(text)) return '识别并自动保存清晰单据';
-    return '识别并预览附件';
-  }
-
   Widget _composer(bool compact) {
-    final busy = _session.pending != null;
+    final busy = _session.busy;
     final colors = Theme.of(context).colorScheme;
     final lineStyle = Theme.of(
       context,
@@ -893,7 +520,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
             .ceilToDouble()
             .clamp(20.0, 44.0);
     return ListenableBuilder(
-      key: _composerKey,
       listenable: _inputFocus,
       builder: (context, child) => AnimatedContainer(
         duration: AppMotion.adaptive(context, AppMotion.standard),
@@ -929,7 +555,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           children: [
             HyperIconAction(
               tooltip: '添加图片或 PDF',
-              onPressed: _pick,
+              onPressed: _free ? _pick : null,
               tone: HyperToolTone.tonal,
               icon: const HyperIcon(Icons.add_rounded, size: 24),
             ),
@@ -956,19 +582,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
                   readOnly: busy,
-                  onChanged: (_) => _session.dismissProblem(),
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
                   autocorrect: false,
                   decoration: InputDecoration(
-                    hintText: switch ((_files.isEmpty, shortHint)) {
-                      (true, true) => '输入问题',
-                      (true, false) => '输入你的问题',
-                      (false, _) when _automatic('') =>
-                        shortHint ? '自动保存' : '自动保存或输入问题',
-                      (false, true) => '识别或提问',
-                      (false, false) => '可直接识别或输入问题',
-                    },
+                    hintText: shortHint
+                        ? '发消息'
+                        : _files.isEmpty
+                        ? '发消息'
+                        : '直接发送或补充要求',
                     isDense: true,
                     hintMaxLines: 1,
                     contentPadding: EdgeInsets.symmetric(
@@ -987,20 +609,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
               builder: (_, value, _) {
                 final text = value.text.trim();
                 final enabled = text.isNotEmpty || _files.isNotEmpty;
-                final (label, icon) = switch (busy ? null : _fileAction(text)) {
-                  _ when busy => ('停止等待', Icons.stop_rounded),
-                  final String action => (
-                    action,
-                    _automatic(text)
-                        ? Icons.check_rounded
-                        : Icons.document_scanner_outlined,
-                  ),
-                  null => ('发送文字', Icons.send_rounded),
-                };
+                final (label, icon) = busy
+                    ? ('停止', Icons.stop_rounded)
+                    : ('发送', Icons.arrow_upward_rounded);
                 return HyperIconAction(
                   tone: HyperToolTone.filled,
                   tooltip: label,
-                  onPressed: busy ? _session.stop : (enabled ? _send : null),
+                  onPressed: busy
+                      ? _session.stop
+                      : (enabled && _free ? () => _send() : null),
                   backgroundColor: colors.primary,
                   foregroundColor: colors.onPrimary,
                   disabledBackgroundColor: AppEntityTokens.subtleFillFor(
@@ -1019,7 +636,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (!ime && _revealAnswer) _revealAfterLayout();
     const composerSpacing = 4.0;
     final gap = ime ? 0.0 : GlassNavigationBar.gap + composerSpacing;
     final inset = ime
@@ -1048,14 +664,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
                   child: LayoutBuilder(
                     builder: (context, constraints) => ListenableBuilder(
-                      listenable: _updates,
+                      listenable: _session,
                       builder: (_, _) {
                         final height = constraints.maxHeight - inset;
                         final hasFeed =
-                            _session.turns.isNotEmpty ||
-                            _files.isNotEmpty ||
-                            _tasks.pending.isNotEmpty ||
-                            _tasks.links.isNotEmpty;
+                            _session.entries.isNotEmpty || _files.isNotEmpty;
                         final inline =
                             constraints.maxWidth >= 500 &&
                             MediaQuery.sizeOf(context).height < 480;
@@ -1071,7 +684,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                   children: [
                                     if (tools) ...[
                                       SizedBox(
-                                        width: constraints.maxWidth * .44,
+                                        width: constraints.maxWidth * .46,
                                         child: _header(compact: true),
                                       ),
                                       const SizedBox(width: 12),
@@ -1097,7 +710,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                               : GlassNavigationBar.scrollClearance(
                                                   context,
                                                 ),
-                                          wide: true,
                                         ),
                                       ),
                                     )

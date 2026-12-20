@@ -1,3 +1,4 @@
+import '../support/chat_fakes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
@@ -31,6 +32,7 @@ void main() {
               onDestinationSelected: (_) {},
               child: AssistantScreen(
                 adapter: adapter,
+                history: MemoryChat(),
                 pickFiles: () async => const [
                   AssistantAttachment('/cache/2026年白玉兰街餐饮发票.pdf'),
                   AssistantAttachment('/cache/外卖订单_021903.png'),
@@ -44,7 +46,7 @@ void main() {
       if (variant == LedgerGoldenVariants.androidCompactLightLarge) {
         await tester.tap(find.byTooltip('添加图片或 PDF'));
         await tester.pumpAndSettle();
-        expect(find.text('本机附件 · 2 份'), findsOneWidget);
+        expect(find.text('附件 · 2 份'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
       expect(
