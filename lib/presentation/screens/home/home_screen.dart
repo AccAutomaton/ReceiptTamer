@@ -167,6 +167,8 @@ class _HomeScroll extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paper = HyperCanvas.paper(context);
+    final dense =
+        maxDialSize != null && MediaQuery.sizeOf(context).width >= 480;
     return CustomScrollView(
       key: const ValueKey('home-scroll-view'),
       physics: const AlwaysScrollableScrollPhysics(
@@ -174,7 +176,7 @@ class _HomeScroll extends StatelessWidget {
       ),
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.only(top: top + 6),
+          padding: EdgeInsets.only(top: dense ? 0 : top + 6),
           sliver: SliverList.list(
             children: [
               _Overview(overview: overview, maxDialSize: maxDialSize),
@@ -182,7 +184,7 @@ class _HomeScroll extends StatelessWidget {
               Container(
                 padding: EdgeInsets.fromLTRB(
                   0,
-                  10,
+                  dense ? 0 : 10,
                   0,
                   GlassNavigationBar.scrollClearance(context),
                 ),
@@ -209,20 +211,26 @@ class _Overview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final split =
+        maxDialSize != null && MediaQuery.sizeOf(context).width >= 480;
+    final side = split && maxDialSize! < 196;
     final orders = _Total(
       key: const ValueKey('home-order-stat-column'),
+      compact: split,
       label: '订单总数',
       value: overview.orderCount,
       onTap: () => openFullLedger(context, MainDestination.orders),
     );
     final invoices = _Total(
       key: const ValueKey('home-invoice-stat-column'),
+      compact: split,
       label: '发票总数',
       value: overview.invoiceCount,
       onTap: () => openFullLedger(context, MainDestination.invoices),
     );
     final proof = _ExportTool(
       key: const ValueKey('home-meal-proof-action'),
+      compact: split,
       color: FeatureIcon.jade,
       label: '用餐证明导出',
       hint: '选择订单生成 PDF',
@@ -230,6 +238,7 @@ class _Overview extends StatelessWidget {
     );
     final invoice = _ExportTool(
       key: const ValueKey('home-invoice-export-action'),
+      compact: split,
       color: FeatureIcon.orange,
       label: '发票导出',
       hint: '选择发票生成 PDF',
@@ -239,26 +248,120 @@ class _Overview extends StatelessWidget {
     final scale = AppTypography.accessibilityScaleOf(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 600),
+        constraints: BoxConstraints(maxWidth: split ? 760 : 600),
         child: LayoutBuilder(
           key: const ValueKey('home-directory-card'),
           builder: (context, box) {
             final reflow =
                 box.maxWidth / scale < 332 &&
                 (maxDialSize == null || box.maxWidth < 432);
+            final double diameter;
+            if (split) {
+              // 留出一行最近订单和查看更多，矮屏把标题和店数移到弧表旁。
+              final target = side
+                  ? (box.maxWidth * .18).clamp(80.0, 120.0)
+                  : (box.maxWidth * .31).clamp(140.0, 214.0);
+              diameter = math.min(target, math.max(84.0, maxDialSize! - 48));
+            } else {
+              final target = reflow
+                  ? math.min(box.maxWidth, (168 * scale).clamp(164.0, 254.0))
+                  : (box.maxWidth * .47).clamp(156.0, 218.0);
+              diameter = math.min(maxDialSize ?? double.infinity, target);
+            }
             final dial = _PendingDial(
               key: const ValueKey('home-invoice-assistant-action'),
               count: overview.uninvoicedOrderCount,
               shops: overview.uninvoicedShopCount,
+              side: side,
               total: overview.orderCount,
-              diameter: math.min(
-                maxDialSize ?? double.infinity,
-                reflow
-                    ? math.min(box.maxWidth, (168 * scale).clamp(164.0, 254.0))
-                    : (box.maxWidth * .47).clamp(156.0, 218.0),
-              ),
+              diameter: diameter,
               onTap: () => context.push('/invoice-assistant'),
             );
+
+            final tools = Padding(
+              padding: split
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.symmetric(horizontal: 18),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: const MiuixSquircleBorder(cornerRadius: 25),
+                  color: AppPalette.isDark(context)
+                      ? const Color(0xCC292B30)
+                      : const Color(0xDFFFFFFF),
+                  shadows: const [
+                    BoxShadow(
+                      color: Color(0x11234C7F),
+                      blurRadius: 22,
+                      offset: Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: split ? 0 : 5),
+                  child: !split && box.maxWidth / scale < 258
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [proof, invoice],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(flex: split ? 6 : 5, child: proof),
+                            Container(
+                              width: 1,
+                              height: 28,
+                              color: Theme.of(
+                                context,
+                              ).dividerColor.withValues(alpha: .22),
+                            ),
+                            Expanded(flex: 5, child: invoice),
+                          ],
+                        ),
+                ),
+              ),
+            );
+            if (split) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    if (side)
+                      SizedBox(
+                        width: box.maxWidth * .37,
+                        child: MediaQuery.withClampedTextScaling(
+                          maxScaleFactor:
+                              ((box.maxWidth * .37 - diameter - 20) / 75).clamp(
+                                1.0,
+                                1.45,
+                              ),
+                          child: dial,
+                        ),
+                      )
+                    else
+                      dial,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: side
+                            ? 1.45
+                            : ((maxDialSize! - 106) / 56).clamp(1.0, 1.8),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: orders),
+                                Expanded(child: invoices),
+                              ],
+                            ),
+                            SizedBox(height: side ? 1 : 8),
+                            tools,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -280,45 +383,7 @@ class _Overview extends StatelessWidget {
                     ],
                   ),
                 const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: const MiuixSquircleBorder(cornerRadius: 25),
-                      color: AppPalette.isDark(context)
-                          ? const Color(0xCC292B30)
-                          : const Color(0xDFFFFFFF),
-                      shadows: const [
-                        BoxShadow(
-                          color: Color(0x11234C7F),
-                          blurRadius: 22,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: box.maxWidth / scale < 258
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [proof, invoice],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(child: proof),
-                                Container(
-                                  width: 1,
-                                  height: 28,
-                                  color: Theme.of(
-                                    context,
-                                  ).dividerColor.withValues(alpha: .22),
-                                ),
-                                Expanded(child: invoice),
-                              ],
-                            ),
-                    ),
-                  ),
-                ),
+                tools,
               ],
             );
           },
@@ -331,17 +396,37 @@ class _Overview extends StatelessWidget {
 class _Total extends StatelessWidget {
   const _Total({
     super.key,
+    required this.compact,
     required this.label,
     required this.value,
     required this.onTap,
   });
   final String label;
   final int value;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final caption = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(width: 2),
+        MiuixIcon(
+          vector: MiuixIcons.os4.chevronForward,
+          size: 12,
+          tint: scheme.onSurfaceVariant,
+        ),
+      ],
+    );
     return Semantics(
       label: '$label，$value',
       button: true,
@@ -351,42 +436,43 @@ class _Total extends StatelessWidget {
         onTap: onTap,
         scale: .94,
         borderRadius: BorderRadius.circular(24),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
-          child: Column(
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '$value',
-                  style: AppTypography.amount(context, fontSize: 28),
+        child: compact
+            ? SizedBox(
+                height: 48,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$value',
+                          style: AppTypography.amount(context, fontSize: 24),
+                        ),
+                        const SizedBox(width: 7),
+                        caption,
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              )
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+                child: Column(
                   children: [
-                    Text(
-                      label,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontSize: 13,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '$value',
+                        style: AppTypography.amount(context, fontSize: 28),
                       ),
                     ),
-                    const SizedBox(width: 2),
-                    MiuixIcon(
-                      vector: MiuixIcons.os4.chevronForward,
-                      size: 12,
-                      tint: scheme.onSurfaceVariant,
-                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(fit: BoxFit.scaleDown, child: caption),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -399,12 +485,14 @@ class _PendingDial extends StatelessWidget {
     required this.total,
     required this.shops,
     required this.diameter,
+    required this.side,
     required this.onTap,
   });
   final int count;
   final int total;
   final int shops;
   final double diameter;
+  final bool side;
   final VoidCallback onTap;
 
   @override
@@ -421,6 +509,71 @@ class _PendingDial extends StatelessWidget {
     final fraction = total == 0 ? 0.0 : (count / total).clamp(0.0, 1.0);
     final hint =
         '已关联 ${math.max(0, total - count)} 笔 · 待关联 ${(fraction * 100).round()}%';
+    final caption = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '待关联订单',
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(width: 2),
+        MiuixIcon(
+          vector: MiuixIcons.os4.chevronForward,
+          key: const ValueKey('home-assistant-action-mark'),
+          size: 14,
+          tint: scheme.onSurfaceVariant,
+        ),
+      ],
+    );
+    final value = Text(
+      '$count',
+      style: AppTypography.amount(
+        context,
+        fontSize: 56,
+      ).copyWith(height: 1.10, letterSpacing: -1.3),
+    );
+    final stores = Text(
+      '$shops 家店铺',
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+        fontSize: 13,
+      ),
+    );
+    final gauge = SizedBox.square(
+      dimension: diameter,
+      child: TweenAnimationBuilder<double>(
+        key: const ValueKey('home-pending-fraction'),
+        duration: AppMotion.adaptive(
+          context,
+          const Duration(milliseconds: 650),
+        ),
+        curve: Curves.easeOutCubic,
+        tween: Tween(begin: 0, end: fraction),
+        builder: (context, value, child) => CustomPaint(
+          painter: _FilingGauge(
+            value,
+            dark: AppPalette.isDark(context),
+            contrast: MediaQuery.highContrastOf(context),
+          ),
+          child: child,
+        ),
+
+        child: Center(
+          child: side
+              ? line(.62, .47, value)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    line(.50, .122, caption),
+                    line(.66, .323, value),
+                    line(.50, .122, stores),
+                  ],
+                ),
+        ),
+      ),
+    );
     return Semantics(
       label: '待关联订单，$shops 家店铺，$count 笔订单',
       button: true,
@@ -433,76 +586,25 @@ class _PendingDial extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(diameter / 2),
           scale: .96,
-          child: SizedBox.square(
-            dimension: diameter,
-            child: TweenAnimationBuilder<double>(
-              key: const ValueKey('home-pending-fraction'),
-              duration: AppMotion.adaptive(
-                context,
-                const Duration(milliseconds: 650),
-              ),
-              curve: Curves.easeOutCubic,
-              tween: Tween(begin: 0, end: fraction),
-              builder: (context, value, child) => CustomPaint(
-                painter: _FilingGauge(
-                  value,
-                  dark: AppPalette.isDark(context),
-                  contrast: MediaQuery.highContrastOf(context),
-                ),
-                child: child,
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          child: side
+              ? Row(
                   children: [
-                    line(
-                      .50,
-                      .122,
-                      Row(
+                    gauge,
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '待关联订单',
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(fontWeight: FontWeight.w500),
-                          ),
-                          const SizedBox(width: 2),
-                          MiuixIcon(
-                            vector: MiuixIcons.os4.chevronForward,
-                            key: const ValueKey('home-assistant-action-mark'),
-                            size: 14,
-                            tint: scheme.onSurfaceVariant,
-                          ),
+                          FittedBox(fit: BoxFit.scaleDown, child: caption),
+                          const SizedBox(height: 4),
+                          FittedBox(fit: BoxFit.scaleDown, child: stores),
                         ],
                       ),
                     ),
-                    line(
-                      .66,
-                      .323,
-                      Text(
-                        '$count',
-                        style: AppTypography.amount(
-                          context,
-                          fontSize: 56,
-                        ).copyWith(height: 1.10, letterSpacing: -1.3),
-                      ),
-                    ),
-                    line(
-                      .50,
-                      .122,
-                      Text(
-                        '$shops 家店铺',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
                   ],
-                ),
-              ),
-            ),
-          ),
+                )
+              : gauge,
         ),
       ),
     );
@@ -595,6 +697,7 @@ class _FilingGauge extends CustomPainter {
 class _ExportTool extends StatelessWidget {
   const _ExportTool({
     super.key,
+    required this.compact,
     required this.label,
     required this.hint,
     required this.color,
@@ -602,6 +705,7 @@ class _ExportTool extends StatelessWidget {
   });
   final String label;
   final String hint;
+  final bool compact;
   final Color color;
   final VoidCallback onTap;
 
@@ -622,11 +726,14 @@ class _ExportTool extends StatelessWidget {
           onTap: onTap,
           scale: .96,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 4,
+              vertical: 10,
+            ),
             child: LayoutBuilder(
               builder: (context, box) {
                 final em = MediaQuery.textScalerOf(context).scale(14);
-                if (box.maxWidth < em * 6 + 39) {
+                if (!compact && box.maxWidth < em * 6 + 39) {
                   return Column(
                     children: [icon, const SizedBox(height: 5), text],
                   );
@@ -634,9 +741,20 @@ class _ExportTool extends StatelessWidget {
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    icon,
-                    const SizedBox(width: 9),
-                    Flexible(child: text),
+                    if (compact)
+                      SizedBox(
+                        width: 24,
+                        height: 28,
+                        child: FittedBox(child: icon),
+                      )
+                    else
+                      icon,
+                    SizedBox(width: compact ? 6 : 9),
+                    Flexible(
+                      child: compact
+                          ? FittedBox(fit: BoxFit.scaleDown, child: text)
+                          : text,
+                    ),
                   ],
                 );
               },

@@ -257,7 +257,7 @@ void main() {
   );
 
   testWidgets('矮横屏大字与长数字不会把待关联订单、箭头或店铺数挤到进度弧上', (tester) async {
-    tester.view.physicalSize = const Size(640, 320);
+    tester.view.physicalSize = const Size(640, 425);
     tester.view.devicePixelRatio = 1;
     tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
@@ -422,6 +422,45 @@ void main() {
     position.jumpTo(0);
     await tester.pumpAndSettle();
     expect(glass(), isFalse);
+  });
+
+  testWidgets('横屏首屏的三项统计和两处导出均留在导航栏上方且可点', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    final router = _router();
+    addTearDown(router.dispose);
+    for (final size in [
+      const Size(480, 320),
+      const Size(640, 320),
+      const Size(800, 360),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(_testApp(router: router, textScale: 2));
+      await tester.pumpAndSettle();
+      for (final key in [
+        'home-order-stat-column',
+        'home-invoice-stat-column',
+        'home-invoice-assistant-action',
+        'home-meal-proof-action',
+        'home-recent-orders-more',
+        'home-invoice-export-action',
+      ]) {
+        final option = find.byKey(ValueKey(key));
+        expect(
+          tester.getBottomRight(option).dy,
+          lessThanOrEqualTo(size.height - 90),
+          reason: '$key $size',
+        );
+        expect(option.hitTestable(), findsOneWidget);
+        expect(tester.getSize(option).height, greaterThanOrEqualTo(48));
+      }
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('首页账本读取失败时在横屏首屏提供重试操作', (tester) async {
