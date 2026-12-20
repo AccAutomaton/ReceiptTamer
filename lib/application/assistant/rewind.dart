@@ -120,6 +120,14 @@ class RewindSelection {
     };
     if (refs.isEmpty) return;
     for (final entry in history) {
+      if (redo &&
+          entry.kind == 'link' &&
+          entry.active &&
+          !entry.manuallyChanged &&
+          !batches.contains(entry.batch) &&
+          entry.references.any(refs.contains)) {
+        occupied.add(entry);
+      }
       if (entry.active == redo ||
           included.contains(entry.seq) ||
           (entry.kind == 'link') == redo ||
@@ -138,9 +146,11 @@ class RewindSelection {
   final List<JournalEntry> entries;
   final together = <JournalEntry>[];
   final external = <JournalEntry>[];
+  final occupied = <JournalEntry>[];
   Iterable<JournalEntry> get protected =>
       entries.where((e) => e.manuallyChanged);
-  bool get blocked => external.isNotEmpty || protected.isNotEmpty;
+  bool get blocked =>
+      occupied.isNotEmpty || external.isNotEmpty || protected.isNotEmpty;
 }
 
 Map<String, List<JournalEntry>> journalBatches(List<JournalEntry> entries) {

@@ -134,6 +134,58 @@ void main() {
     expect(await count('orders'), 2);
     expect(await count('invoice_order_relations'), 2);
   });
+  test('发票换了另一组订单后不能混入旧关联，撤掉新组后可逐步恢复同批合票', () async {
+    await journal.commit(plan);
+    final links = (await journal.history())
+        .where((e) => e.kind == 'link')
+        .toList();
+    await journal.change(links, redo: false);
+    final prior = (await journal.history()).where((e) => !e.active).toList();
+    final replacement = JournalPlan(
+      snapshot: await journal.snapshot(),
+      branch: 'replacement',
+      turn: 1,
+      drafts: [await file(4, 5600)],
+      selected: {
+        1: PairChoice(
+          [PairItem(-1, '门店', 5600, date)],
+          100,
+          false,
+          0,
+          false,
+          0,
+        ),
+      },
+    );
+    await journal.commit(replacement);
+    final history = await journal.history();
+    final other = history.singleWhere((e) => e.kind == 'link' && e.active);
+    final preview = RewindSelection([prior.first], history, redo: true);
+    expect(preview.blocked, isTrue);
+    expect(preview.entries, [prior.first]);
+    expect(preview.occupied, [other]);
+    await expectLater(journal.change(prior, redo: true), conflict);
+    expect((await db.query('invoice_order_relations')).single['order_id'], 3);
+    await journal.change([other], redo: false);
+    final free = await journal.history();
+    final both = free.where((e) => e.kind == 'link').toList();
+    await expectLater(journal.change(both, redo: true), conflict);
+    expect(await count('invoice_order_relations'), 0);
+    for (final item in prior) {
+      final scope = RewindSelection(
+        [item],
+        await journal.history(),
+        redo: true,
+      );
+      expect(scope.blocked, isFalse);
+      await journal.change([item], redo: true);
+    }
+    expect(
+      (await db.query('invoice_order_relations')).map((row) => row['order_id']),
+      unorderedEquals([1, 2]),
+    );
+  });
+
   test('后续批次只撤销发票与两条关联，保留第一轮订单和无关人工录入', () async {
     final orders = await prepare(drafts.take(2).toList(), withLinks: false);
     await journal.commit(orders);

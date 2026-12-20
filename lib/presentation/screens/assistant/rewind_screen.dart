@@ -391,11 +391,28 @@ class _RewindScreenState extends State<RewindScreen> {
     return index < 0 ? '原请求 #${entry.turn}' : '第 ${index + 1} 轮';
   }
 
-  String _entryLabel(JournalEntry entry) =>
-      entry.manuallyChanged ? '原回执 · ${entry.label}' : entry.label;
+  Widget _entryLabel(
+    JournalEntry entry, {
+    TextStyle? style,
+    bool flagOriginal = true,
+  }) {
+    final protected = flagOriginal && entry.manuallyChanged;
+    final label = protected ? '原回执 · ${entry.label}' : entry.label;
+    if (entry.kind != 'link') return Text(label, style: style);
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Wrap(
+        spacing: 5,
+        children: [
+          if (protected) Text('原回执', style: style),
+          for (final part in entry.linkLabels) Text(part, style: style),
+        ],
+      ),
+    );
+  }
 
   String _batchTitle(List<JournalEntry> group) {
-    if (group.length == 1) return _entryLabel(group.single);
     int count(String kind) => group.where((e) => e.kind == kind).length;
     final orders = count('order'),
         bills = count('invoice'),
@@ -432,11 +449,14 @@ class _RewindScreenState extends State<RewindScreen> {
           key: ValueKey(first.batch),
           initiallyExpanded: _expanded[first.batch] ?? groups.length == 1,
           onExpansionChanged: (open) => _expanded[first.batch] = open,
-          title: Text(_batchTitle(group)),
+          title: group.length == 1
+              ? _entryLabel(first)
+              : Text(_batchTitle(group)),
           detail: Wrap(
             spacing: 12,
             children: [
-              Text('$day  $clock'),
+              Text(day),
+              Text(clock),
               if (active.isNotEmpty) Text('生效 ${active.length} 项'),
               if (inactive.isNotEmpty) Text('已撤销 ${inactive.length} 项'),
               if (group.any((e) => e.manuallyChanged)) const Text('含手动变更'),
@@ -491,12 +511,12 @@ class _RewindScreenState extends State<RewindScreen> {
 
   Widget _operation(JournalEntry entry, {bool single = false}) {
     final theme = Theme.of(context);
-    final label = Text(
-      single ? _origin(entry) : _entryLabel(entry),
-      style: theme.textTheme.bodyMedium?.copyWith(
-        color: entry.active ? null : theme.colorScheme.onSurfaceVariant,
-      ),
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: entry.active ? null : theme.colorScheme.onSurfaceVariant,
     );
+    final label = single
+        ? Text(_origin(entry), style: style)
+        : _entryLabel(entry, style: style);
     final action = HyperAction(
       tone: HyperTone.text,
       onPressed: () => _chooseOperations([entry], !entry.active),
@@ -559,6 +579,50 @@ class _RewindScreenState extends State<RewindScreen> {
     );
   }
 
+  Future<void> _openBatch(String batch) async {
+    if (_saving || ModalRoute.of(context)?.isCurrent != true) return;
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => RewindScreen(
+          session: widget.session,
+          journal: widget.journal,
+          batch: batch,
+          onRestore: widget.onRestore,
+          hasDraft: widget.hasDraft,
+          onNotifications: widget.onNotifications,
+          retainedFiles: widget.retainedFiles,
+        ),
+      ),
+    );
+    // A confirmed change invalidates the original preview. Propagate the
+    // result to the assistant instead of applying the blocked action.
+    if (mounted && result != null) Navigator.of(context).pop(result);
+  }
+
+  Iterable<Widget> _dependencies(List<JournalEntry> records) sync* {
+    for (final group in journalBatches(records).values) {
+      final first = group.first;
+      final day = DateFormatter.formatStorage(first.time);
+      final clock = TimeOfDay.fromDateTime(first.time).format(context);
+      yield Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          for (final value in [day, clock, _origin(first)])
+            Text(value, style: Theme.of(context).textTheme.bodySmall),
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => _openBatch(first.batch),
+            child: const Text('查看本批'),
+          ),
+        ],
+      );
+      for (final entry in group) {
+        yield _entryLabel(entry);
+      }
+    }
+  }
+
   Iterable<Widget> _confirmation() sync* {
     final history = _history ?? const <JournalEntry>[];
     final point = _point;
@@ -618,12 +682,16 @@ class _RewindScreenState extends State<RewindScreen> {
             Text('部分操作历史已不可用。', style: reason),
           if (scope.protected.isNotEmpty) ...[
             Text('手工修改受保护。以下是原回执。', style: reason),
-            for (final entry in scope.protected) Text(entry.label),
+            for (final entry in scope.protected)
+              _entryLabel(entry, flagOriginal: false),
+          ],
+          if (scope.occupied.isNotEmpty) ...[
+            Text('请先撤销以下关联，再重做原组合', style: reason),
+            ..._dependencies(scope.occupied),
           ],
           if (scope.external.isNotEmpty) ...[
             Text(_redo ? '请先重做其他批次的单据' : '请先撤销其他批次的关联', style: reason),
-            for (final entry in scope.external)
-              Text('${_origin(entry)} · ${entry.label}'),
+            ..._dependencies(scope.external),
           ],
           if (point != null) const Text('可切换到“仅对话”保留全部账目。'),
         ],
@@ -631,9 +699,12 @@ class _RewindScreenState extends State<RewindScreen> {
       final unchanged = entries.where((e) => !e.manuallyChanged);
       if (unchanged.isNotEmpty) {
         yield _previewGroup(
-          title: '一并保留的操作',
+          title: _redo ? '仍处于撤销状态' : '一并保留的操作',
           icon: Icons.history,
-          children: [for (final entry in unchanged) Text(entry.label)],
+          children: [
+            for (final entry in unchanged)
+              _entryLabel(entry, flagOriginal: false),
+          ],
         );
       }
       yield const SizedBox(height: 20);
@@ -657,7 +728,8 @@ class _RewindScreenState extends State<RewindScreen> {
           Text(
             '${_redo ? '重做' : '撤销'} ${entries.length} 项 · 单据和受管文件 ${entries.where((e) => e.kind != 'link').length} 份 · 关联 ${entries.where((e) => e.kind == 'link').length} 条',
           ),
-          for (final entry in requested) Text(entry.label),
+          for (final entry in requested)
+            _entryLabel(entry, flagOriginal: false),
           if (scope.together.isNotEmpty) ...[
             Text(
               _redo ? '同时恢复同批单据' : '同时解除同批关联',
@@ -665,7 +737,8 @@ class _RewindScreenState extends State<RewindScreen> {
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
-            for (final entry in scope.together) Text(entry.label),
+            for (final entry in scope.together)
+              _entryLabel(entry, flagOriginal: false),
           ],
         ],
       ],

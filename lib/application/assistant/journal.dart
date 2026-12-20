@@ -80,8 +80,12 @@ class JournalEntry {
       : active
       ? _row['image_path'] as String
       : _retained(root, op, _row['image_path'] as String).path;
+  List<String> get linkLabels => _link
+      ? ['发票 #${_payload["invoice"]}', '关联订单 #${_payload["order"]}']
+      : const [];
+
   String get label {
-    if (_link) return '发票 #${_payload["invoice"]} 关联订单 #${_payload["order"]}';
+    if (_link) return linkLabels.join(' ');
     final name = _row[_invoice ? 'seller_name' : 'shop_name'];
     final amount = _row[_invoice ? 'total_amount' : 'amount'] as num;
     return '${_invoice ? "发票" : "订单"} #$_id · $name ¥${amount.toStringAsFixed(2)}';

@@ -67,6 +67,18 @@ class _Entry extends Fake implements JournalEntry {
   Iterable<String> get references => ['o$seq'];
 }
 
+class _Link extends _Entry {
+  _Link(super.batch, super.seq, {super.active});
+  @override
+  String get kind => 'link';
+  @override
+  List<String> get linkLabels => ['发票 #20', '关联订单 #$seq'];
+  @override
+  String get label => linkLabels.join(' ');
+  @override
+  Iterable<String> get references => ['i20', 'o$seq'];
+}
+
 class _Journal extends AssistantJournal {
   List<_Entry> rows = [
     _Entry('other', 4),
@@ -295,6 +307,29 @@ void main() {
     await tap(tester, '确认回退');
     expect(journal.calls, hasLength(1));
     expect(restored, '整理 old');
+  });
+
+  testWidgets('重做冲突可打开占用批次，返回不修改，单独确认后不会自动重做旧关联', (tester) async {
+    journal.rows = [_Link('other', 4), _Link('old', 3, active: false)];
+    await preview(tester, receipt: true);
+    await tap(tester, '重做这一步');
+    expect(find.text('无法重做'), findsOneWidget);
+    expect(find.text('仍处于撤销状态'), findsOneWidget);
+    expect(find.text('确认重做'), findsNothing);
+    await tap(tester, '查看本批');
+    expect(find.text('关联订单 #4'), findsOneWidget);
+    expect(find.semantics.byLabel(RegExp('发票 #20 关联订单 #4')), findsOne);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('无法重做'), findsOneWidget);
+    expect(journal.calls, isEmpty);
+    await tap(tester, '查看本批');
+    await tap(tester, '撤销这一步');
+    expect(journal.calls, isEmpty);
+    await tap(tester, '确认撤销');
+    expect(journal.calls.single.$1, isFalse);
+    expect(journal.calls.single.$2, [4]);
+    expect(find.text('打开历史'), findsOneWidget);
   });
 
   testWidgets('取消回退仍在展开批次，长单据在大字屏可达', (tester) async {

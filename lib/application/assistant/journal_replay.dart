@@ -57,6 +57,7 @@ Future<void> _replay(
               order = entry._payload['order'] as int;
           if (redo) {
             if (await _has(tx, 'order_id', order)) throw _occupied;
+            await _checkInvoiceGroup(tx, bill, entry.batch);
             for (final (table, id) in [('invoices', bill), ('orders', order)]) {
               if ((await tx.query(
                 table,
@@ -146,6 +147,36 @@ Future<void> _replay(
     for (final op in files) {
       await _finishFile(db, root, op);
     }
+  }
+}
+
+/// A partially undone invoice may still have links from the same receipt.
+/// A different selection does not bump the manual version when the user
+/// confirmed it in the assistant, so check the actual links in this transaction.
+Future<void> _checkInvoiceGroup(
+  DatabaseExecutor tx,
+  int invoice,
+  String batch,
+) async {
+  final links = await tx.query(
+    _links,
+    columns: ['order_id'],
+    where: 'invoice_id=?',
+    whereArgs: [invoice],
+  );
+  if (links.isEmpty) return;
+  final siblings = <int>{};
+  for (final row in await tx.query(
+    _table,
+    columns: ['payload'],
+    where: "batch=? AND kind='link' AND active=1",
+    whereArgs: [batch],
+  )) {
+    final link = jsonDecode(row['payload'] as String) as Map;
+    if (link['invoice'] == invoice) siblings.add(link['order'] as int);
+  }
+  if (links.any((link) => !siblings.contains(link['order_id']))) {
+    throw _occupied;
   }
 }
 
