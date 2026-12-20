@@ -112,6 +112,47 @@ void main() {
     );
   }
 
+  test('撤销订单暂存逐笔金额依据，重做恢复，清除学习后旧预览也不能恢复依据', () async {
+    await learning.setAutoSave(true);
+    final docs = (await group(1)).take(2).toList();
+    await save(docs);
+    final before = await db.query('assistant_order_basis', orderBy: 'order_id');
+    expect(before, hasLength(2));
+    await journal.change(await journal.history(), redo: false);
+    expect(await db.query('assistant_order_basis'), isEmpty);
+    expect(await db.query('assistant_replay_basis'), hasLength(2));
+    expect((await learning.load()).hasLearning, isTrue);
+    final inactive = await journal.history();
+    await journal.change(inactive, redo: true);
+    expect(
+      await db.query('assistant_order_basis', orderBy: 'order_id'),
+      before,
+    );
+    expect(await db.query('assistant_replay_basis'), isEmpty);
+    await journal.change(await journal.history(), redo: false);
+    final shown = await journal.history();
+    await learning.clear();
+    expect((await learning.load()).hasLearning, isFalse);
+    await journal.change(shown, redo: true);
+    expect(await db.query('orders'), hasLength(2));
+    expect(await db.query('assistant_order_basis'), isEmpty);
+  });
+
+  test('单据回执到期后同步移除待重做依据，已生效订单不受影响', () async {
+    await learning.setAutoSave(true);
+    await save((await group(1)).take(2).toList());
+    await journal.change([(await journal.history()).first], redo: false);
+    expect(await db.query('assistant_replay_basis'), hasLength(1));
+    final later = AssistantJournal(
+      database: db,
+      directory: root,
+      clock: () => DateTime.now().add(const Duration(days: 31)),
+    );
+    await later.reconcile();
+    expect(await db.query('assistant_replay_basis'), isEmpty);
+    expect(await db.query('assistant_order_basis'), hasLength(1));
+  });
+
   test('自动保存被关闭、请求含糊或只读时不写，发票原文无法提升权限', () async {
     final docs = await group(0);
     expect(await journal.autoSaveEnabled(), isFalse);

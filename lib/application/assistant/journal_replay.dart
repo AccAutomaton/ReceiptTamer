@@ -86,6 +86,22 @@ Future<void> _replay(
               entry._row,
               conflictAlgorithm: ConflictAlgorithm.abort,
             );
+            if (!entry._invoice) {
+              // Read from the transaction, never from a previously opened
+              // history view. The user may have cleared all learning meanwhile.
+              await tx.rawInsert(
+                '''
+                INSERT INTO assistant_order_basis(order_id,delivery,billable,manual)
+                SELECT ?,delivery,billable,? FROM assistant_replay_basis WHERE seq=?
+              ''',
+                [entry._id, ref['o${entry._id}'], entry.seq],
+              );
+              await tx.delete(
+                'assistant_replay_basis',
+                where: 'seq=?',
+                whereArgs: [entry.seq],
+              );
+            }
           } else {
             if (rows.length != 1 ||
                 entry._row.entries.any((e) => rows.first[e.key] != e.value) ||
@@ -95,6 +111,16 @@ Future<void> _replay(
                   entry._id,
                 )) {
               throw _occupied;
+            }
+            if (!entry._invoice) {
+              await tx.rawInsert(
+                '''
+                INSERT INTO assistant_replay_basis(seq,delivery,billable)
+                SELECT ?,delivery,billable FROM assistant_order_basis
+                WHERE order_id=? AND manual=?
+              ''',
+                [entry.seq, entry._id, ref['o${entry._id}']],
+              );
             }
             await tx.delete(table, where: 'id=?', whereArgs: [entry._id]);
           }

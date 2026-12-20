@@ -64,6 +64,11 @@ abstract final class AssistantSchema {
     await db.execute('''CREATE TABLE IF NOT EXISTS assistant_order_basis (
       order_id INTEGER PRIMARY KEY, delivery INTEGER, billable INTEGER,
       manual INTEGER NOT NULL)''');
+    // Inactive orders stay out of matching. Their source amounts live only as
+    // long as the corresponding local undo record, or until learning is cleared.
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_replay_basis (
+      seq INTEGER PRIMARY KEY REFERENCES assistant_journal(seq) ON DELETE CASCADE,
+      delivery INTEGER, billable INTEGER)''');
     await db.execute(
       '''CREATE TABLE IF NOT EXISTS assistant_pending_links (
       batch TEXT NOT NULL, invoice_id INTEGER NOT NULL, PRIMARY KEY(batch,invoice_id))''',
@@ -114,6 +119,7 @@ abstract final class AssistantSchema {
     await db.delete('assistant_grants');
     await db.delete('assistant_learning');
     await db.delete('assistant_order_basis');
+    await db.delete('assistant_replay_basis');
   }
 
   static Future<String> identity(DatabaseExecutor db) async =>

@@ -533,6 +533,7 @@ void main() {
         for (final table in [
           'assistant_save',
           'assistant_order_basis',
+          'assistant_replay_basis',
           'assistant_learning',
           'assistant_grants',
           'assistant_pending_links',
@@ -1326,7 +1327,7 @@ Future<void> _addPrivateReceipt(Database db) async {
     'manual': 0,
     'billable': 2350,
   });
-  await db.insert('assistant_journal', {
+  final seq = await db.insert('assistant_journal', {
     'op': 'private',
     'batch': 'b',
     'branch': 'x',
@@ -1335,5 +1336,10 @@ Future<void> _addPrivateReceipt(Database db) async {
     'payload': 'SECRET_PREVIOUS_VALUE',
     'stamp': 'before',
     'at_ms': 1,
+  });
+  await db.insert('assistant_replay_basis', {
+    'seq': seq,
+    'delivery': 180,
+    'billable': 3330,
   });
 }

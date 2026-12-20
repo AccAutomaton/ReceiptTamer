@@ -381,7 +381,7 @@ class AssistantLearning {
         records.isNotEmpty ||
         sellers.any((seller) => seller.enabled) ||
         (await tx.rawQuery(
-          'SELECT 1 FROM assistant_order_basis LIMIT 1',
+          'SELECT 1 FROM assistant_order_basis UNION ALL SELECT 1 FROM assistant_replay_basis LIMIT 1',
         )).isNotEmpty;
     return LearningState(
       await canSave(tx),
