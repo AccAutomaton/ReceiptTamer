@@ -2,8 +2,8 @@
 
 `ledger_profile_test.dart` 使用 1,000 订单、500 发票、36 个月的脱敏内存仓库，驱动订单/
 发票连续滚动、反向滚动、分支切换和月份快速滚动，并从 Flutter `FrameTiming`
-计算 build/raster p90、p99 以及超过 16ms 的帧比例。被测页面保持 `ce04b3c` 的原始
-内容和交互，不把尚未接入页面的 DAO 分页能力写成 UI 功能。SQLite 查询性能由
+计算 build/raster p90、p99 以及超过 16ms 的帧比例。测试直接挂载当前订单和发票页面，仓库由内存夹具替换。
+SQLite 查询性能由
 `test/performance/ledger_sqlite_performance_test.dart` 的同规模真实表夹具单独约束。
 
 仅以下命令可生成认证结果：
