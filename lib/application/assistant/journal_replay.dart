@@ -5,8 +5,9 @@ Future<void> _replay(
   Directory root,
   List<JournalEntry> items,
   bool redo,
-  DateTime now,
-) async {
+  DateTime now, {
+  Future<void> Function(Transaction)? onReplayed,
+}) async {
   if (items.isEmpty || items.map((e) => e.seq).toSet().length != items.length) {
     throw _stale;
   }
@@ -19,7 +20,7 @@ Future<void> _replay(
       throw _stale;
     }
   }
-  final documents = items.where((e) => !e._link).toList();
+  final documents = items.where((e) => !e._link && !e._edit).toList();
   for (final entry in documents) {
     final active = entry._row['image_path'] as String;
     if (_target(root, entry.op, active).path != active) throw _stale;
@@ -52,12 +53,14 @@ Future<void> _replay(
           whereArgs: [entry.seq, entry.op, redo ? 0 : 1],
         );
         if (changed != 1) throw _stale;
-        if (entry._link) {
+        if (entry._edit) {
+          await _replayEdit(tx, entry, redo);
+        } else if (entry._link) {
           final bill = entry._payload['invoice'] as int,
               order = entry._payload['order'] as int;
-          if (redo) {
+          if (redo == (entry.kind == 'link')) {
             if (await _has(tx, 'order_id', order)) throw _occupied;
-            await _checkInvoiceGroup(tx, bill, entry.batch);
+            if (redo) await _checkInvoiceGroup(tx, bill, entry.batch);
             for (final (table, id) in [('invoices', bill), ('orders', order)]) {
               if ((await tx.query(
                 table,
@@ -139,6 +142,7 @@ Future<void> _replay(
           }
         }
       }
+      await onReplayed?.call(tx);
       await _syncOrderReminders(tx);
       await tx.update('assistant_state', {'applying': 0});
     });

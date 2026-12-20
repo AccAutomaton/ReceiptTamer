@@ -24,6 +24,7 @@ part 'journal_automation.dart';
 
 part 'journal_files.dart';
 part 'journal_replay.dart';
+part 'chat_history.dart';
 
 class JournalConflict implements Exception {
   const JournalConflict(this.message);
@@ -70,12 +71,13 @@ class JournalEntry {
   final DateTime time;
   final Directory root;
   final Map<String, dynamic> _payload, _stamp;
-  bool get _link => kind == 'link';
+  bool get _link => kind == 'link' || kind == 'unlink';
+  bool get _edit => kind == 'edit';
   bool get _invoice => kind == 'invoice';
   int get _id => _payload['id'] as int;
   String? get hash => _payload['hash'] as String?;
   Map<String, dynamic> get _row => _payload['row'] as Map<String, dynamic>;
-  String? get path => _link
+  String? get path => _link || _edit
       ? null
       : active
       ? _row['image_path'] as String
@@ -86,6 +88,7 @@ class JournalEntry {
 
   String get label {
     if (_link) return linkLabels.join(' ');
+    if (_edit) return _payload['label'] as String;
     final name = _row[_invoice ? 'seller_name' : 'shop_name'];
     final amount = _row[_invoice ? 'total_amount' : 'amount'] as num;
     return '${_invoice ? "发票" : "订单"} #$_id · $name ¥${amount.toStringAsFixed(2)}';
@@ -222,6 +225,7 @@ class AssistantJournal {
   Future<String> _commit(
     JournalPlan plan, {
     _AutoCommit? auto,
+    Future<void> Function(Transaction, int)? onInsert,
     bool Function()? cancelled,
   }) => LedgerCoordinator.run(() async {
     final db = await _db, root = await _root;
@@ -440,6 +444,7 @@ class AssistantJournal {
             orders,
           );
         }
+        if (onInsert != null) await onInsert(tx, ids.values.single);
         if (auto != null || plan.preselected.isNotEmpty) {
           await AssistantLearning.watchAutomatic(tx, {
             for (final e in selected.entries)

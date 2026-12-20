@@ -22,6 +22,11 @@ abstract final class AssistantSchema {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS assistant_by_batch ON assistant_journal(batch)',
     );
+    await db.execute(
+      '''CREATE TABLE IF NOT EXISTS assistant_timeline (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL,
+      kind TEXT NOT NULL, body TEXT NOT NULL, data TEXT NOT NULL, batch TEXT UNIQUE)''',
+    );
     await _learning(db);
     for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
       for (final action in ['INSERT', 'UPDATE', 'DELETE']) {
@@ -133,6 +138,7 @@ abstract final class AssistantSchema {
   static Future<void> reset(DatabaseExecutor db) async {
     await install(db);
     await clearLearning(db);
+    await db.delete('assistant_timeline');
     await db.delete('assistant_save');
     await db.delete('assistant_pending_links');
     await db.delete('assistant_replay_pending');
