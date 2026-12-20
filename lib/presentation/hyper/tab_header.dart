@@ -25,6 +25,7 @@ class TabHeader extends StatelessWidget {
   static const foldedHeight = 56.0;
   static const edge = MiuixTopAppBarDefaults.actionIconPadding;
   static const titleGap = 8.0;
+  static const bandOverhang = 14.0;
 
   static bool useInlineLayout(BuildContext context, Widget? controls) =>
       controls != null ||
@@ -71,7 +72,7 @@ class TabHeader extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
-          bottom: -14,
+          bottom: -bandOverhang,
           child: IgnorePointer(
             child: AnimatedOpacity(
               opacity: isContentScrolled ? 1 : 0,

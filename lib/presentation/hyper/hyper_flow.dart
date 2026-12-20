@@ -119,16 +119,19 @@ class _HyperFlowState extends State<HyperFlow> {
     final top = MediaQuery.paddingOf(context).top + barHeight;
     final solid = MediaQuery.highContrastOf(context);
 
-    final band = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      stops: [0, solid ? .86 : .73, 1],
-      colors: [
-        mi.colors.background.withValues(alpha: solid ? 1 : .90),
-        mi.colors.background.withValues(alpha: solid ? 1 : .74),
-        mi.colors.background.withValues(alpha: 0),
-      ],
-    );
+    final blur = !solid && !widget.pinContent;
+    final band = blur
+        ? MiuixGlassTopAppBarDefaults.bandBrush(mi.colors.background)
+        : LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0, solid ? .86 : .73, 1],
+            colors: [
+              mi.colors.background.withValues(alpha: solid ? 1 : .90),
+              mi.colors.background.withValues(alpha: solid ? 1 : .74),
+              mi.colors.background.withValues(alpha: 0),
+            ],
+          );
     final bar = ListenableBuilder(
       listenable: _behavior.state,
       builder: (context, _) {
@@ -140,16 +143,10 @@ class _HyperFlowState extends State<HyperFlow> {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            // Sample the page directly, outside the bar's mask
-            // layer. Only the overlapping title needs live blur.
-            if (scrolled && !solid && !widget.pinContent)
+            if (blur)
               Positioned.fill(
-                child: ClipRect(
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                    child: const ColoredBox(color: Colors.transparent),
-                  ),
-                ),
+                bottom: -TabHeader.bandOverhang,
+                child: IgnorePointer(child: _HeaderBlur(visible: scrolled)),
               ),
             if (widget.mainTab)
               TabHeader(
@@ -202,7 +199,7 @@ class _HyperFlowState extends State<HyperFlow> {
                           bandBlurRadius: 0,
                           largeTitleBlurRadius:
                               MediaQuery.disableAnimationsOf(context) ? 0 : 6,
-                          bandOverhang: 14,
+                          bandOverhang: TabHeader.bandOverhang,
                           bandBrush: band,
                         ),
                 ),
@@ -257,6 +254,68 @@ class _HyperFlowState extends State<HyperFlow> {
       ),
     );
   }
+}
+
+/// Fade the filtered pixels in the backdrop's own layer. A ShaderMask around
+/// BackdropFilter would put the page behind an empty intermediate layer.
+class _HeaderBlur extends StatelessWidget {
+  const _HeaderBlur({required this.visible});
+
+  final bool visible;
+  static final _blur = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: visible ? 1 : 0),
+      duration: AppMotion.adaptive(context, AppMotion.standard),
+      builder: (context, opacity, _) {
+        if (opacity == 0) return const SizedBox.shrink();
+        return ClipRect(
+          child: BackdropFilter(
+            filter: _blur,
+            child: CustomPaint(painter: _BlurMaskPainter(opacity)),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BlurMaskPainter extends CustomPainter {
+  const _BlurMaskPainter(this.opacity);
+
+  final double opacity;
+  static const _mask = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: [0, .61, .70, .78, .86, .94, 1],
+    colors: [
+      Color(0xFFFFFFFF),
+      Color(0xFFFFFFFF),
+      Color(0xDBFFFFFF),
+      Color(0x80FFFFFF),
+      Color(0x33FFFFFF),
+      Color(0x08FFFFFF),
+      Color(0x00FFFFFF),
+    ],
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Fill the entire clip, including its last physical pixel. An antialiased
+    // rect can leave a sliver of unmasked blur at fractional device scales.
+    canvas.drawPaint(
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..color = Colors.white.withValues(alpha: opacity)
+        ..shader = _mask.createShader(Offset.zero & size),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BlurMaskPainter oldDelegate) =>
+      oldDelegate.opacity != opacity;
 }
 
 class HyperRefresh extends StatefulWidget {

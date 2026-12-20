@@ -1,10 +1,93 @@
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_miuix/miuix.dart'
     show MiuixScrollBehaviorListener, MiuixIcons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
+import 'package:receipt_tamer/presentation/hyper/tab_header.dart';
 
 void main() {
+  testWidgets('滚动内容穿过顶栏下缘时逐渐清晰，不出现横向切线', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const boundary = ValueKey('header-contrast');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: boundary,
+          child: HyperFlow(
+            title: '首页',
+            mainTab: true,
+            content: (_, top) => ListView(
+              controller: scroll,
+              padding: EdgeInsets.only(top: top),
+              children: const [
+                SizedBox(
+                  height: 1400,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 80,
+                        child: ColoredBox(color: Colors.black),
+                      ),
+                      Expanded(child: ColoredBox(color: Colors.white)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    scroll.jumpTo(300);
+    await tester.pumpAndSettle();
+
+    // Contrast across a black/white seam reveals exactly where the backdrop
+    // stops blurring. Keep samples clear of the centred title.
+    final layer = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(boundary),
+    );
+    final edge = tester.getBottomLeft(find.byType(TabHeader)).dy;
+    for (final ratio in [1.0, 2.625]) {
+      final contrast = await tester.runAsync(() async {
+        final image = await layer.toImage(pixelRatio: ratio);
+        try {
+          final pixels = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          int red(int x, int y) => pixels.getUint8(4 * (image.width * y + x));
+          final x = (80 * ratio).round();
+          return [
+            for (
+              int y = ((edge - 24) * ratio).floor();
+              y <= (edge + 24) * ratio;
+              y++
+            )
+              red(x + 1, y) - red(x - 2, y),
+          ];
+        } finally {
+          image.dispose();
+        }
+      });
+      expect(contrast!.first, lessThan(40));
+      expect(contrast.last, greaterThan(245));
+      final steps = [
+        for (var i = 1; i < contrast.length; i++)
+          (contrast[i] - contrast[i - 1]).abs(),
+      ];
+      expect(
+        steps,
+        everyElement(lessThan(24 / ratio + 3)),
+        reason: 'pixel ratio $ratio',
+      );
+    }
+  });
+
   testWidgets('主页面在窄屏大字下保持同排，短屏切换与筛选栏是否固定无关', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;
