@@ -25,7 +25,12 @@ typedef ReceiptPdfContent = ({String path, int pages, String text});
 class PdfService {
   Future<ReceiptPdfContent> read(String path) => Isolate.run(() => _read(path));
 
-  static ReceiptPdfContent _read(String path) {
+  /// Validate the pages even when a damaged text layer prevents extraction.
+  Future<void> checkReadable(String path) => Isolate.run(() {
+    _read(path, extract: false);
+  });
+
+  static ReceiptPdfContent _read(String path, {bool extract = true}) {
     final file = File(path);
     if (!file.existsSync()) throw PdfReadFailure.missing;
     PdfDocument? document;
@@ -33,7 +38,9 @@ class PdfService {
       document = PdfDocument(inputBytes: file.readAsBytesSync());
       final pages = document.pages.count;
       if (pages < 1) throw PdfReadFailure.unreadable;
-      final text = PdfTextExtractor(document).extractText().trim();
+      final text = extract
+          ? PdfTextExtractor(document).extractText().trim()
+          : '';
       return (path: path, pages: pages, text: text);
     } on ArgumentError catch (error) {
       // Syncfusion reports protected files through ArgumentError.

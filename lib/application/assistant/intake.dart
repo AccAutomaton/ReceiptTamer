@@ -57,6 +57,7 @@ class IntakeDraft {
     this.sources = const {},
     this.warnings = const [],
     this.duplicates = const [],
+    this.originalReadable,
     this.requiresReview = false,
     this.multiple = false,
     this.checked = false,
@@ -78,12 +79,17 @@ class IntakeDraft {
   final Map<String, String> sources;
   final List<String> warnings;
   final List<IntakeDuplicate> duplicates;
+
+  /// Null for older drafts or when extracted evidence already proves readability.
+  final bool? originalReadable;
   final bool requiresReview;
   final bool multiple;
   final bool checked;
   final String? error;
 
   bool get isPdf => p.extension(path).toLowerCase() == '.pdf';
+  bool get canCorrect =>
+      !multiple && originalReadable != false && hash.isNotEmpty;
   bool get hasDuplicate => duplicates.isNotEmpty;
 
   List<String> get missing => [
@@ -99,7 +105,7 @@ class IntakeDraft {
       error == null &&
       !hasDuplicate &&
       !requiresReview &&
-      !multiple &&
+      canCorrect &&
       missing.isEmpty;
 
   IntakeDraft copyWith({
@@ -118,6 +124,7 @@ class IntakeDraft {
     Map<String, String>? sources,
     List<String>? warnings,
     List<IntakeDuplicate>? duplicates,
+    bool? originalReadable,
     bool? requiresReview,
     bool? multiple,
     bool? checked,
@@ -144,6 +151,7 @@ class IntakeDraft {
     sources: sources ?? this.sources,
     warnings: warnings ?? this.warnings,
     duplicates: duplicates ?? this.duplicates,
+    originalReadable: originalReadable ?? this.originalReadable,
     requiresReview: requiresReview ?? this.requiresReview,
     multiple: multiple ?? this.multiple,
     checked: checked ?? this.checked,
@@ -166,6 +174,7 @@ class IntakeDraft {
     'sources': sources,
     'warnings': warnings,
     'duplicates': duplicates.map((match) => match.toJson()).toList(),
+    if (originalReadable != null) 'originalReadable': originalReadable,
     'requiresReview': requiresReview,
     'multiple': multiple,
     'checked': checked,
@@ -191,6 +200,7 @@ class IntakeDraft {
       for (final row in json['duplicates'] as List? ?? [])
         IntakeDuplicate.fromJson(Map<String, dynamic>.from(row as Map)),
     ],
+    originalReadable: json['originalReadable'] as bool?,
     requiresReview: json['requiresReview'] == true,
     multiple: json['multiple'] == true,
     checked: json['checked'] == true,

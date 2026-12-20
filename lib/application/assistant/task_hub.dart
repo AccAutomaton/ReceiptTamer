@@ -411,7 +411,10 @@ class TaskHub extends ChangeNotifier {
             await progress('reading', rows.length);
             if (w.stopped) break;
             final old = prior[file.path];
-            final draft = old != null && old.error == null
+            final draft =
+                old != null &&
+                    (old.error == null ||
+                        old.originalReadable == false && old.hash.isNotEmpty)
                 ? old
                 : await _reader.read(file);
             if (w.stopped) break;

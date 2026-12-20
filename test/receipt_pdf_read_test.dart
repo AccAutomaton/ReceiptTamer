@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
+import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_reader.dart';
+import 'package:receipt_tamer/data/services/receipt_source.dart';
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/models/ocr_result.dart';
 import 'package:receipt_tamer/data/models/ocr_text_block.dart';
@@ -48,6 +50,10 @@ void main() {
   test('缺失、损坏、加密文件给出不同原因，助手保留手工入口', () async {
     final service = PdfService();
     await expectLater(service.read(file.path), throwsA(PdfReadFailure.missing));
+    expect(
+      await receiptSourceIssue(file.path, pdf: true),
+      ReceiptSourceIssue.missing,
+    );
     file.writeAsStringSync('not a PDF');
     await expectLater(
       service.read(file.path),
@@ -60,7 +66,50 @@ void main() {
     );
     final draft = await IntakeReader().read(AssistantAttachment(file.path));
     expect(draft.error, PdfReadFailure.encrypted.message);
+    expect(
+      await receiptSourceIssue(file.path, pdf: true),
+      ReceiptSourceIssue.encrypted,
+    );
+    expect(draft.canCorrect, isFalse);
+    expect(draft.originalReadable, isFalse);
+    final older = draft.copyWith(
+      checked: true,
+      requiresReview: false,
+      error: null,
+      amountCents: 1280,
+      date: DateTime(2026, 12, 17),
+      source: '手工核对',
+    );
+    expect(older.canSave, isFalse);
+    final json = older.toJson()..remove('originalReadable');
+    final rechecked = await IntakeReader().verifyOriginal(
+      IntakeDraft.fromJson(json),
+    );
+    expect(rechecked.error, PdfReadFailure.encrypted.message);
+    expect(rechecked.amountCents, 1280);
+    expect(rechecked.canSave, isFalse);
+    expect(IntakeDraft.fromJson(rechecked.toJson()).canCorrect, isFalse);
     expect(draft.requiresReview, isTrue);
+  });
+
+  test('单页扫描件可手工补录，损坏的原图不能只补金额后入库', () async {
+    writePdf();
+    final draft = await IntakeReader(
+      pdfService: _Scanner(),
+      ocr: _TextOnlyOcr(),
+    ).read(AssistantAttachment(file.path));
+    expect(draft.error, contains('提取文字'));
+    expect(draft.originalReadable, isTrue);
+    expect(draft.canCorrect, isTrue);
+    file.writeAsStringSync('not a valid document');
+    expect(
+      await receiptSourceIssue(file.path, pdf: true),
+      ReceiptSourceIssue.document,
+    );
+    expect(
+      await receiptSourceIssue(file.path, pdf: false),
+      ReceiptSourceIssue.image,
+    );
   });
 
   test('不足 20 字的原文不需要图片识别，预读结果可直接交给所选文字模型', () async {
@@ -138,6 +187,9 @@ class _TextOnlyOcr extends OcrService {
   @override
   final _TextModel llmService = _TextModel();
   int initializations = 0;
+
+  @override
+  Future<bool> waitForInitialization() async => false;
   @override
   Future<bool> initialize() async {
     initializations++;

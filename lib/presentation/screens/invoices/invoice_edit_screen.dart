@@ -367,6 +367,16 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         _isLoading = true;
       });
 
+      if (_filePath != _loadedInvoice?.imagePath &&
+          !await ReceiptEditor.confirmSource(
+            context,
+            path: _filePath!,
+            pdf: _isPdf,
+            choose: _pickFile,
+          )) {
+        return;
+      }
+      if (!mounted) return;
       final revision = LedgerCoordinator.revision;
       final duplicateReport = await _duplicateDetectionService.checkInvoice(
         attachmentPath: _filePath!,

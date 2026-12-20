@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
+import 'package:receipt_tamer/data/services/receipt_source.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
@@ -57,6 +58,43 @@ class ReceiptEditor extends StatelessWidget {
   final Widget? original;
   final Widget? relations;
   final List<Widget> fields;
+
+  /// A manual transcription can still be useful without a printable original.
+  /// Make that choice explicit and preserve all fields on replacement.
+  static Future<bool> confirmSource(
+    BuildContext context, {
+    required String path,
+    required bool pdf,
+    required Future<void> Function() choose,
+  }) async {
+    final problem = await receiptSourceIssue(path, pdf: pdf);
+    if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+      return false;
+    }
+    if (problem == null) return true;
+    final missing = problem == ReceiptSourceIssue.missing;
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => GlassAlertDialog(
+        title: Text(missing ? '原件不可用' : '原件可能无法导出'),
+        scrollable: true,
+        content: Text('${problem.message}。\n更换原件会保留已填内容。'),
+        actions: [
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => Navigator.pop(dialog, missing ? null : true),
+            child: Text(missing ? '取消' : '仍然保存'),
+          ),
+          HyperAction(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('重新选择'),
+          ),
+        ],
+      ),
+    );
+    if (keep == false && context.mounted) await choose();
+    return keep == true;
+  }
 
   static bool validate(GlobalKey<FormState> key) {
     final form = key.currentState;

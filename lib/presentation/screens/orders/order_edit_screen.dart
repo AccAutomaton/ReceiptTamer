@@ -234,6 +234,16 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         _isLoading = true;
       });
 
+      if (_imagePath != _loadedOrder?.imagePath &&
+          !await ReceiptEditor.confirmSource(
+            context,
+            path: _imagePath!,
+            pdf: false,
+            choose: _pickImage,
+          )) {
+        return;
+      }
+      if (!mounted) return;
       final revision = LedgerCoordinator.revision;
       final duplicateReport = await _duplicateDetectionService.checkOrder(
         attachmentPath: _imagePath!,

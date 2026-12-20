@@ -120,6 +120,26 @@ void main() {
     expect(manual, [file]);
   });
 
+  testWidgets('打不开的原件保留手工入口和故障提示，重试不丢手填数据', (tester) async {
+    reader.respond = () async =>
+        order.copyWith(originalReadable: false, error: '原件打不开');
+    await open(tester);
+    expect(find.text('原件打不开'), findsOneWidget);
+    expect(find.text('核对字段'), findsNothing);
+    expect(find.text('模型补全'), findsNothing);
+    expect(find.text('原件与手工录入'), findsOneWidget);
+    reader.respond = () async => order.copyWith(
+      originalReadable: false,
+      amountCents: null,
+      error: '重试失败',
+    );
+    await tester.tap(find.text('重试识别'));
+    await tester.pumpAndSettle();
+    expect(changes.single.amountCents, 1800);
+    expect(changes.single.canSave, isFalse);
+    expect(find.text('重试失败'), findsOneWidget);
+  });
+
   testWidgets('单据补全授权展示当前供应商和模型，纯文字配置不提供原图入口', (tester) async {
     reader.respond = () async => order.copyWith(evidence: '实付 18.00');
     await open(tester);

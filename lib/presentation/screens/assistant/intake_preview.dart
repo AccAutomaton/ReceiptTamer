@@ -110,7 +110,14 @@ class _IntakePreviewState extends State<IntakePreview>
           setState(() => _progress = '本机识别 ${i + 1}/${files.length}');
           final draft = await _reader.read(file);
           if (operation.isCompleted) return;
-          _drafts[file.path] = draft;
+          final old = _drafts[file.path];
+          _drafts[file.path] =
+              old != null &&
+                  old.originalReadable == false &&
+                  old.hash == draft.hash &&
+                  draft.originalReadable == false
+              ? old.copyWith(error: draft.error)
+              : draft;
         }
         rows.add(_drafts[file.path]!);
       }
@@ -339,7 +346,7 @@ class _PreviewCard extends StatelessWidget {
         : AssistantAttachment(draft.path).name;
     final warnings = [
       if (draft.error != null) draft.error!,
-      if (draft.missing.isNotEmpty && draft.hash.isNotEmpty)
+      if (draft.missing.isNotEmpty && draft.canCorrect)
         '待补充${draft.missing.join('、')}',
       ...draft.warnings,
     ];
@@ -394,13 +401,13 @@ class _PreviewCard extends StatelessWidget {
           Wrap(
             spacing: 4,
             children: [
-              if (!draft.multiple && draft.hash.isNotEmpty)
+              if (draft.canCorrect)
                 HyperAction(
                   tone: HyperTone.text,
                   onPressed: busy ? null : onEdit,
                   child: const Text('核对字段'),
                 ),
-              if (!draft.multiple && draft.hash.isNotEmpty)
+              if (draft.canCorrect)
                 HyperAction(
                   tone: HyperTone.text,
                   onPressed: busy ? null : onSuggest,

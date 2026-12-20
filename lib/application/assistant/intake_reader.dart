@@ -12,6 +12,7 @@ import 'package:receipt_tamer/data/services/llm_config_service.dart';
 import 'package:receipt_tamer/data/services/llm_prompt_service.dart';
 import 'package:receipt_tamer/data/services/ocr_service.dart';
 import 'package:receipt_tamer/data/services/pdf_service.dart';
+import 'package:receipt_tamer/data/services/receipt_source.dart';
 
 import 'assistant_attachment.dart';
 import 'intake.dart';
@@ -73,19 +74,25 @@ class IntakeReader {
         source: source,
       );
     } catch (error) {
+      final issue = switch (error) {
+        _ when hash.isEmpty => ReceiptSourceIssue.missing,
+        PdfReadFailure.encrypted => ReceiptSourceIssue.encrypted,
+        _ => await receiptSourceIssue(file.path, pdf: file.isPdf),
+      };
       return IntakeDraft(
         path: file.path,
         hash: hash,
         isInvoice: file.isPdf,
         multiple: pages > 1,
         requiresReview: true,
-        error: error is PdfReadFailure
-            ? error.message
-            : pages > 1
-            ? '多页 PDF 需要拆分或核对，请走手工录入'
-            : hash.isEmpty
-            ? '文件不可用，请重新选择'
-            : '未能提取文字，可重试或手工核对',
+        originalReadable: issue == null,
+        error:
+            issue?.message ??
+            (error is PdfReadFailure && error != PdfReadFailure.unreadable
+                ? error.message
+                : pages > 1
+                ? '多页 PDF 需要拆分或核对，请走手工录入'
+                : '未能提取文字，可重试或手工核对'),
       );
     }
   }
@@ -102,11 +109,31 @@ class IntakeReader {
     bool Function()? stopped,
   }) async {
     if (!drafts.any((draft) => draft.hash.isNotEmpty)) return drafts;
+    // Older hand-edited drafts could have lost the original read error.
+    final verified = <IntakeDraft>[];
+    for (final draft in drafts) {
+      if (stopped?.call() == true) return const [];
+      verified.add(await verifyOriginal(draft));
+    }
     return IntakeDuplicates().check(
-      drafts,
+      verified,
       orders: await _orders.getAll(),
       invoices: await _invoices.getAll(),
       stopped: stopped,
+    );
+  }
+
+  Future<IntakeDraft> verifyOriginal(IntakeDraft draft) async {
+    if (draft.originalReadable != null ||
+        draft.hash.isEmpty ||
+        draft.evidence.isNotEmpty) {
+      return draft;
+    }
+    final issue = await receiptSourceIssue(draft.path, pdf: draft.isPdf);
+    return draft.copyWith(
+      originalReadable: issue == null,
+      error: issue?.message ?? draft.error,
+      requiresReview: issue != null || draft.requiresReview,
     );
   }
 
@@ -131,7 +158,7 @@ class IntakeReader {
     ModelProviderConfig? approvedProvider,
     Future<void>? cancelSignal,
   }) async {
-    if (!consented || draft.hash.isEmpty || draft.multiple) {
+    if (!consented || !draft.canCorrect) {
       throw StateError('未授权');
     }
     final image = model == IntakeModel.cloudImage;
