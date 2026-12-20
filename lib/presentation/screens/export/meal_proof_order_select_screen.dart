@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
+import 'package:receipt_tamer/presentation/screens/export/quick_export_review.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -406,33 +407,56 @@ class _MealProofOrderSelectScreenState
       onSelectAll: _selectAll,
       onInvert: _invertSelection,
       onClear: _clearSelection,
+      onReview: _reviewSelection,
       remark: _remarkContent,
       onRemark: (next) => setState(() => _remarkContent = next),
       onExport: _confirmAndExport,
       itemCount: _orders.length,
-      itemBuilder: (context, index) {
-        final item = _orders[index];
-        final id = item.id;
-        final rawDate = item.orderDate;
-        final parsed = DateTime.tryParse(rawDate ?? '');
-        final date = parsed == null
-            ? rawDate ?? '-'
-            : DateFormatter.formatDisplay(parsed);
-        final meal = DateFormatter.mealTimeToDisplayName(
-          DateFormatter.mealTimeFromString(item.mealTime),
-        );
-        return ReceiptSelectionRow(
-          compact: QuickExportView.splitLayout(context),
-          name: item.shopName.isEmpty ? '未命名店铺' : item.shopName,
-          number: item.orderNumber,
-          date: '$date  $meal',
-          amount: item.amount,
-          selected: _selection.containsId(id),
-          onSelect: id == null ? null : () => _toggleSelection(item),
-          detailsLabel: '查看订单详情',
-          onDetails: () => _openDetail(id),
-        );
-      },
+      itemBuilder: (context, index) => _row(_orders[index]),
+    );
+  }
+
+  Future<void> _reviewSelection() async {
+    final id = await reviewQuickExport(
+      context,
+      name: '订单',
+      unit: '笔',
+      selection: _selection,
+      visible: _orders.map((item) => item.id).toSet(),
+      amount: (item) => item.amount,
+      toggle: _toggleSelection,
+      row: (item, hidden, select, details) =>
+          _row(item, hidden: hidden, select: select, details: details),
+    );
+    if (mounted && id != null) await _openDetail(id);
+  }
+
+  Widget _row(
+    Order item, {
+    bool hidden = false,
+    VoidCallback? select,
+    VoidCallback? details,
+  }) {
+    final id = item.id;
+    final rawDate = item.orderDate;
+    final parsed = DateTime.tryParse(rawDate ?? '');
+    final date = parsed == null
+        ? rawDate ?? '-'
+        : DateFormatter.formatDisplay(parsed);
+    final meal = DateFormatter.mealTimeToDisplayName(
+      DateFormatter.mealTimeFromString(item.mealTime),
+    );
+    return ReceiptSelectionRow(
+      compact: QuickExportView.splitLayout(context),
+      name: item.shopName.isEmpty ? '未命名店铺' : item.shopName,
+      number: item.orderNumber,
+      date: '$date  $meal',
+      amount: item.amount,
+      relation: hidden ? '筛选外' : null,
+      selected: _selection.containsId(id),
+      onSelect: id == null ? null : select ?? () => _toggleSelection(item),
+      detailsLabel: '查看订单详情',
+      onDetails: details ?? () => _openDetail(id),
     );
   }
 }

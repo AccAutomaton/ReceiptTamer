@@ -184,6 +184,26 @@ void main() {
     });
   }
 
+  testWidgets('核对过程中账本改动，失效的清单失去详情和勾选操作', (tester) async {
+    await _pump(
+      tester,
+      const InvoiceQuickSelectScreen(),
+      LedgerGoldenVariants.androidRegularLight,
+    );
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已选 12 张'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选发票 12 张').hitTestable(), findsOneWidget);
+    LedgerCoordinator.didChange();
+    await tester.pumpAndSettle();
+    expect(find.text('已选发票 12 张'), findsNothing);
+    await tester.tap(find.text('账本已更新，重新核对'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 12 张').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('快捷导出发票遇到缺件可以核对单据，取消后保留选择', (tester) async {
     await _pump(
       tester,
@@ -242,6 +262,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(invoice ? '筛选外 6 张' : '筛选外 2 笔'), findsOneWidget);
       expect(find.text('导出$title').hitTestable(), findsOneWidget);
+      await tester.tap(find.text(invoice ? '筛选外 6 张' : '筛选外 2 笔'));
+      await tester.pumpAndSettle();
+      expect(find.text('筛选外').first, findsOneWidget);
+      expect(
+        find.text(invoice ? '已选发票 12 张' : '已选订单 3 笔').hitTestable(),
+        findsOneWidget,
+      );
+      final hidden = find.text(invoice ? '¥13.50' : '¥85.84').last;
+      await tester.tap(hidden);
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '已选发票 11 张' : '已选订单 2 笔'), findsOneWidget);
+      await tester.tap(hidden);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('关闭').last);
+      await tester.pumpAndSettle();
+      expect(find.text(invoice ? '筛选外 6 张' : '筛选外 2 笔'), findsOneWidget);
       await tester.tap(find.text('添加备注'));
       await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 214);

@@ -7,6 +7,7 @@ class PersistentSelection<T> {
   final Map<int, T> _itemsById = <int, T>{};
 
   Set<int> get ids => Set<int>.unmodifiable(_itemsById.keys);
+  List<MapEntry<int, T>> get entries => List.unmodifiable(_itemsById.entries);
   int get length => _itemsById.length;
   bool get isEmpty => _itemsById.isEmpty;
   bool get isNotEmpty => _itemsById.isNotEmpty;

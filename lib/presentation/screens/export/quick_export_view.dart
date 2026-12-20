@@ -41,6 +41,7 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
     required this.onSelectAll,
     required this.onInvert,
     required this.onClear,
+    required this.onReview,
     required this.onExport,
     required this.remark,
     required this.onRemark,
@@ -64,7 +65,7 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
   final IndexedWidgetBuilder itemBuilder;
   final ({int total, int count, int hidden, double amount, String unit})
   selection;
-  final VoidCallback onSelectAll, onInvert, onClear, onExport;
+  final VoidCallback onSelectAll, onInvert, onClear, onReview, onExport;
   final String? remark;
   final ValueChanged<String?> onRemark;
   final bool showTime;
@@ -434,11 +435,48 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = selection.count > 0;
     final label = '已选 ${selection.count} ${selection.unit}';
+    final ready = selected && !exporting && !loading && !failed;
+    Widget review(Widget child) => !ready
+        ? child
+        : Semantics(
+            button: true,
+            onTap: onReview,
+            label: [
+              label,
+              if (selection.hidden > 0)
+                '筛选外 ${selection.hidden} ${selection.unit}',
+              '合计 ${DateFormatter.formatAmount(selection.amount)}',
+            ].join('，'),
+            hint: '查看已选$recordName',
+            excludeSemantics: true,
+            child: HyperPress(
+              onTap: onReview,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  heightFactor: 1,
+                  child: child,
+                ),
+              ),
+            ),
+          );
     final count = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: theme.textTheme.bodySmall),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: theme.textTheme.bodySmall),
+            if (ready)
+              HyperIcon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 20,
+                color: theme.colorScheme.primary,
+              ),
+          ],
+        ),
         if (!loading && selection.hidden > 0)
           Text(
             '筛选外 ${selection.hidden} ${selection.unit}',
@@ -457,23 +495,24 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
         ),
       ),
     );
-    final ready = selected && !exporting && !loading && !failed;
     if (split) {
       return Row(
         children: [
           Expanded(
             flex: 6,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height < 350 ? 48 : 80,
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [count, amount],
+            child: review(
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height < 350 ? 48 : 80,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [count, amount],
+                  ),
                 ),
               ),
             ),
@@ -518,20 +557,28 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Flexible(
-                    flex: 2,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: count,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
-                    flex: 3,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: amount,
+                    child: review(
+                      Row(
+                        children: [
+                          Flexible(
+                            flex: 2,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: count,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 3,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: amount,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (selected) clear,
@@ -545,10 +592,12 @@ class QuickExportView<T extends Enum> extends StatelessWidget {
         return Row(
           children: [
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [count, const SizedBox(height: 2), amount],
+              child: review(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [count, const SizedBox(height: 2), amount],
+                ),
               ),
             ),
             if (selected) clear,

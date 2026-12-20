@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
+import 'package:receipt_tamer/presentation/screens/export/quick_export_review.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -440,34 +441,60 @@ class _InvoiceQuickSelectScreenState
       onSelectAll: _selectAll,
       onInvert: _invertSelection,
       onClear: _clearSelection,
+      onReview: _reviewSelection,
       remark: _remarkContent,
       onRemark: (next) => setState(() => _remarkContent = next),
       showTime: _showTimeLabel,
       onToggleTime: () => setState(() => _showTimeLabel = !_showTimeLabel),
       onExport: _confirmAndExport,
       itemCount: _invoices.length,
-      itemBuilder: (context, index) {
-        final item = _invoices[index];
-        final id = item.id;
-        final rawDate = item.invoiceDate;
-        final parsed = DateTime.tryParse(rawDate ?? '');
-        final date = parsed == null
-            ? rawDate ?? '-'
-            : DateFormatter.formatDisplay(parsed);
-        final count = _invoiceOrderCounts[id] ?? 0;
-        return ReceiptSelectionRow(
-          compact: QuickExportView.splitLayout(context),
-          name: item.sellerName.isEmpty ? '未命名店铺' : item.sellerName,
-          number: item.invoiceNumber,
-          date: date,
-          amount: item.totalAmount,
-          relation: count > 0 ? '已关联 $count 笔订单' : '未关联订单',
-          selected: _selection.containsId(id),
-          onSelect: id == null ? null : () => _toggleSelection(item),
-          detailsLabel: '查看发票详情',
-          onDetails: () => _openDetail(id),
-        );
-      },
+      itemBuilder: (context, index) => _row(_invoices[index]),
+    );
+  }
+
+  Future<void> _reviewSelection() async {
+    final id = await reviewQuickExport(
+      context,
+      name: '发票',
+      unit: '张',
+      selection: _selection,
+      visible: _invoices.map((item) => item.id).toSet(),
+      amount: (item) => item.totalAmount,
+      toggle: _toggleSelection,
+      row: (item, hidden, select, details) =>
+          _row(item, hidden: hidden, select: select, details: details),
+    );
+    if (mounted && id != null) await _openDetail(id);
+  }
+
+  Widget _row(
+    Invoice item, {
+    bool hidden = false,
+    VoidCallback? select,
+    VoidCallback? details,
+  }) {
+    final id = item.id;
+    final rawDate = item.invoiceDate;
+    final parsed = DateTime.tryParse(rawDate ?? '');
+    final date = parsed == null
+        ? rawDate ?? '-'
+        : DateFormatter.formatDisplay(parsed);
+    final count = _invoiceOrderCounts[id] ?? 0;
+    return ReceiptSelectionRow(
+      compact: QuickExportView.splitLayout(context),
+      name: item.sellerName.isEmpty ? '未命名店铺' : item.sellerName,
+      number: item.invoiceNumber,
+      date: date,
+      amount: item.totalAmount,
+      relation: hidden
+          ? '筛选外'
+          : count > 0
+          ? '已关联 $count 笔订单'
+          : '未关联订单',
+      selected: _selection.containsId(id),
+      onSelect: id == null ? null : select ?? () => _toggleSelection(item),
+      detailsLabel: '查看发票详情',
+      onDetails: details ?? () => _openDetail(id),
     );
   }
 }
