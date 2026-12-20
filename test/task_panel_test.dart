@@ -12,9 +12,17 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 
 class _Task extends Fake implements AssistantTask {
-  _Task(this.id, this.phase, {this.generation = 1, this.request = ''});
+  _Task(
+    this.id,
+    this.phase, {
+    this.generation = 1,
+    this.request = '',
+    this.deferredOrders = false,
+  });
   @override
   final String request;
+  @override
+  final bool deferredOrders;
   @override
   final String id;
   @override
@@ -185,6 +193,17 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('仅存票后的订单余件可单独核对，不能误报发票', (tester) async {
+    hub.pending.add(
+      _Task('order', 'waiting', request: '只保存发票', deferredOrders: true),
+    );
+    await open(tester, scale: 1.9);
+    expect(find.text('待核对订单'), findsOneWidget);
+    expect(find.text('核对订单'), findsOneWidget);
+    expect(find.text('待核对发票'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('只读任务显示结果而非保存提醒，保留快捷操作，新增附件紧邻输入框', (tester) async {
     hub.pending.addAll([

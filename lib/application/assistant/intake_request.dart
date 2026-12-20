@@ -11,7 +11,7 @@ class IntakeRequest {
   static final _duplicates = RegExp('(?:只|仅)(?:查重|检查重复)');
   static final _preview = RegExp('只看|预览|先看|别保存|不要保存|不入库|先不存|只识别|仅识别|不要入库|不保存');
   static final _review = RegExp(
-    '查重|检查重复|识别|入库|保存|存票|配对|匹配|整理附件|(?:^|[^未已待])关联订单',
+    '核对剩余订单|查重|检查重复|识别|入库|保存|存票|配对|匹配|整理附件|(?:^|[^未已待])关联订单',
   );
 
   bool get onlyInvoices => _invoices.hasMatch(text);

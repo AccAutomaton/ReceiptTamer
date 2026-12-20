@@ -31,6 +31,7 @@ class IntakePreview extends StatefulWidget {
     required this.onManual,
     this.initialDrafts = const [],
     this.duplicatesOnly = false,
+    this.onlyInvoices = false,
     this.refresh = 0,
     this.reader,
   });
@@ -39,7 +40,7 @@ class IntakePreview extends StatefulWidget {
 
   /// Results already checked by TaskHub for this visit.
   final List<IntakeDraft> initialDrafts;
-  final bool duplicatesOnly;
+  final bool duplicatesOnly, onlyInvoices;
   final int refresh;
   final ValueChanged<List<IntakeDraft>> onChanged;
   final ValueChanged<AssistantAttachment> onManual;
@@ -368,6 +369,7 @@ class _IntakePreviewState extends State<IntakePreview>
             key: ValueKey(file.path),
             index: index,
             draft: draft,
+            deferred: widget.onlyInvoices && !draft.isInvoice,
             busy: busy,
             onMatch: _openMatch,
             onManual: () => widget.onManual(file),
@@ -386,6 +388,7 @@ class _PreviewCard extends StatelessWidget {
     required this.index,
     required this.draft,
     required this.busy,
+    required this.deferred,
     required this.onManual,
     required this.onEdit,
     required this.onMatch,
@@ -394,7 +397,7 @@ class _PreviewCard extends StatelessWidget {
   });
   final int index;
   final IntakeDraft draft;
-  final bool busy;
+  final bool busy, deferred;
   final VoidCallback onManual;
   final VoidCallback onEdit;
   final ValueChanged<IntakeDuplicate> onMatch;
@@ -413,7 +416,12 @@ class _PreviewCard extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     final type = draft.isInvoice ? '发票' : '订单';
-    final meta = '${index + 1} · $type · ${draft.source}';
+    final meta = [
+      '${index + 1}',
+      type,
+      draft.source,
+      if (deferred) '本次不保存',
+    ].join(' · ');
     final info = [
       if (draft.missing.isNotEmpty && draft.canCorrect)
         '待补充${draft.missing.join('、')}',

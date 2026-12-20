@@ -147,6 +147,10 @@ void main() {
       PairSaveSummary(plan: plan, previews: [preview]),
       small: true,
     );
+    expect(
+      PairSaveCounts(plan).message,
+      '已保存 1 张发票。已关联 2 笔订单。1 张新发票待关联。另有 1 份留在待办。',
+    );
     expect(find.text('新增发票 1 张 · 票面 ¥39.71'), findsOneWidget);
     expect(find.text('发票 #7'), findsOneWidget);
     expect(find.text('店铺授权预选'), findsOneWidget);

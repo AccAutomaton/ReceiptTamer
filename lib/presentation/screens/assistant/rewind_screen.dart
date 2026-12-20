@@ -337,7 +337,7 @@ class _RewindScreenState extends State<RewindScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '第 ${turn.sequence} 轮',
+                '第 ${i + 1} 轮',
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               Text(
@@ -384,6 +384,13 @@ class _RewindScreenState extends State<RewindScreen> {
     }
   }
 
+  String _origin(JournalEntry entry) {
+    final index = widget.session.turns.indexWhere(
+      (t) => t.batch == entry.batch,
+    );
+    return index < 0 ? '原请求 #${entry.turn}' : '第 ${index + 1} 轮';
+  }
+
   Iterable<Widget> _operations() sync* {
     yield _historyHeading(widget.batch == null ? '本机助手记录 · 30 天' : '本批操作');
     final groups = journalBatches(_history ?? const []);
@@ -412,7 +419,7 @@ class _RewindScreenState extends State<RewindScreen> {
           title: Text('$day  $clock'),
           detail: Text(
             [
-              '第 ${first.turn} 轮',
+              _origin(first),
               if (active.isNotEmpty) '生效 ${active.length} 项',
               if (inactive.isNotEmpty) '已撤销 ${inactive.length} 项',
               if (group.any((e) => e.manuallyChanged)) '含手动变更',
@@ -535,7 +542,7 @@ class _RewindScreenState extends State<RewindScreen> {
         !_saving;
 
     if (point != null) {
-      yield _heading('回到第 ${point.target.sequence} 轮发送前');
+      yield _heading('回到第 ${point.keep + 1} 轮发送前');
       yield AppCard(
         margin: const EdgeInsets.only(bottom: 16),
         child: Text(point.target.question),
@@ -610,7 +617,7 @@ class _RewindScreenState extends State<RewindScreen> {
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         for (final entry in scope.external)
-          Text('第 ${entry.turn} 轮 · ${entry.label}'),
+          Text('${_origin(entry)} · ${entry.label}'),
         if (entries.isNotEmpty && !scope.blocked) ...[
           const Text('若记录有后续修改、其他关联或缺失文件，整次操作会中止。导出材料如有变化请重新生成。'),
           if (entries.any((e) => e.kind == 'link'))

@@ -224,6 +224,7 @@ class AssistantExchange extends StatelessWidget {
   const AssistantExchange({
     super.key,
     required this.turn,
+    this.ordinal,
     required this.onBefore,
     required this.onAfter,
     required this.onReceipt,
@@ -234,6 +235,7 @@ class AssistantExchange extends StatelessWidget {
   });
 
   final AssistantTurn turn;
+  final int? ordinal;
   final Key? answerKey;
   final bool wide;
   final VoidCallback onBefore;
@@ -354,7 +356,9 @@ class AssistantExchange extends StatelessWidget {
               Flexible(
                 child: Text(
                   turn.batch != null
-                      ? '本机保存 · 第 ${turn.sequence} 轮'
+                      ? ordinal == null
+                            ? '本机保存'
+                            : '本机保存 · 第 $ordinal 轮'
                       : turn.local
                       ? '本机查询'
                       : turn.usesLedger

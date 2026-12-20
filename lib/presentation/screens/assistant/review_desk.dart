@@ -44,7 +44,8 @@ class ReviewDesk extends StatefulWidget {
   });
   final List<AssistantAttachment> files;
   final String request;
-  final ValueChanged<String> onConsumed, onCommitted;
+  final ValueChanged<String> onConsumed;
+  final ValueChanged<JournalPlan> onCommitted;
   final ValueChanged<List<AssistantAttachment>> onPrepared;
   final String branch;
   final int turn;
@@ -366,12 +367,12 @@ class _ReviewDeskState extends State<ReviewDesk> {
       warning = null;
     });
     try {
-      final batch = await journal.commit(
+      await journal.commit(
         plan,
         cancelled: () => !mounted || ticket != generation,
       );
       if (!mounted) return;
-      widget.onCommitted(batch);
+      widget.onCommitted(plan);
       await hub.refreshLinks();
       final consumed = plan.accepted.values.map((d) => d.path).toSet();
       await _finish(
@@ -502,6 +503,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           files: List.unmodifiable(files),
                           initialDrafts: drafts,
                           duplicatesOnly: duplicatesOnly,
+                          onlyInvoices: onlyInvoices && !previewOnly,
                           refresh: _refresh,
                           onChanged: _changed,
                           onManual: _manual,

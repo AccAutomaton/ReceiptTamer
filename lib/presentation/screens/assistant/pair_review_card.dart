@@ -284,6 +284,33 @@ class _OrderGroup extends StatelessWidget {
   }
 }
 
+/// Derived from the committed plan, never from a fresh ledger query.
+class PairSaveCounts {
+  PairSaveCounts(JournalPlan plan) {
+    final accepted = plan.accepted.values;
+    invoices = accepted.where((d) => d.isInvoice).length;
+    orders = accepted.length - invoices;
+    links = plan.selected.values.fold<int>(0, (s, c) => s + c.orders.length);
+    pending = invoices - plan.selected.keys.where((key) => key < 0).length;
+    remaining = plan.drafts.length - accepted.length;
+  }
+
+  late final int invoices, orders, links, pending, remaining;
+
+  String get message {
+    final saved = [
+      if (orders > 0) '$orders 笔订单',
+      if (invoices > 0) '$invoices 张发票',
+    ];
+    return [
+      if (saved.isNotEmpty) '已保存 ${saved.join('、')}。',
+      if (links > 0) '已关联 $links 笔订单。',
+      if (pending > 0) '$pending 张新发票待关联。',
+      if (remaining > 0) '另有 $remaining 份留在待办。',
+    ].join();
+  }
+}
+
 class PairSaveSummary extends StatelessWidget {
   const PairSaveSummary({
     super.key,
@@ -297,24 +324,18 @@ class PairSaveSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final accepted = plan.accepted.values;
-    final n = accepted.where((d) => d.isInvoice).length;
+    final PairSaveCounts(:orders, :invoices, :links, :pending, :remaining) =
+        PairSaveCounts(plan);
     int total(bool invoices) => accepted
         .where((d) => d.isInvoice == invoices)
         .fold<int>(0, (sum, d) => sum + d.amountCents!);
-    final links = plan.selected.values.fold<int>(
-      0,
-      (s, c) => s + c.orders.length,
-    );
-    final remaining = plan.drafts.length - accepted.length;
-    final newBills = plan.selected.keys.where((key) => key < 0).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (accepted.length > n)
-          Text('新增订单 ${accepted.length - n} 笔 · 实付 ${_money(total(false))}'),
-        if (n > 0) Text('新增发票 $n 张 · 票面 ${_money(total(true))}'),
+        if (orders > 0) Text('新增订单 $orders 笔 · 实付 ${_money(total(false))}'),
+        if (invoices > 0) Text('新增发票 $invoices 张 · 票面 ${_money(total(true))}'),
         if (links > 0) Text('建立 $links 条关联'),
-        if (n > newBills) Text('${n - newBills} 张新发票保留待关联'),
+        if (pending > 0) Text('$pending 张新发票保留待关联'),
         if (remaining > 0) Text('另有 $remaining 份保留在草稿中'),
         for (final preview in previews)
           if (plan.selected[preview.invoice.key] case final choice?) ...[

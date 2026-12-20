@@ -166,6 +166,7 @@ class _TaskPanelState extends State<TaskPanel> {
   bool _removing = false;
 
   String _status(AssistantTask task) => switch (task.phase) {
+    'waiting' when task.deferredOrders => '待核对订单',
     'waiting' => switch (IntakeRequest(task.request)) {
       IntakeRequest(duplicatesOnly: true) => '查重完成',
       IntakeRequest(previewOnly: true) => '预览就绪',
@@ -301,6 +302,8 @@ class _TaskPanelState extends State<TaskPanel> {
         ? '查看进度'
         : task.phase != 'waiting'
         ? '恢复处理'
+        : task.deferredOrders
+        ? '核对订单'
         : switch (IntakeRequest(task.request)) {
             IntakeRequest(duplicatesOnly: true) => '查看结果',
             IntakeRequest(previewOnly: true) => '查看预览',

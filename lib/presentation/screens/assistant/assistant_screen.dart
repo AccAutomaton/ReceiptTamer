@@ -27,6 +27,7 @@ import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
+import 'pair_review_card.dart';
 import 'review_desk.dart';
 import 'rewind_screen.dart';
 import 'task_panel.dart';
@@ -357,7 +358,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   if (receipt.links > 0) '按店铺授权关联了 ${receipt.links} 笔订单。',
                   if (receipt.review) '还有待核对的发票关联。',
                   if (remaining > 0) '另有 $remaining 份留在待办。',
-                  '可在操作历史中撤销。',
                 ].join(),
               );
               if (!committed) AppNotice.info(context, '单据已保存，可在操作历史查看。');
@@ -373,7 +373,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               setState(() => _files.removeWhere((e) => e.path == path));
               if (_files.isEmpty && _draft.text.trim() == text) _draft.clear();
             },
-            onCommitted: (batch) {
+            onCommitted: (plan) {
               if (!mounted ||
                   committed ||
                   generation != LedgerCoordinator.generation) {
@@ -382,8 +382,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
               committed = _session.committed(
                 branch: branch,
                 turn: turn,
-                batch: batch,
-                confirmation: links == null ? null : "已确认发票关联，可在操作历史中撤销。",
+                batch: plan.batch,
+                confirmation: PairSaveCounts(plan).message,
                 request: text,
                 files: originals,
               );
@@ -580,7 +580,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           hub: _tasks,
           selectedId: _selectedId,
           onSelected: (id) => setState(() => _selectedId = id),
-          onResume: (task) => _review(task.request, task.files, resume: task),
+          onResume: (task) =>
+              _review(task.reviewRequest, task.files, resume: task),
           onNotifications: _files.isEmpty ? _notifications : null,
         ),
     ],
@@ -623,6 +624,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           final turn = turns[i];
           return AssistantExchange(
             turn: turn,
+            ordinal: i + 1,
             onBefore: () => _rewind(keep: i),
             answerKey: index == 1 ? _answerStart : null,
             wide: wide,

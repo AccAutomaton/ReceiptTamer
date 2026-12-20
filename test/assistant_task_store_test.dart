@@ -167,6 +167,35 @@ void main() {
     expect(await manifest(task).exists(), isFalse);
   });
 
+  test('仅保存发票后，只有确认全为订单的剩余副本可以独立核对，预览限制保留', () async {
+    for (final request in ['只保存发票', '先看看，只保存发票', '只查重']) {
+      final task = await store.prepare(
+        ledger: ledger,
+        branch: 'first',
+        turn: 1,
+        request: request,
+        files: files,
+      );
+      final rows = await drafts(task);
+      final ready = await store.update(
+        task,
+        phase: 'waiting',
+        done: 2,
+        drafts: [rows.first.copyWith(isInvoice: true), rows.last],
+      );
+      expect(ready.reviewRequest, request);
+      await store.retain(ready, {ready.files.last.path});
+      final pending = (await store.pending(ledger)).single;
+      expect(pending.request, request);
+      expect(pending.reviewRequest, request == '只保存发票' ? '核对剩余订单' : request);
+      expect(
+        (await store.resume(pending)).reviewRequest,
+        pending.reviewRequest,
+      );
+      await store.clear();
+    }
+  });
+
   test('保留部分草稿先核验剩余副本，已手工转走的文件不必存在', () async {
     final task = await prepare();
     final ready = await store.update(

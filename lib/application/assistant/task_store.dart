@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../data/services/ledger_coordinator.dart';
 import 'assistant_attachment.dart';
 import 'intake.dart';
+import 'intake_request.dart';
 import 'intake_duplicates.dart' show intakeDigest;
 
 class TaskStoreException implements Exception {
@@ -80,6 +81,19 @@ class AssistantTask {
   final List<String> _hashes;
   final int _epoch;
   final String? _predecessor;
+
+  /// Only a retained, order-only remainder can start a separate manual review.
+  /// The original invoice-only instruction still applies to a mixed batch.
+  bool get deferredOrders {
+    final scope = IntakeRequest(request);
+    return _predecessor != null &&
+        scope.onlyInvoices &&
+        !scope.previewOnly &&
+        drafts.length == files.length &&
+        drafts.every((d) => !d.isInvoice && d.error == null);
+  }
+
+  String get reviewRequest => deferredOrders ? '核对剩余订单' : request;
 
   String sha256At(int index) => _hashes[index];
 
