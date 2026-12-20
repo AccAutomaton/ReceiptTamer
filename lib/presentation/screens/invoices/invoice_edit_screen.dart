@@ -192,8 +192,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
         _invoiceNumberController.text = invoice.invoiceNumber;
         _amountController.text = invoice.totalAmount.toStringAsFixed(2);
         _sellerNameController.text = invoice.sellerName;
-        _filePath = invoice.imagePath;
-        _isPdf = invoice.imagePath.toLowerCase().endsWith('.pdf');
+        _filePath = widget.initialFilePath ?? invoice.imagePath;
+        _isPdf = _filePath!.toLowerCase().endsWith('.pdf');
         _selectedOrderIds = orderIds;
         if (invoice.invoiceDate != null && invoice.invoiceDate!.isNotEmpty) {
           _invoiceDate = DateTime.tryParse(invoice.invoiceDate!);
@@ -500,7 +500,11 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
           // 队列和助手都只消耗本次实际保存的原件。换图后原件仍可继续处理。
           final original = widget.initialFilePath;
           if (context.canPop()) {
-            context.pop(original == null || _filePath == original);
+            context.pop(
+              widget.invoiceId != null ||
+                  original == null ||
+                  _filePath == original,
+            );
           } else {
             context.go('/');
           }

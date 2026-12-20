@@ -6,6 +6,7 @@ import '../application/assistant/assistant_attachment.dart';
 import '../core/theme/app_design_tokens.dart';
 import '../presentation/screens/assistant/assistant_screen.dart';
 import '../presentation/screens/home/home_screen.dart';
+import '../presentation/widgets/common/receipt_file_picker.dart';
 import '../presentation/screens/orders/orders_screen.dart';
 import '../presentation/screens/orders/order_detail_screen.dart';
 import '../presentation/screens/orders/order_edit_screen.dart';
@@ -174,7 +175,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           if (id == null) {
             return const _ErrorScreen(message: '订单链接无效');
           }
-          return OrderEditScreen(orderId: id);
+          final replacement = state.extra;
+          return OrderEditScreen(
+            orderId: id,
+            initialImagePath:
+                replacement is PickedReceiptFile && !replacement.isPdf
+                ? replacement.path
+                : null,
+          );
         },
       ),
       GoRoute(
@@ -226,7 +234,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           if (id == null) {
             return const _ErrorScreen(message: '发票链接无效');
           }
-          return InvoiceEditScreen(invoiceId: id);
+          final replacement = state.extra;
+          return InvoiceEditScreen(
+            invoiceId: id,
+            initialFilePath: replacement is PickedReceiptFile
+                ? replacement.path
+                : null,
+          );
         },
       ),
       GoRoute(

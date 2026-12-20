@@ -53,6 +53,15 @@ void main() {
           find.byKey(ledgerGoldenBoundaryKey),
           matchesGoldenFile('baselines/$name-${variant.fileStem}.png'),
         );
+        final repair = find.text(invoice ? '补充原件' : '补充截图');
+        expect(repair.hitTestable(), findsOneWidget);
+        await tester.tap(repair);
+        await tester.pumpAndSettle();
+        expect(find.text('从相册选择').hitTestable(), findsOneWidget);
+        expect(find.text('选择 PDF'), invoice ? findsOneWidget : findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(repair.hitTestable(), findsOneWidget);
         final bottom = find.text(
           invoice ? _orders.last.shopName : _invoice.sellerName,
         );

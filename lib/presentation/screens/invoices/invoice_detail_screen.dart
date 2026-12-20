@@ -22,7 +22,9 @@ import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_deletion.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_file_picker.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
+import 'package:receipt_tamer/presentation/widgets/common/receipt_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
@@ -155,8 +157,23 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     }
   }
 
-  Future<void> _handleEdit() async {
-    final result = await context.push('/invoices/${widget.invoiceId}/edit');
+  Future<void> _handleEdit({bool replaceAttachment = false}) async {
+    if (_deleting || _managing) return;
+    final revision = LedgerCoordinator.revision;
+    final replacement = replaceAttachment
+        ? await pickReceiptFile(context, invoice: true)
+        : null;
+    if (!mounted || (replaceAttachment && replacement == null)) return;
+    if (_generation != LedgerCoordinator.generation ||
+        revision != LedgerCoordinator.revision) {
+      AppNotice.warning(context, '账本已更新，请重新核对');
+      if (_generation == LedgerCoordinator.generation) await _loadInvoice();
+      return;
+    }
+    final result = await context.push(
+      '/invoices/${widget.invoiceId}/edit',
+      extra: replacement,
+    );
     if (mounted && result == true) {
       _loadInvoice();
     }
@@ -249,7 +266,15 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           mark: LedgerMark.invoice,
           label: AppConstants.labelTotalAmount,
           amount: DateFormatter.formatAmount(invoice.totalAmount),
-          preview: InvoiceImagePreview(imagePath: invoice.imagePath),
+          preview: InvoiceImagePreview(
+            imagePath: invoice.imagePath,
+            placeholder: ReceiptRepairAction(
+              invoice: true,
+              onTap: _deleting || _managing
+                  ? null
+                  : () => _handleEdit(replaceAttachment: true),
+            ),
+          ),
         ),
         ReceiptGroup(
           title: '发票信息',

@@ -40,7 +40,8 @@ class ReceiptPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final file = File(imagePath);
-    final present = file.existsSync();
+    final info = file.statSync();
+    final present = info.type == FileSystemEntityType.file && info.size > 0;
     final scheme = Theme.of(context).colorScheme;
     final hint = pdf ? '查看 PDF 文档' : '查看图片';
     final Widget body;
@@ -132,6 +133,54 @@ class ReceiptPreview extends StatelessWidget {
           contentColor: scheme.onSurface,
         ),
         child: body,
+      ),
+    );
+  }
+}
+
+class ReceiptRepairAction extends StatelessWidget {
+  const ReceiptRepairAction({
+    super.key,
+    required this.invoice,
+    required this.onTap,
+  });
+  final bool invoice;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    final title = invoice ? '补充原件' : '补充截图';
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: invoice ? '发票附件缺失，$title' : '订单图片缺失，$title',
+      child: HyperPress(
+        borderRadius: BorderRadius.circular(23),
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HyperIcon(Icons.add, size: 30, color: color),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyMedium?.copyWith(color: color),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -157,7 +157,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         _shopNameController.text = order.shopName;
         _amountController.text = order.amount.toStringAsFixed(2);
         _orderNumberController.text = order.orderNumber;
-        _imagePath = order.imagePath;
+        _imagePath = widget.initialImagePath ?? order.imagePath;
         if (order.orderDate != null && order.orderDate!.isNotEmpty) {
           _orderDate = DateTime.tryParse(order.orderDate!);
         }
@@ -354,7 +354,11 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           // 队列和助手都只消耗本次实际保存的原件。换图后原件仍可继续处理。
           final original = widget.initialImagePath;
           if (context.canPop()) {
-            context.pop(original == null || _imagePath == original);
+            context.pop(
+              widget.orderId != null ||
+                  original == null ||
+                  _imagePath == original,
+            );
           } else {
             context.go('/');
           }
