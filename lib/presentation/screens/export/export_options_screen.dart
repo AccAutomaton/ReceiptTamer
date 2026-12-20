@@ -11,6 +11,7 @@ import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
+import 'package:receipt_tamer/data/services/invoice_page_plan.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
@@ -25,6 +26,7 @@ import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
+import 'package:receipt_tamer/presentation/screens/export/invoice_page_dialog.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_completion_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -415,18 +417,30 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     Directory? sessionDirectory;
 
     try {
+      final records = await LedgerCoordinator.run(
+        () => ReimbursementSnapshot.load(
+          invoiceRepository: ref.read(invoiceRepositoryProvider),
+          orderRepository: ref.read(orderRepositoryProvider),
+          invoiceIds: snapshot.invoiceIds,
+          orderIds: snapshot.orderIds,
+        ),
+        revision: snapshot.revision,
+      );
+      if (!mounted) return;
+      final pagePlan = snapshot.exportInvoice
+          ? await chooseInvoicePages(
+              context,
+              records.invoices,
+              revision: snapshot.revision,
+            )
+          : const InvoicePagePlan.single();
+      if (!mounted || pagePlan == null) return;
       final now = DateTime.now();
       final timestamp = _formatTimestamp(now);
       final dateDir =
           '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
       final subDir = 'materials/$dateDir';
       final results = await LedgerCoordinator.run(() async {
-        final records = await ReimbursementSnapshot.load(
-          invoiceRepository: ref.read(invoiceRepositoryProvider),
-          orderRepository: ref.read(orderRepositoryProvider),
-          invoiceIds: snapshot.invoiceIds,
-          orderIds: snapshot.orderIds,
-        );
         final tempRoot = await getTemporaryDirectory();
         final directory = await Directory(
           '${tempRoot.path}${Platform.pathSeparator}receipt_tamer_export_${now.microsecondsSinceEpoch}',
@@ -448,6 +462,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
               type: type,
               snapshot: snapshot,
               records: records,
+              pagePlan: pagePlan,
               fileService: fileService,
               sessionDirectory: directory,
               subDir: subDir,
@@ -516,6 +531,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     required ExportMaterialType type,
     required _ExportRequestSnapshot snapshot,
     required ReimbursementSnapshot records,
+    required InvoicePagePlan pagePlan,
     required FileService fileService,
     required Directory sessionDirectory,
     required String subDir,
@@ -548,6 +564,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
           type: type,
           snapshot: snapshot,
           records: records,
+          pagePlan: pagePlan,
           fileService: fileService,
           sessionDirectory: sessionDirectory,
           subDir: subDir,
@@ -583,6 +600,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
             items: items,
             outputPath: tempPath,
             getFilePath: (value) => value,
+            pagePlan: pagePlan,
             showTimeLabel: snapshot.showInvoiceTimeLabel,
             showRemark: snapshot.invoiceRemark != null,
           );
@@ -625,6 +643,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         error,
         stackTrace,
       );
+      if (error is LedgerChanged) return failure('发票页数已变化，请返回重新导出');
       if (error is InvalidProrationException) return failure(error.toString());
       final missing = ExportAttachmentIssues.from(error);
       if (missing != null && missing.items.isNotEmpty) {

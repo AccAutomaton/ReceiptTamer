@@ -11,6 +11,7 @@ import 'package:pdfrx/pdfrx.dart' as pdfrx;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'invoice_page_plan.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 
@@ -276,6 +277,7 @@ class InvoiceExportService {
     required List<InvoiceExportItem> items,
     required String outputPath,
     required String Function(String) getFilePath,
+    InvoicePagePlan pagePlan = const InvoicePagePlan.single(),
     bool showTimeLabel = true, // Whether to show time labels on invoices
     bool showRemark = true, // Whether to show remarks on invoices
   }) async {
@@ -296,13 +298,10 @@ class InvoiceExportService {
       );
     }
 
+    final labelFont = await PdfFontService.instance.getChineseFont(9);
     final document = PdfDocument();
     document.pageSettings.size = PdfPageSize.a4;
-    document.pageSettings.margins.all =
-        0; // No margins, we'll handle positioning
-
-    // Define fonts - use TrueType font for Chinese characters
-    final labelFont = await PdfFontService.instance.getChineseFont(9);
+    document.pageSettings.margins.all = 0;
     final exportStopwatch = Stopwatch()..start();
     final diagnostics = PdfFontDiagnostics();
 
@@ -312,66 +311,56 @@ class InvoiceExportService {
     });
 
     try {
-      // Process items in pairs (2 invoices per page)
-      for (var i = 0; i < items.length; i += 2) {
-        final item1 = items[i];
-        final item2 = i + 1 < items.length ? items[i + 1] : null;
-
-        // Add a new page
-        final page = document.pages.add();
-        final graphics = page.graphics;
-
-        // Get page dimensions
-        final pageSize = page.getClientSize();
-        final pageWidth = pageSize.width;
-        final pageHeight = pageSize.height;
-
-        // Calculate half page height for each invoice
-        final halfHeight = pageHeight / 2;
-
-        // Margin for labels
-        const labelMargin = 16.0;
-
-        // Draw first invoice (top half)
-        await _drawInvoice(
-          graphics: graphics,
-          item: item1,
-          x: 0,
-          y: 0,
-          width: pageWidth,
-          height: halfHeight,
-          labelFont: labelFont,
-          getFilePath: getFilePath,
-          labelPosition: _LabelPosition.topLeft,
-          labelMargin: labelMargin,
-          showTimeLabel: showTimeLabel,
-          showRemark: showRemark,
-          diagnostics: diagnostics,
-        );
-
-        // Draw second invoice (bottom half) if exists
-        if (item2 != null) {
-          await _drawInvoice(
-            graphics: graphics,
-            item: item2,
-            x: 0,
-            y: halfHeight,
-            width: pageWidth,
-            height: halfHeight,
-            labelFont: labelFont,
-            getFilePath: getFilePath,
-            labelPosition: _LabelPosition.bottomLeft,
-            labelMargin: labelMargin,
-            showTimeLabel: showTimeLabel,
-            showRemark: showRemark,
-            diagnostics: diagnostics,
+      // Pack consecutive source pages two per sheet without counting a
+      // continuation as a second invoice or repeating its time and remark.
+      late PdfPage sheet;
+      var slots = 0;
+      for (final item in items) {
+        final drawStopwatch = Stopwatch()..start();
+        try {
+          final source = item.invoice.imagePath.trim();
+          final bytes = await File(getFilePath(source)).readAsBytes();
+          final images = source.toLowerCase().endsWith('.pdf')
+              ? _pdfPages(bytes, item.invoice, pagePlan, diagnostics)
+              : Stream.value(_InvoiceImage(bytes));
+          var first = true;
+          await for (final image in images) {
+            final top = slots.isEven;
+            if (top) sheet = document.pages.add();
+            final size = sheet.getClientSize();
+            await _drawInvoice(
+              graphics: sheet.graphics,
+              image: image,
+              label: first
+                  ? item.buildLabel(
+                      showTimeLabel: showTimeLabel,
+                      showRemark: showRemark,
+                    )
+                  : '',
+              labelFont: labelFont,
+              top: top,
+              width: size.width,
+              height: size.height / 2,
+            );
+            first = false;
+            slots++;
+          }
+        } on LedgerChanged {
+          rethrow;
+        } catch (e, stackTrace) {
+          logService.e(LogConfig.moduleFile, '绘制发票失败', e, stackTrace);
+          throw InvoiceAttachmentUnavailableException([item.invoice], cause: e);
+        }
+        drawStopwatch.stop();
+        if (drawStopwatch.elapsed >= _slowInvoiceStepThreshold) {
+          logService.diag(
+            LogConfig.moduleFile,
+            'invoice_draw_ms',
+            drawStopwatch.elapsedMilliseconds.toString(),
           );
         }
       }
-
-      // Save document
       final bytes = document.saveSync();
-      document.dispose();
 
       // Write to output file
       final file = File(outputPath);
@@ -388,89 +377,54 @@ class InvoiceExportService {
         'invoice_export_dynamic_missing_fonts': diagnostics.dynamicMissingFonts,
         'invoice_export_font_load_ms': diagnostics.fontLoadMilliseconds,
       });
-    } catch (e) {
+    } finally {
       document.dispose();
-      rethrow;
     }
   }
 
-  /// Draw a single invoice in the specified region
   static Future<void> _drawInvoice({
     required PdfGraphics graphics,
-    required InvoiceExportItem item,
-    required double x,
-    required double y,
+    required _InvoiceImage image,
+    required String label,
+    required PdfFont labelFont,
+    required bool top,
     required double width,
     required double height,
-    required PdfFont labelFont,
-    required String Function(String) getFilePath,
-    required _LabelPosition labelPosition,
-    required double labelMargin,
-    required PdfFontDiagnostics diagnostics,
-    bool showTimeLabel = true,
-    bool showRemark = true,
   }) async {
-    try {
-      final drawStopwatch = Stopwatch()..start();
-      final imagePath = item.invoice.imagePath.trim();
-      final resolvedPath = getFilePath(imagePath);
-      final file = File(resolvedPath);
-
-      // Check if it's a PDF or image
-      final isPdf = imagePath.toLowerCase().endsWith('.pdf');
-      final bytes = await file.readAsBytes();
-
-      if (isPdf) {
-        await _drawPdfInvoice(
-          graphics: graphics,
-          pdfBytes: bytes,
-          sourcePath: resolvedPath,
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-          diagnostics: diagnostics,
-        );
-      } else {
-        await _drawImageInvoice(
-          graphics: graphics,
-          imageBytes: bytes,
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-        );
-      }
-
-      final label = item.buildLabel(
-        showTimeLabel: showTimeLabel,
-        showRemark: showRemark,
+    final y = top ? 0.0 : height;
+    if (image.width > 0 && image.width >= image.height) {
+      _drawBitmapBytes(
+        graphics: graphics,
+        imageBytes: image.bytes,
+        imageWidth: image.width.toDouble(),
+        imageHeight: image.height.toDouble(),
+        x: 0,
+        y: y,
+        width: width,
+        height: height,
       );
-      if (label.isNotEmpty) {
-        _drawTimeLabel(
-          graphics: graphics,
-          label: label,
-          font: labelFont,
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-          position: labelPosition,
-          margin: labelMargin,
-        );
-      }
-
-      drawStopwatch.stop();
-      if (drawStopwatch.elapsed >= _slowInvoiceStepThreshold) {
-        logService.diag(
-          LogConfig.moduleFile,
-          'invoice_draw_ms',
-          '${drawStopwatch.elapsedMilliseconds}ms $resolvedPath',
-        );
-      }
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '绘制发票失败', e, stackTrace);
-      throw InvoiceAttachmentUnavailableException([item.invoice], cause: e);
+    } else {
+      await _drawImageInvoice(
+        graphics: graphics,
+        imageBytes: image.bytes,
+        x: 0,
+        y: y,
+        width: width,
+        height: height,
+      );
+    }
+    if (label.isNotEmpty) {
+      _drawTimeLabel(
+        graphics: graphics,
+        label: label,
+        font: labelFont,
+        x: 0,
+        y: y,
+        width: width,
+        height: height,
+        position: top ? _LabelPosition.topLeft : _LabelPosition.bottomLeft,
+        margin: 16,
+      );
     }
   }
 
@@ -602,122 +556,71 @@ class InvoiceExportService {
     );
   }
 
-  /// Draw a PDF invoice (first page only)
-  static Future<void> _drawPdfInvoice({
-    required PdfGraphics graphics,
-    required List<int> pdfBytes,
-    required String sourcePath,
-    required double x,
-    required double y,
-    required double width,
-    required double height,
-    required PdfFontDiagnostics diagnostics,
-  }) async {
+  // One open document per source. Release the native page bitmap before
+  // asking PDFium for another page, including on failure or cancellation.
+  static Stream<_InvoiceImage> _pdfPages(
+    Uint8List bytes,
+    Invoice invoice,
+    InvoicePagePlan plan,
+    PdfFontDiagnostics diagnostics,
+  ) async* {
+    final fonts = PdfrxFontService.instance;
+    await pdfrx.pdfrxFlutterInitialize();
+    await fonts.clearLoadedPdfiumFonts();
     try {
-      final renderStopwatch = Stopwatch()..start();
-      final renderedPage = await _renderFirstPdfPageToPng(
-        pdfBytes,
-        diagnostics: diagnostics,
-      );
-      renderStopwatch.stop();
-      if (renderedPage == null) {
-        throw const FormatException('无法渲染发票 PDF 首页');
-      }
-
-      if (renderStopwatch.elapsed >= _slowInvoiceStepThreshold) {
-        logService.diag(
-          LogConfig.moduleFile,
-          'invoice_pdf_render_ms',
-          '${renderStopwatch.elapsedMilliseconds}ms $sourcePath',
-        );
-      }
-
-      if (renderedPage.width >= renderedPage.height) {
-        _drawBitmapBytes(
-          graphics: graphics,
-          imageBytes: renderedPage.pngBytes,
-          imageWidth: renderedPage.width.toDouble(),
-          imageHeight: renderedPage.height.toDouble(),
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-        );
-        return;
-      }
-
-      await _drawImageInvoice(
-        graphics: graphics,
-        imageBytes: renderedPage.pngBytes,
-        x: x,
-        y: y,
-        width: width,
-        height: height,
-      );
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '处理 PDF 发票失败', e, stackTrace);
-      rethrow;
-    }
-  }
-
-  /// Render the first PDF page to a PNG with annotations/forms included.
-  static Future<_RenderedPdfPage?> _renderFirstPdfPageToPng(
-    List<int> pdfBytes, {
-    required PdfFontDiagnostics diagnostics,
-  }) async {
-    final pdfData = pdfBytes is Uint8List
-        ? pdfBytes
-        : Uint8List.fromList(pdfBytes);
-    await PdfrxFontService.instance.clearLoadedPdfiumFonts();
-
-    try {
-      final document = await PdfrxFontService.instance.openWithFonts(
-        open: () => pdfrx.PdfDocument.openData(pdfData),
-        fontManager: PdfrxFontService.instance.createFontManager(),
-        pdfBytes: pdfData,
+      final document = await fonts.openWithFonts(
+        open: () => pdfrx.PdfDocument.openData(bytes),
+        fontManager: fonts.createFontManager(),
+        pdfBytes: bytes,
         diagnostics: diagnostics,
       );
       try {
-        if (document.pages.isEmpty) return null;
-
-        final page = document.pages[0];
-        final scale = _pdfRasterDpi / 72;
-        final renderWidth = page.width * scale;
-        final renderHeight = page.height * scale;
-        final pageImage = await page.render(
-          fullWidth: renderWidth,
-          fullHeight: renderHeight,
-          annotationRenderingMode:
-              pdfrx.PdfAnnotationRenderingMode.annotationAndForms,
-        );
-        if (pageImage == null) return null;
-
-        try {
-          final image = await pageImage.createImage();
-          try {
-            final byteData = await image.toByteData(
-              format: ImageByteFormat.png,
+        final count = plan.pagesToRender(invoice, document.pages.length);
+        for (var index = 0; index < count; index++) {
+          final watch = Stopwatch()..start();
+          final image = await _renderPage(document.pages[index]);
+          watch.stop();
+          if (watch.elapsed >= _slowInvoiceStepThreshold) {
+            logService.diag(
+              LogConfig.moduleFile,
+              'invoice_pdf_render_ms',
+              watch.elapsedMilliseconds.toString(),
             );
-            if (byteData == null) return null;
-            return _RenderedPdfPage(
-              pngBytes: byteData.buffer.asUint8List(
-                byteData.offsetInBytes,
-                byteData.lengthInBytes,
-              ),
-              width: image.width,
-              height: image.height,
-            );
-          } finally {
-            image.dispose();
           }
-        } finally {
-          pageImage.dispose();
+          yield image;
         }
       } finally {
         await document.dispose();
       }
     } finally {
-      await PdfrxFontService.instance.clearLoadedPdfiumFonts();
+      await fonts.clearLoadedPdfiumFonts();
+    }
+  }
+
+  static Future<_InvoiceImage> _renderPage(pdfrx.PdfPage page) async {
+    const scale = _pdfRasterDpi / 72;
+    final pageImage = await page.render(
+      fullWidth: page.width * scale,
+      fullHeight: page.height * scale,
+      annotationRenderingMode:
+          pdfrx.PdfAnnotationRenderingMode.annotationAndForms,
+    );
+    if (pageImage == null) throw const FormatException('无法渲染发票页面');
+    try {
+      final image = await pageImage.createImage();
+      try {
+        final data = await image.toByteData(format: ImageByteFormat.png);
+        if (data == null) throw const FormatException('无法读取发票页面');
+        return _InvoiceImage(
+          Uint8List.sublistView(data),
+          width: image.width,
+          height: image.height,
+        );
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      pageImage.dispose();
     }
   }
 
@@ -784,14 +687,10 @@ class InvoiceExportService {
 /// Label position enum
 enum _LabelPosition { topLeft, bottomLeft }
 
-class _RenderedPdfPage {
-  const _RenderedPdfPage({
-    required this.pngBytes,
-    required this.width,
-    required this.height,
-  });
+class _InvoiceImage {
+  const _InvoiceImage(this.bytes, {this.width = 0, this.height = 0});
 
-  final Uint8List pngBytes;
+  final Uint8List bytes;
   final int width;
   final int height;
 }

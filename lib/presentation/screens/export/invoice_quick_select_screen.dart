@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
+import 'package:receipt_tamer/presentation/screens/export/invoice_page_dialog.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_review.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
+import 'package:receipt_tamer/data/services/invoice_page_plan.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -238,10 +240,33 @@ class _InvoiceQuickSelectScreenState
 
     setState(() => _isExporting = true);
     try {
+      final revision = _loadedRevision;
+      final generation = _generation;
+      final items = await LedgerCoordinator.run(
+        _prepareInvoices,
+        generation: generation,
+        revision: revision,
+      );
+      if (!mounted) return;
+      if (items.isEmpty) {
+        setState(() => _isExporting = false);
+        AppNotice.warning(context, '没有可导出的发票');
+        return;
+      }
+      final pages = await chooseInvoicePages(
+        context,
+        items.map((item) => item.invoice),
+        revision: revision,
+      );
+      if (!mounted) return;
+      if (pages == null) {
+        setState(() => _isExporting = false);
+        return;
+      }
       final result = await LedgerCoordinator.run(
-        _savePdf,
-        generation: _generation,
-        revision: _loadedRevision,
+        () => _savePdf(items, pages),
+        generation: generation,
+        revision: revision,
       );
       if (result == null) return;
       final (:savedPath, :dateDir) = result;
@@ -294,52 +319,47 @@ class _InvoiceQuickSelectScreenState
     }
   }
 
-  Future<({String? savedPath, String dateDir})?> _savePdf() async {
+  Future<List<InvoiceExportItem>> _prepareInvoices() async {
+    if (!mounted) return const [];
+    // Resolve by ID instead of intersecting with the currently visible
+    // filter. Hidden selections remain part of the export.
+    final selectedInvoices = await _selection.resolve(
+      ref.read(invoiceRepositoryProvider).getByIds,
+    );
+    if (selectedInvoices.length != _selection.length) {
+      throw const LedgerChanged();
+    }
+
+    // Prepare invoice export items
+    final items = await InvoiceExportService.prepareInvoiceExportItems(
+      invoices: selectedInvoices,
+      getOrderIdsForInvoice: ref
+          .read(invoiceRepositoryProvider)
+          .getOrderIdsForInvoice,
+      getOrderById: ref.read(orderRepositoryProvider).getById,
+      remark: _remarkContent,
+    );
+
+    final validation = await InvoiceExportService.validateAttachments(
+      items: items,
+      getFilePath: (path) => path,
+    );
+    if (validation.hasUnavailableItems) {
+      throw InvoiceAttachmentUnavailableException(
+        validation.unavailableItems.map((item) => item.invoice).toList(),
+      );
+    }
+
+    return items;
+  }
+
+  Future<({String? savedPath, String dateDir})?> _savePdf(
+    List<InvoiceExportItem> items,
+    InvoicePagePlan pages,
+  ) async {
     if (!mounted) return null;
     String? tempPath;
-
     try {
-      // Resolve by ID instead of intersecting with the currently visible
-      // filter. Hidden selections remain part of the export.
-      final selectedInvoices = await _selection.resolve(
-        ref.read(invoiceRepositoryProvider).getByIds,
-      );
-      if (selectedInvoices.length != _selection.length) {
-        throw const LedgerChanged();
-      }
-
-      // Prepare invoice export items
-      final items = await InvoiceExportService.prepareInvoiceExportItems(
-        invoices: selectedInvoices,
-        getOrderIdsForInvoice: ref
-            .read(invoiceRepositoryProvider)
-            .getOrderIdsForInvoice,
-        getOrderById: ref.read(orderRepositoryProvider).getById,
-        remark: _remarkContent,
-      );
-
-      final validation = await InvoiceExportService.validateAttachments(
-        items: items,
-        getFilePath: (path) => path,
-      );
-      if (validation.hasUnavailableItems) {
-        throw InvoiceAttachmentUnavailableException(
-          validation.unavailableItems.map((item) => item.invoice).toList(),
-        );
-      }
-
-      if (!mounted) return null;
-
-      if (items.isEmpty) {
-        AppNotice.warning(
-          context,
-          '没有可导出的发票',
-          duration: const Duration(seconds: 4),
-        );
-        setState(() => _isExporting = false);
-        return null;
-      }
-
       // Generate PDF to temp directory
       final now = DateTime.now();
       final tempDir = await getTemporaryDirectory();
@@ -349,6 +369,7 @@ class _InvoiceQuickSelectScreenState
 
       await InvoiceExportService.generateInvoicePdf(
         items: items,
+        pagePlan: pages,
         outputPath: workingPath,
         getFilePath: (path) => path,
         showTimeLabel: _showTimeLabel,
