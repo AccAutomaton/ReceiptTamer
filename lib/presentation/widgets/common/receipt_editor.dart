@@ -310,6 +310,31 @@ class ReceiptEditor extends StatelessWidget {
         ],
       ),
     );
+    return ReceiptDraftGuard(
+      originalText: originalText,
+      otherChanges: otherChanges,
+      saving: saving,
+      child: AbsorbPointer(absorbing: saving || preparing, child: form),
+    );
+  }
+}
+
+class ReceiptDraftGuard extends StatelessWidget {
+  const ReceiptDraftGuard({
+    super.key,
+    required this.originalText,
+    required this.otherChanges,
+    required this.child,
+    this.saving = false,
+  });
+
+  final Map<TextEditingController, String> originalText;
+  final bool otherChanges;
+  final bool saving;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge(originalText.keys.toList(growable: false)),
       builder: (context, form) {
@@ -355,7 +380,7 @@ class ReceiptEditor extends StatelessWidget {
           child: form!,
         );
       },
-      child: AbsorbPointer(absorbing: saving || preparing, child: form),
+      child: child,
     );
   }
 }
@@ -431,14 +456,18 @@ class MealTimeField extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.onClear,
+    this.required = true,
   });
+  final VoidCallback? onClear;
+  final bool required;
   final MealTime? value;
   final ValueChanged<MealTime> onChanged;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return FormField<MealTime>(
-      validator: (_) => value == null ? '请选择用餐时段' : null,
+      validator: (_) => required && value == null ? '请选择用餐时段' : null,
       builder: (field) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -446,10 +475,11 @@ class MealTimeField extends StatelessWidget {
             TextSpan(
               text: AppConstants.labelMealTime,
               children: [
-                TextSpan(
-                  text: ' *',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
+                if (required)
+                  TextSpan(
+                    text: ' *',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
               ],
             ),
             style: theme.textTheme.bodyMedium?.copyWith(
@@ -464,6 +494,7 @@ class MealTimeField extends StatelessWidget {
                 time: DateFormatter.mealTimeToDisplayName(time),
             },
             selected: value,
+            onClear: onClear,
             onChanged: onChanged,
           ),
           if (value == null && field.hasError) ...[

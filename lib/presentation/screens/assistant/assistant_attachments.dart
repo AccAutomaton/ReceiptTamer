@@ -33,6 +33,20 @@ Future<List<AssistantAttachment>> pickAssistantAttachments() async {
 
 enum _FileAction { preview, order, invoice }
 
+Future<void> previewAssistantAttachment(
+  BuildContext context,
+  AssistantAttachment attachment,
+) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute(
+      builder: (_) => attachment.isPdf
+          ? FullScreenPdfPreview(filePath: attachment.path)
+          : FullScreenImagePreview(imagePath: attachment.path),
+    ),
+  );
+}
+
 /// Returns true only when the original attachment was used in a saved record.
 Future<bool> openAssistantAttachment(
   BuildContext context,
@@ -88,13 +102,7 @@ Future<bool> openAssistantAttachment(
   }
   if (!context.mounted) return false;
   if (action == _FileAction.preview) {
-    await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute(
-        builder: (_) => attachment.isPdf
-            ? FullScreenPdfPreview(filePath: attachment.path)
-            : FullScreenImagePreview(imagePath: attachment.path),
-      ),
-    );
+    await previewAssistantAttachment(context, attachment);
     return false;
   }
   final target = action == _FileAction.order ? '/orders/new' : '/invoices/new';

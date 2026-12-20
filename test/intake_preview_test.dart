@@ -160,8 +160,9 @@ void main() {
     expect(reader.checks, 1);
     await tester.tap(find.text('核对字段'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(1), '26.30');
-    final update = find.text('更新草稿并查重');
+    await tester.enterText(find.byType(EditableText).at(1), '26.30');
+    expect(find.text('更新草稿并查重'), findsOneWidget);
+    final update = find.byTooltip('更新草稿并查重');
     final keyboard = FakeViewPadding(bottom: 240);
     tester.view.viewInsets = keyboard;
     addTearDown(tester.view.resetViewInsets);
@@ -183,6 +184,59 @@ void main() {
     expect(manual, isEmpty);
     await tester.tap(find.byTooltip('原件与手工录入'));
     expect(manual, [file]);
+  });
+
+  testWidgets('类型切换保留两套输入与餐时，更新只采用当前单据的字段', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('核对字段'));
+    await tester.pumpAndSettle();
+    Future<void> switchTo(String label) async {
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+    }
+
+    final fields = find.byType(EditableText);
+    await tester.enterText(fields.at(0), '已改店名');
+    await tester.enterText(fields.at(1), '26.3');
+    await switchTo('发票');
+    expect(find.text('已改店名'), findsNothing);
+    await tester.enterText(fields.at(0), '销售方甲');
+    await tester.enterText(fields.at(1), '22.00');
+    await switchTo('订单');
+    expect(find.text('已改店名'), findsOneWidget);
+    expect(find.text('26.3'), findsOneWidget);
+    await switchTo('发票');
+    expect(find.text('销售方甲'), findsOneWidget);
+    expect(find.text('22.00'), findsOneWidget);
+    await switchTo('订单');
+    await tester.tap(find.text('更新草稿并查重'));
+    await tester.pumpAndSettle();
+    expect(changes.single.mealType, MealTime.lunch);
+    expect(changes.single.amountCents, 2630);
+    expect(changes.single.name, '已改店名');
+    expect(changes.single.isInvoice, isFalse);
+    expect(reader.checks, 2);
+  });
+
+  testWidgets('放弃核对字段前可继续编辑，取消不写回草稿', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('核对字段'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).at(1), '22.999');
+    await tester.tap(find.text('更新草稿并查重'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('最多两位小数'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('22.999'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(changes.single.amountCents, 1800);
+    expect(reader.checks, 1);
   });
 
   testWidgets('打不开的原件保留手工入口和故障提示，重试不丢手填数据', (tester) async {

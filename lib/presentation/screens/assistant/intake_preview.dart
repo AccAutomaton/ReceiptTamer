@@ -167,13 +167,10 @@ class _IntakePreviewState extends State<IntakePreview>
   }
 
   Future<void> _edit(IntakeDraft draft) async {
-    final result = await showGlassContentBottomSheet<IntakeDraft>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      avoidKeyboard: true,
-      builder: (_) => IntakeEditor(draft: draft),
-    );
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<IntakeDraft>(
+          MaterialPageRoute(builder: (_) => IntakeEditor(draft: draft)),
+        );
     if (!mounted || result == null || !identical(_drafts[draft.path], draft)) {
       return;
     }
