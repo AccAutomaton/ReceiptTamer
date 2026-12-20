@@ -1,6 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Camera permission for taking photos -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Capture is delegated to the system camera via ACTION_IMAGE_CAPTURE. -->
     <!-- Storage permissions for reading and writing images -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"

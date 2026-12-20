@@ -20,7 +20,15 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dar
 import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 
-enum _PickSource { photos, camera, files }
+enum _PickSource {
+  camera('拍照', Icons.camera_alt),
+  photos('照片', Icons.image_outlined),
+  files('文件', Icons.folder_open_outlined);
+
+  const _PickSource(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
 
 Future<List<AssistantAttachment>> pickAssistantAttachments(
   BuildContext context,
@@ -29,42 +37,48 @@ Future<List<AssistantAttachment>> pickAssistantAttachments(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GlassActionTile(
-              icon: Icons.photo_library_outlined,
-              title: '照片',
-              onTap: () => Navigator.pop(sheet, _PickSource.photos),
+    builder: (sheet) => SingleChildScrollView(
+      child: Row(
+        spacing: 10,
+        children: [
+          for (final source in _PickSource.values)
+            Expanded(
+              child: HyperAction(
+                semanticLabel: source.label,
+                tone: HyperTone.secondary,
+                foregroundColor: Theme.of(sheet).colorScheme.onSurface,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 15,
+                ),
+                minimumSize: const Size(48, 94),
+                radius: 22,
+                onPressed: () => Navigator.pop(sheet, source),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HyperIcon(source.icon, size: 29),
+                    const SizedBox(height: 9),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(source.label)),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
-            GlassActionTile(
-              icon: Icons.camera_alt_outlined,
-              color: FeatureIcon.jade,
-              title: '拍照',
-              onTap: () => Navigator.pop(sheet, _PickSource.camera),
-            ),
-            const SizedBox(height: 8),
-            GlassActionTile(
-              icon: Icons.folder_open_rounded,
-              color: FeatureIcon.orange,
-              title: '文件',
-              onTap: () => Navigator.pop(sheet, _PickSource.files),
-            ),
-          ],
-        ),
+        ],
       ),
     ),
   );
   if (source == null || !context.mounted) return const [];
   if (source == _PickSource.photos) {
     final platform = ImagePickerPlatform.instance;
-    if (platform is ImagePickerAndroid) platform.useAndroidPhotoPicker = true;
-    final images = await ImagePicker().pickMultiImage(
-      requestFullMetadata: false,
+    // Keep the assistant's Photo Picker choice local to this request.
+    final picker = platform is ImagePickerAndroid
+        ? (ImagePickerAndroid()..useAndroidPhotoPicker = true)
+        : platform;
+    final images = await picker.getMultiImageWithOptions(
+      options: const MultiImagePickerOptions(
+        imageOptions: ImageOptions(requestFullMetadata: false),
+      ),
     );
     return [for (final image in images) AssistantAttachment(image.path)];
   }

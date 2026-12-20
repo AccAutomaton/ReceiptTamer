@@ -12,7 +12,11 @@ void main() {
   tearDown(() => chat.dispose());
   final input = find.byKey(const ValueKey('assistant_input'));
 
-  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    double scale = 1,
+    bool fakeFiles = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -25,11 +29,13 @@ void main() {
         home: AssistantScreen(
           adapter: chat,
           history: MemoryChat(),
-          pickFiles: () async => const [
-            AssistantAttachment('/cache/private.pdf'),
-            AssistantAttachment('/cache/order.PNG'),
-            AssistantAttachment('/cache/private.pdf'),
-          ],
+          pickFiles: fakeFiles
+              ? () async => const [
+                  AssistantAttachment('/cache/private.pdf'),
+                  AssistantAttachment('/cache/order.PNG'),
+                  AssistantAttachment('/cache/private.pdf'),
+                ]
+              : null,
         ),
       ),
     );
@@ -82,8 +88,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('加号先弹出并排的拍照、照片与文件，取消后保留草稿', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await open(tester, scale: 2);
+    await tester.enterText(input, '午餐发票');
+    final add = find.byTooltip('添加图片或 PDF');
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    const labels = ['拍照', '照片', '文件'];
+    final positions = <Offset>[];
+    for (final label in labels) {
+      final item = find.bySemanticsLabel(label);
+      expect(item.hitTestable(), findsOneWidget);
+      positions.add(tester.getCenter(item));
+    }
+    expect(positions[0].dx, lessThan(positions[1].dx));
+    expect(positions[1].dx, lessThan(positions[2].dx));
+    expect(positions.map((p) => p.dy).toSet(), hasLength(1));
+    await tester.tapAt(const Offset(32, 48));
+    await tester.pumpAndSettle();
+    expect(find.text('拍照'), findsNothing);
+    expect(find.text('午餐发票'), findsOneWidget);
+    expect(add.hitTestable(), findsOneWidget);
+    expect(chat.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('加号可同时选择 PDF 与图片且附件按路径去重', (tester) async {
-    await open(tester);
+    await open(tester, fakeFiles: true);
     await tester.tap(find.byTooltip('添加图片或 PDF'));
     await tester.pumpAndSettle();
     expect(find.text('附件 · 2 份'), findsOneWidget);
