@@ -86,6 +86,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('助手聊天使用普通多行输入，候选词、纠错和个性化学习交给输入法', (tester) async {
+    await open(tester);
+    await tester.showKeyboard(input);
+    final config = tester.testTextInput.setClientArgs!;
+    expect(config['inputType']['name'], 'TextInputType.multiline');
+    expect(config['inputAction'], 'TextInputAction.newline');
+    expect(config['obscureText'], isFalse);
+    // Flutter on Android adds the visible password flag when suggestions are off.
+    expect(config['enableSuggestions'], isTrue);
+    expect(config['autocorrect'], isTrue);
+    expect(config['enableIMEPersonalizedLearning'], isTrue);
+  });
+
   const greeting = '欢迎回来，有什么可以帮你的？';
   testWidgets('空会话不显示欢迎页或回访问候，仍可添加附件和输入消息', (tester) async {
     await open(tester);

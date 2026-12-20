@@ -665,9 +665,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       keyboardType: TextInputType.multiline,
                       textInputAction: TextInputAction.newline,
                       readOnly: busy,
-                      enableSuggestions: false,
-                      enableIMEPersonalizedLearning: false,
-                      autocorrect: false,
                       decoration: InputDecoration(
                         hintText: shortHint
                             ? '发消息'
