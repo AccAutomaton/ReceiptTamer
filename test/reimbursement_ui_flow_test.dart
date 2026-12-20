@@ -1304,6 +1304,38 @@ void main() {
       isNotNull,
     );
     expect(find.text('默认导出用餐证明、发票和用餐明细。'), findsOneWidget);
+    expect(find.text('¥40.00'), findsOneWidget);
+    expect(find.text('范围内 1 笔 · ¥10.00'), findsOneWidget);
+    expect(find.text('范围外 1 笔实付'), findsOneWidget);
+    expect(find.text('2 笔订单 · 1 张发票'), findsOneWidget);
+    await tester.tap(find.text('范围外关联订单 1 笔'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2026-03-30'), findsOneWidget);
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.9;
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    for (final label in [
+      '¥40.00',
+      '范围内 1 笔 · ¥10.00',
+      '2 笔订单 · 1 张发票',
+      '下一步',
+    ]) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    expect(find.textContaining('2026-03-30'), findsOneWidget);
+    await tester.ensureVisible(confirmation);
+    await tester.pumpAndSettle();
+    await tester.tap(confirmation);
+    await tester.pumpAndSettle();
+    expect(find.text('¥40.00'), findsNothing);
+    expect(find.text('¥10.00').hitTestable(), findsOneWidget);
+    expect(find.text('1 笔订单 · 1 张发票'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('材料选项默认全开并读取报销关系闭包', (tester) async {

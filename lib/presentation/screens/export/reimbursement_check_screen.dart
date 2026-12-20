@@ -20,15 +20,26 @@ import 'package:receipt_tamer/presentation/widgets/common/date_range_picker.dart
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_page.dart';
+import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 import 'package:receipt_tamer/presentation/widgets/ledger_mark.dart';
 
 /// Checks coverage for the date-based export route. The same invoice may
 /// connect orders outside the chosen period, which require explicit consent.
-class ReimbursementCheckScreen extends ConsumerWidget {
+class ReimbursementCheckScreen extends ConsumerStatefulWidget {
   const ReimbursementCheckScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReimbursementCheckScreen> createState() =>
+      _ReimbursementCheckScreenState();
+}
+
+class _ReimbursementCheckScreenState
+    extends ConsumerState<ReimbursementCheckScreen> {
+  // Keep the disclosure and scroll position across the two layouts.
+  final _contentKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(reimbursementProvider);
     final notifier = ref.read(reimbursementProvider.notifier);
     final noRange =
@@ -36,6 +47,28 @@ class ReimbursementCheckScreen extends ConsumerWidget {
         (!state.hasRange ||
             state.rangeOrders.isEmpty ||
             state.errorMessage != null);
+    final size = MediaQuery.sizeOf(context);
+    final split =
+        size.width >= 480 &&
+        size.height < 490 &&
+        state.hasRange &&
+        !state.isLoading &&
+        !noRange;
+    final action = noRange
+        ? AppButton(
+            text: '返回选择范围',
+            isFullWidth: true,
+            onPressed: () => context.go('/export'),
+          )
+        : AppButton(
+            key: const ValueKey('continue_reimbursement_build'),
+            text: state.isLoading ? '正在检查' : '下一步',
+            isFullWidth: true,
+            isLoading: state.isLoading,
+            onPressed: state.canContinue
+                ? () => context.push('/export/options')
+                : null,
+          );
     return GlassPageScaffold(
       appBar: HyperBar(
         title: const Text('检查关联'),
@@ -48,39 +81,168 @@ class ReimbursementCheckScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: FloatingOverlayLayout(
-        overlayPadding: const EdgeInsets.all(6),
-        bottom: noRange
-            ? AppButton(
-                text: '返回选择范围',
-                isFullWidth: true,
-                onPressed: () => context.go('/export'),
-              )
-            : AppButton(
-                key: const ValueKey('continue_reimbursement_build'),
-                text: state.isLoading ? '正在检查' : '下一步',
-                isFullWidth: true,
-                isLoading: state.isLoading,
-                onPressed: state.canContinue
-                    ? () => context.push('/export/options')
-                    : null,
+      body: split
+          ? SafeArea(
+              top: false,
+              bottom: false,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: (size.width * .4).clamp(184.0, 328.0),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 6, 12),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: LayoutBuilder(
+                                builder: (context, box) => FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: SizedBox(
+                                    width: box.maxWidth,
+                                    child: MediaQuery.withClampedTextScaling(
+                                      maxScaleFactor: 1.4,
+                                      child: _RangeSummary(
+                                        state,
+                                        compact: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.45,
+                              child: action,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ScrollEdgeFog(
+                      showTop: false,
+                      bottomHeight:
+                          MediaQuery.viewPaddingOf(context).bottom + 8,
+                      child: _CheckContent(
+                        key: _contentKey,
+                        state: state,
+                        notifier: notifier,
+                        split: true,
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.viewPaddingOf(context).bottom,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-        bodyBuilder: (context, padding) =>
-            _CheckContent(state: state, notifier: notifier, padding: padding),
-      ),
+            )
+          : FloatingOverlayLayout(
+              overlayPadding: const EdgeInsets.all(6),
+              bottom: action,
+              bodyBuilder: (context, padding) => _CheckContent(
+                key: _contentKey,
+                state: state,
+                notifier: notifier,
+                padding: padding,
+              ),
+            ),
+    );
+  }
+}
+
+class _RangeSummary extends StatelessWidget {
+  const _RangeSummary(this.state, {this.compact = false});
+  final ReimbursementState state;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final start = DateFormatter.formatInput(state.startDate!);
+    final end = DateFormatter.formatInput(state.endDate!);
+    final amount = state.rangeOrders.fold<double>(
+      0,
+      (total, order) => total + order.amount,
+    );
+    final dates = start == end ? start : '$start — $end';
+    final includeOutside =
+        state.canContinue && state.outOfRangeOrderIds.isNotEmpty;
+    final orderCount = includeOutside
+        ? state.closureOrders.length
+        : state.rangeOrders.length;
+    final count = Text(
+      '$orderCount 笔订单 · ${state.invoiceIds.length} 张发票',
+      textAlign: TextAlign.center,
+      style: theme.textTheme.bodyMedium,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          label: '日期范围',
+          child: compact
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(dates, style: theme.textTheme.bodyLarge),
+                )
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (start != end)
+                      Text('$start —', style: theme.textTheme.bodyLarge),
+                    Text(end, style: theme.textTheme.bodyLarge),
+                  ],
+                ),
+        ),
+        if (includeOutside)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '范围内 ${state.rangeOrders.length} 笔 · ${DateFormatter.formatAmount(amount)}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        SizedBox(height: compact ? 4 : 10),
+        Semantics(
+          label: includeOutside ? '含范围外订单的实付合计' : '范围内实付',
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              DateFormatter.formatAmount(
+                includeOutside ? state.totalAmount : amount,
+              ),
+              style: AppTypography.amount(context, fontSize: compact ? 32 : 40),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (compact) FittedBox(fit: BoxFit.scaleDown, child: count) else count,
+      ],
     );
   }
 }
 
 class _CheckContent extends StatelessWidget {
   const _CheckContent({
+    super.key,
     required this.state,
     required this.notifier,
     required this.padding,
+    this.split = false,
   });
   final ReimbursementState state;
   final ReimbursementNotifier notifier;
   final EdgeInsets padding;
+  final bool split;
 
   LedgerDateRange? get _range => state.hasRange
       ? LedgerDateRange(startDate: state.startDate!, endDate: state.endDate!)
@@ -119,10 +281,6 @@ class _CheckContent extends StatelessWidget {
   Widget build(BuildContext context) {
     if (state.isLoading) return const Center(child: HyperProgress());
     final theme = Theme.of(context);
-    final rangeAmount = state.rangeOrders.fold<double>(
-      0,
-      (total, order) => total + order.amount,
-    );
     final error = state.errorMessage != null;
     final missing = state.unlinkedOrders;
     final outside = state.closureOrders.where(
@@ -131,50 +289,20 @@ class _CheckContent extends StatelessWidget {
     final count = state.outOfRangeOrderIds.length;
     return CustomScrollView(
       slivers: [
+        SliverToBoxAdapter(
+          child: split || !state.hasRange
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+                  child: _RangeSummary(state),
+                ),
+        ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          padding: split
+              ? const EdgeInsets.fromLTRB(6, 6, 12, 0)
+              : const EdgeInsets.fromLTRB(16, 18, 16, 0),
           sliver: SliverList.list(
             children: [
-              if (state.hasRange) ...[
-                Semantics(
-                  label: '日期范围',
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      Text(
-                        '${DateFormatter.formatInput(state.startDate!)} —',
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                      Text(
-                        DateFormatter.formatInput(state.endDate!),
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Semantics(
-                  label: '范围内实付',
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        DateFormatter.formatAmount(rangeAmount),
-                        style: AppTypography.amount(context, fontSize: 40),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${state.rangeOrders.length} 笔订单 · ${state.invoiceIds.length} 张发票',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 24),
-              ],
               AppCard(
                 margin: EdgeInsets.zero,
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -268,8 +396,13 @@ class _CheckContent extends StatelessWidget {
                     children: [
                       if (count > 0)
                         ReceiptFact(
-                          '含范围外订单的实付合计',
-                          DateFormatter.formatAmount(state.totalAmount),
+                          '范围外 $count 笔实付',
+                          DateFormatter.formatAmount(
+                            outside.fold<double>(
+                              0,
+                              (total, order) => total + order.amount,
+                            ),
+                          ),
                         ),
                       const HyperPreference(
                         leading: HyperIcon(Icons.folder_open),
@@ -284,13 +417,19 @@ class _CheckContent extends StatelessWidget {
         ),
         if (missing.isNotEmpty && !error)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            sliver: SliverList.builder(
-              itemCount: missing.length,
-              itemBuilder: (context, i) => AppCard(
-                padding: EdgeInsets.zero,
-                margin: const EdgeInsets.only(bottom: 8),
-                child: _order(context, missing[i]),
+            padding: split
+                ? const EdgeInsets.fromLTRB(6, 12, 12, 0)
+                : const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            sliver: DecoratedSliver(
+              decoration: BoxDecoration(
+                color: AppEntityTokens.fillFor(context),
+                borderRadius: BorderRadius.circular(AppRadii.card),
+              ),
+              sliver: SliverList.separated(
+                itemCount: missing.length,
+                itemBuilder: (context, i) => _order(context, missing[i]),
+                separatorBuilder: (_, _) =>
+                    const HyperDivider(height: 1, indent: 64, endIndent: 16),
               ),
             ),
           ),
