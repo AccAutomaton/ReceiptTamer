@@ -270,6 +270,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
             imagePath: invoice.imagePath,
             placeholder: ReceiptRepairAction(
               invoice: true,
+              pdf: invoice.imagePath.toLowerCase().endsWith('.pdf'),
               onTap: _deleting || _managing
                   ? null
                   : () => _handleEdit(replaceAttachment: true),

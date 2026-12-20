@@ -142,9 +142,11 @@ class ReceiptRepairAction extends StatelessWidget {
   const ReceiptRepairAction({
     super.key,
     required this.invoice,
+    this.pdf = false,
     required this.onTap,
   });
   final bool invoice;
+  final bool pdf;
   final VoidCallback? onTap;
 
   @override
@@ -167,13 +169,25 @@ class ReceiptRepairAction extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    HyperIcon(Icons.add, size: 30, color: color),
-                    const SizedBox(height: 6),
                     Text(
-                      title,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: color),
+                      pdf ? '文件不存在' : '图片不存在',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        HyperIcon(Icons.add, size: 18, color: color),
+                        const SizedBox(width: 3),
+                        Text(
+                          title,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.copyWith(color: color),
+                        ),
+                      ],
                     ),
                   ],
                 ),
