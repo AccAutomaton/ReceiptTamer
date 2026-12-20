@@ -821,7 +821,8 @@ class _SelectionControls extends StatelessWidget {
                       ),
                     );
                     if (hiddenSelectedCount == 0 &&
-                        MediaQuery.sizeOf(context).height < 480) {
+                        MediaQuery.sizeOf(context).height <
+                            (totalCount == 0 ? 620 : 480)) {
                       return Row(
                         children: [
                           Expanded(
@@ -1012,6 +1013,7 @@ class _OrderSelectionLedger extends StatelessWidget {
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
+          isCompact: header != null || MediaQuery.sizeOf(context).height < 620,
           icon: Icons.error_outline_rounded,
           title: '订单加载失败',
           actionLabel: '重试',
@@ -1026,8 +1028,12 @@ class _OrderSelectionLedger extends StatelessWidget {
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
+          isCompact: header != null || MediaQuery.sizeOf(context).height < 620,
           icon: Icons.receipt_long_outlined,
           title: state.hasDateRange ? '所选日期内无订单' : '暂无订单',
+          actionTone: state.hasDateRange
+              ? HyperTone.secondary
+              : HyperTone.primary,
           actionLabel: state.hasDateRange ? '查看全部日期' : '添加订单',
           actionIcon: state.hasDateRange ? Icons.date_range_rounded : Icons.add,
           actionHint: state.hasDateRange ? null : '订单关联发票后即可导出',
@@ -1160,6 +1166,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
+          isCompact: header != null || MediaQuery.sizeOf(context).height < 620,
           icon: Icons.error_outline_rounded,
           title: '发票加载失败',
           actionLabel: '重试',
@@ -1174,8 +1181,12 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         bottomClearance: bottomClearance,
         onRefresh: onRefresh,
         child: EmptyState(
+          isCompact: header != null || MediaQuery.sizeOf(context).height < 620,
           icon: Icons.description_outlined,
           title: state.hasDateRange ? '所选日期内无发票' : '暂无发票',
+          actionTone: state.hasDateRange
+              ? HyperTone.secondary
+              : HyperTone.primary,
           actionLabel: state.hasDateRange ? '查看全部日期' : '添加发票',
           actionIcon: state.hasDateRange ? Icons.date_range_rounded : Icons.add,
           actionHint: state.hasDateRange ? null : '发票关联订单后即可导出',

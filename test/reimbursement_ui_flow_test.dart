@@ -987,6 +987,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('所选日期内无发票'), findsOneWidget);
     expect(find.text('添加发票'), findsNothing);
+    tester.view.physicalSize = const Size(480, 320);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.9;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(find.text('查看全部日期').hitTestable(), findsOneWidget);
+    expect(find.text('所选日期内无发票').hitTestable(), findsOneWidget);
+    expect(find.text('含日期范围外 1 张').hitTestable(), findsOneWidget);
+    expect(find.text('下一步').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(find.text('下一步')).right,
+      lessThan(tester.getRect(find.text('查看全部日期')).left),
+    );
     await tester.tap(find.text('查看全部日期'));
     await tester.pumpAndSettle();
     final state = fixture.container.read(invoiceExportProvider);

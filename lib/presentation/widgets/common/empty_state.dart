@@ -10,6 +10,7 @@ class EmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? actionLabel;
+  final HyperTone actionTone;
   final String? actionHint;
   final IconData? actionIcon;
   final VoidCallback? onAction;
@@ -23,6 +24,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.actionLabel,
+    this.actionTone = HyperTone.primary,
     this.actionHint,
     this.actionIcon,
     this.onAction,
@@ -37,7 +39,8 @@ class EmptyState extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     final size = MediaQuery.sizeOf(context);
-    if (size.height < 480 &&
+    if ((!isCompact || onAction == null) &&
+        size.height < 480 &&
         size.width > size.height &&
         customWidget == null &&
         subtitle == null) {
@@ -72,7 +75,10 @@ class EmptyState extends StatelessWidget {
     if (isCompact) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: onAction == null ? 12 : 6,
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
@@ -85,12 +91,15 @@ class EmptyState extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-              Text(
+              _fitShortLabel(
                 title,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                Text(
+                  title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: 4),
@@ -103,7 +112,7 @@ class EmptyState extends StatelessWidget {
                 ),
               ],
               if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 _action(),
               ],
             ],
@@ -158,14 +167,20 @@ class EmptyState extends StatelessWidget {
     );
   }
 
+  Widget _fitShortLabel(String text, Widget label) =>
+      text.characters.length <= 10
+      ? FittedBox(fit: BoxFit.scaleDown, child: label)
+      : label;
+
   Widget _action() {
-    final button = actionIcon == null
-        ? HyperAction(onPressed: onAction, child: Text(actionLabel!))
-        : HyperAction(
-            onPressed: onAction,
-            icon: HyperIcon(actionIcon),
-            child: Text(actionLabel!),
-          );
+    final label = actionLabel!;
+    final button = HyperAction(
+      tone: actionTone,
+      onPressed: onAction,
+      icon: actionIcon == null ? null : HyperIcon(actionIcon!),
+      semanticLabel: label,
+      child: _fitShortLabel(label, Text(label)),
+    );
     return actionHint == null
         ? button
         : HyperTooltip(message: actionHint!, child: button);
