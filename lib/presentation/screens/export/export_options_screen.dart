@@ -1,19 +1,20 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
-import 'package:receipt_tamer/data/models/invoice.dart';
-import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
+import 'package:receipt_tamer/data/services/reimbursement_snapshot.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
@@ -63,20 +64,83 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   // Meal details export options
   bool _skipEmptyDays = true; // Skip days without meal records
 
-  final _revision = LedgerCoordinator.revision;
+  int _revision = LedgerCoordinator.revision;
   bool _isExporting = false;
+  bool _stale = false;
+
+  bool get _fromRange => widget.invoiceIds.isEmpty && widget.orderIds.isEmpty;
+
+  // Older links may carry just one side. Only the actual relations can
+  // supply the other side, never the last selection in the reimbursement tab.
+  late Future<Set<int>>? _relatedIds = _resolveRelatedIds();
+
+  Future<Set<int>>? _resolveRelatedIds() {
+    if (_fromRange ||
+        widget.invoiceIds.isNotEmpty && widget.orderIds.isNotEmpty) {
+      return null;
+    }
+    final fromOrders = widget.invoiceIds.isEmpty;
+    final ids = fromOrders ? widget.orderIds : widget.invoiceIds;
+    return LedgerCoordinator.run(() async {
+      if (!mounted) throw const LedgerChanged();
+      final links = fromOrders
+          ? await ref.read(orderRepositoryProvider).getInvoiceIdsForOrders(ids)
+          : await ref
+                .read(invoiceRepositoryProvider)
+                .getOrderIdsForInvoices(ids);
+      return links.values.expand((group) => group).toSet();
+    }, revision: _revision);
+  }
+
+  @override
+  void didUpdateWidget(covariant ExportOptionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(widget.orderIds, oldWidget.orderIds) ||
+        !listEquals(widget.invoiceIds, oldWidget.invoiceIds)) {
+      _revision = LedgerCoordinator.revision;
+      _stale = false;
+      _relatedIds = _resolveRelatedIds();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_fromRange) {
+      final range = ref.watch(reimbursementProvider);
+      return _options(
+        range.invoiceIds,
+        range.closureOrderIds,
+        review: range.hasRange && !range.canContinue,
+      );
+    }
+    if (_relatedIds == null) {
+      return _options(widget.invoiceIds.toSet(), widget.orderIds.toSet());
+    }
+    return FutureBuilder<Set<int>>(
+      future: _relatedIds,
+      builder: (context, result) {
+        final loaded = result.connectionState == ConnectionState.done;
+        final related = loaded ? result.data ?? const <int>{} : const <int>{};
+        return _options(
+          widget.invoiceIds.isEmpty ? related : widget.invoiceIds.toSet(),
+          widget.orderIds.isEmpty ? related : widget.orderIds.toSet(),
+          resolving: !loaded,
+          failed: result.hasError,
+        );
+      },
+    );
+  }
+
+  Widget _options(
+    Set<int> effectiveInvoiceIds,
+    Set<int> effectiveOrderIds, {
+    bool review = false,
+    bool resolving = false,
+    bool failed = false,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final reimbursement = ref.watch(reimbursementProvider);
-    final effectiveInvoiceIds = widget.invoiceIds.isNotEmpty
-        ? widget.invoiceIds
-        : reimbursement.invoiceIds.toList(growable: false);
-    final effectiveOrderIds = widget.orderIds.isNotEmpty
-        ? widget.orderIds
-        : reimbursement.closureOrderIds.toList(growable: false);
+    final missing = effectiveInvoiceIds.isEmpty || effectiveOrderIds.isEmpty;
 
     return PopScope(
       canPop: !_isExporting,
@@ -108,7 +172,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                     children: [
                       Text('报销材料', style: theme.textTheme.titleMedium),
                       Text(
-                        '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',
+                        resolving || failed
+                            ? '—'
+                            : '${effectiveInvoiceIds.length} 张发票 · ${effectiveOrderIds.length} 笔订单',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                           fontFeatures: AppTypography.tabularFigures,
@@ -182,12 +248,52 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
                 ],
               ],
             ),
-            bottom: AppButton(
-              text: _isExporting ? '正在生成报销材料' : '开始导出',
-              onPressed: _canExport() ? _handleExport : null,
-              isLoading: _isExporting,
-              isFullWidth: true,
-              type: AppButtonType.primary,
+            bottom: ValueListenableBuilder(
+              valueListenable: LedgerCoordinator.changed,
+              builder: (context, _, child) {
+                if (_isExporting || resolving) {
+                  return AppButton(
+                    text: resolving ? '正在核对关联' : '正在生成报销材料',
+                    isLoading: true,
+                    isFullWidth: true,
+                    onPressed: null,
+                  );
+                }
+                Widget button(String label, VoidCallback? action) => AppButton(
+                  text: label,
+                  isFullWidth: true,
+                  onPressed: action,
+                );
+                if (_stale || _revision != LedgerCoordinator.revision) {
+                  return button(
+                    '重新选择报销单据',
+                    () => context.canPop()
+                        ? context.pop()
+                        : context.go('/export'),
+                  );
+                }
+                if (failed) {
+                  return button(
+                    '核对失败，重试',
+                    () => setState(() => _relatedIds = _resolveRelatedIds()),
+                  );
+                }
+                if (review) {
+                  return button('核对关联', () => context.push('/export/check'));
+                }
+                if (missing) {
+                  return button('选择报销单据', () => context.go('/export'));
+                }
+                return button(
+                  '开始导出',
+                  _canExport()
+                      ? () => _handleExport(
+                          effectiveInvoiceIds,
+                          effectiveOrderIds,
+                        )
+                      : null,
+                );
+              },
             ),
           ),
         ),
@@ -292,20 +398,17 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
     );
   }
 
-  Future<void> _handleExport() async {
-    if (_isExporting) return;
-    final reimbursement = ref.read(reimbursementProvider);
+  Future<void> _handleExport(Set<int> invoiceIds, Set<int> orderIds) async {
+    if (_isExporting ||
+        invoiceIds.isEmpty ||
+        orderIds.isEmpty ||
+        !_canExport()) {
+      return;
+    }
     final snapshot = _ExportRequestSnapshot(
-      invoiceIds: List<int>.unmodifiable(
-        widget.invoiceIds.isNotEmpty
-            ? widget.invoiceIds
-            : reimbursement.invoiceIds,
-      ),
-      orderIds: List<int>.unmodifiable(
-        widget.orderIds.isNotEmpty
-            ? widget.orderIds
-            : reimbursement.closureOrderIds,
-      ),
+      revision: _revision,
+      invoiceIds: List<int>.unmodifiable(invoiceIds),
+      orderIds: List<int>.unmodifiable(orderIds),
       exportMealProof: _exportMealProof,
       exportInvoice: _exportInvoice,
       exportMealDetails: _exportMealDetails,
@@ -329,17 +432,18 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       final dateDir =
           '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
       final subDir = 'materials/$dateDir';
-      final tempRoot = await getTemporaryDirectory();
-      sessionDirectory = await Directory(
-        '${tempRoot.path}${Platform.pathSeparator}'
-        'receipt_tamer_export_${now.microsecondsSinceEpoch}',
-      ).create(recursive: true);
-      final directory = sessionDirectory;
       final results = await LedgerCoordinator.run(() async {
-        final invoices = await _getSelectedInvoices(snapshot.invoiceIds);
-        if (invoices.length != snapshot.invoiceIds.length) {
-          throw const LedgerChanged();
-        }
+        final records = await ReimbursementSnapshot.load(
+          invoiceRepository: ref.read(invoiceRepositoryProvider),
+          orderRepository: ref.read(orderRepositoryProvider),
+          invoiceIds: snapshot.invoiceIds,
+          orderIds: snapshot.orderIds,
+        );
+        final tempRoot = await getTemporaryDirectory();
+        final directory = await Directory(
+          '${tempRoot.path}${Platform.pathSeparator}receipt_tamer_export_${now.microsecondsSinceEpoch}',
+        ).create(recursive: true);
+        sessionDirectory = directory;
         final results = <ExportMaterialResult>[];
         for (final type in ExportMaterialType.values) {
           if (!snapshot.isSelected(type)) {
@@ -355,7 +459,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
             await _exportMaterial(
               type: type,
               snapshot: snapshot,
-              invoices: invoices,
+              records: records,
               fileService: fileService,
               sessionDirectory: directory,
               subDir: subDir,
@@ -365,10 +469,10 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         }
 
         return results;
-      }, revision: _revision);
+      }, revision: snapshot.revision);
 
       if (!mounted) {
-        await sessionDirectory.delete(recursive: true);
+        await sessionDirectory!.delete(recursive: true);
         return;
       }
       setState(() => _isExporting = false);
@@ -381,7 +485,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         MaterialPageRoute<void>(
           builder: (_) => ExportCompletionScreen(
             results: results,
-            revision: _revision,
+            revision: snapshot.revision,
             subDir: subDir,
             sessionDirectory: sessionDirectory!,
             fileService: fileService,
@@ -390,19 +494,24 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       );
       // 录入、删除或恢复会使当前选项对应的单据范围失效。
       if (mounted &&
-          _revision != LedgerCoordinator.revision &&
+          snapshot.revision != LedgerCoordinator.revision &&
           ModalRoute.of(context)?.isCurrent == true) {
         await Navigator.maybePop(context);
       }
     } catch (e, stackTrace) {
-      if (sessionDirectory != null && await sessionDirectory.exists()) {
-        await sessionDirectory.delete(recursive: true);
+      final directory = sessionDirectory;
+      if (directory != null && await directory.exists()) {
+        await directory.delete(recursive: true);
       }
-      if (mounted) {
+      if (!mounted) return;
+      if (e is LedgerChanged) {
+        _stale = true;
+        AppNotice.warning(context, '单据或关联已变化，请重新选择');
+      } else {
         logService.e(LogConfig.moduleUi, '导出失败', e, stackTrace);
         AppNotice.error(
           context,
-          e is LedgerChanged ? e.toString() : '导出失败，请重试',
+          '导出失败，请重试',
           duration: const Duration(seconds: 4),
         );
       }
@@ -418,7 +527,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   Future<ExportMaterialResult> _exportMaterial({
     required ExportMaterialType type,
     required _ExportRequestSnapshot snapshot,
-    required List<Invoice> invoices,
+    required ReimbursementSnapshot records,
     required FileService fileService,
     required Directory sessionDirectory,
     required String subDir,
@@ -440,7 +549,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
       status: ExportMaterialStatus.failure,
       message: message,
       retry: () => LedgerCoordinator.run(() async {
-        if (_revision != LedgerCoordinator.revision) {
+        if (snapshot.revision != LedgerCoordinator.revision) {
           return ExportMaterialResult(
             type: type,
             status: ExportMaterialStatus.failure,
@@ -450,7 +559,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         return _exportMaterial(
           type: type,
           snapshot: snapshot,
-          invoices: invoices,
+          records: records,
           fileService: fileService,
           sessionDirectory: sessionDirectory,
           subDir: subDir,
@@ -458,22 +567,14 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         );
       }),
     );
-    Future<List<int>> getOrderIdsForInvoice(int invoiceId) =>
-        ref.read(invoiceProvider.notifier).getOrderIdsForInvoice(invoiceId);
-    Future<Order?> getOrderById(int orderId) =>
-        ref.read(orderProvider.notifier).getOrderById(orderId);
-
     try {
-      if (invoices.isEmpty) {
-        return failure('没有可导出的发票');
-      }
       MealDetailsSheet? details;
       switch (type) {
         case ExportMaterialType.mealProof:
           final items = await MealProofExportService.prepareMealProofItems(
-            invoices: invoices,
-            getOrderIdsForInvoice: getOrderIdsForInvoice,
-            getOrderById: getOrderById,
+            invoices: records.invoices,
+            getOrderIdsForInvoice: records.orderIdsForInvoice,
+            getOrderById: records.order,
           );
           if (items.isEmpty) return failure('没有可导出的订单');
           await MealProofExportService.generatePdf(
@@ -484,9 +585,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
           );
         case ExportMaterialType.invoice:
           final items = await InvoiceExportService.prepareInvoiceExportItems(
-            invoices: invoices,
-            getOrderIdsForInvoice: getOrderIdsForInvoice,
-            getOrderById: getOrderById,
+            invoices: records.invoices,
+            getOrderIdsForInvoice: records.orderIdsForInvoice,
+            getOrderById: records.order,
             remark: snapshot.invoiceRemark,
           );
           if (items.isEmpty) return failure('没有可导出的发票');
@@ -499,9 +600,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
           );
         case ExportMaterialType.mealDetails:
           final items = await MealDetailsExportService.prepareDailyMealDetails(
-            invoices: invoices,
-            getOrderIdsForInvoice: getOrderIdsForInvoice,
-            getOrderById: getOrderById,
+            invoices: records.invoices,
+            getOrderIdsForInvoice: records.orderIdsForInvoice,
+            getOrderById: records.order,
             fillMissingDates: !snapshot.skipEmptyDays,
           );
           if (items.isEmpty) return failure('没有可导出的订单');
@@ -579,25 +680,13 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
   }
 
   /// Get selected invoices from invoice IDs
-  Future<List<Invoice>> _getSelectedInvoices(List<int> invoiceIds) async {
-    final invoices = <Invoice>[];
-    for (final id in invoiceIds) {
-      final invoice = await ref
-          .read(invoiceProvider.notifier)
-          .getInvoiceById(id);
-      if (invoice != null) {
-        invoices.add(invoice);
-      }
-    }
-    return invoices;
-  }
-
   String _formatTimestamp(DateTime dt) {
     return '${dt.year}${dt.month.toString().padLeft(2, '0')}${dt.day.toString().padLeft(2, '0')}_${dt.hour.toString().padLeft(2, '0')}${dt.minute.toString().padLeft(2, '0')}';
   }
 }
 
 class _ExportRequestSnapshot {
+  final int revision;
   final List<int> invoiceIds;
   final List<int> orderIds;
   final bool exportMealProof;
@@ -609,6 +698,7 @@ class _ExportRequestSnapshot {
   final bool skipEmptyDays;
 
   const _ExportRequestSnapshot({
+    required this.revision,
     required this.invoiceIds,
     required this.orderIds,
     required this.exportMealProof,

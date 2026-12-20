@@ -14,6 +14,8 @@ import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/uninvoiced_shop_summary.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/data/services/reimbursement_snapshot.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/providers/export_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_export_provider.dart';
@@ -51,6 +53,87 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(storageChannel, null);
+  });
+
+  test('三种材料用同一份已确认记录，缺失、漏选同票订单或多选无关订单均拒绝', () async {
+    final fixture = _Fixture(
+      orders: [for (var id = 1; id <= 3; id++) _order(id, '2026-06-10')],
+      invoices: [_invoice(10, '2026-06-11'), _invoice(11, '2026-06-11')],
+      orderIdsByInvoice: const {
+        10: {1, 2},
+        11: {3},
+        12: {4},
+        13: {1},
+        14: {3},
+      },
+    );
+    addTearDown(fixture.dispose);
+    Future<ReimbursementSnapshot> load(List<int> invoices, List<int> orders) =>
+        ReimbursementSnapshot.load(
+          invoiceRepository: fixture.invoices,
+          orderRepository: fixture.orders,
+          invoiceIds: invoices,
+          orderIds: orders,
+        );
+    final batch = await load([11, 10, 10], [3, 2, 1]);
+    expect(batch.invoices.map((item) => item.id), [11, 10]);
+    expect(await batch.orderIdsForInvoice(10), unorderedEquals([1, 2]));
+    expect((await batch.order(2))?.id, 2);
+    for (final (invoices, orders) in <(List<int>, List<int>)>[
+      ([], []),
+      ([10], [1]),
+      ([10], [1, 2, 3]),
+      ([10], [1, 3]),
+      ([10, 13], [1, 2]),
+      ([14], [3]),
+      ([12], [4]),
+    ]) {
+      await expectLater(load(invoices, orders), throwsA(isA<LedgerChanged>()));
+    }
+  });
+
+  testWidgets('无选择直接去选单，旧链接只使用本次指定单据的真实关联', (tester) async {
+    final fixture = _Fixture(
+      orders: [
+        _order(1, '2026-06-10'),
+        _order(2, '2026-06-10'),
+        _order(3, '2026-06-11'),
+      ],
+      invoices: [_invoice(10, '2026-06-10'), _invoice(11, '2026-06-11')],
+      invoiceIdsByOrder: const {
+        1: {10},
+        2: {10},
+        3: {11},
+      },
+      orderIdsByInvoice: const {
+        10: {1, 2},
+        11: {3},
+      },
+    );
+    final router = await _openReimbursement(tester, fixture);
+    router.go('/export/options');
+    await _pumpRoute(tester);
+    expect(find.text('开始导出'), findsNothing);
+    await tester.tap(find.text('选择报销单据'));
+    await _pumpRoute(tester);
+    expect(find.byType(ReimbursementScreen), findsOneWidget);
+    await fixture.notifier.initializeRange(
+      DateTime(2026, 6, 10),
+      DateTime(2026, 6, 10),
+    );
+    router.go('/export/options?invoiceIds=11');
+    await tester.pumpAndSettle();
+    expect(find.text('1 张发票 · 1 笔订单'), findsOneWidget);
+    router.go('/export/options?orderIds=1,2,3');
+    await tester.pumpAndSettle();
+    expect(find.text('2 张发票 · 3 笔订单'), findsOneWidget);
+    router.go('/export/options?invoiceIds=10&orderIds=1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始导出'));
+    await tester.pumpAndSettle();
+    expect(find.text('重新选择报销单据'), findsOneWidget);
+    expect(find.text('导出结果'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   test('生产路由将助手放在五个主分支中央，并把设置与报销子步骤放在壳外', () {
@@ -858,6 +941,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('2 张发票 · 3 笔订单'), findsOneWidget);
+    expect(find.text('核对关联'), findsOneWidget);
     expect(find.text('用餐证明'), findsOneWidget);
     expect(find.text('发票'), findsOneWidget);
     expect(find.text('用餐明细'), findsOneWidget);
@@ -1058,6 +1142,10 @@ class _FakeInvoiceRepository extends InvoiceRepository {
 
   @override
   Future<List<Invoice>> getAll({int? limit, int? offset}) async => invoices;
+
+  @override
+  Future<List<Invoice>> getByIds(List<int> ids) async =>
+      invoices.where((invoice) => ids.contains(invoice.id)).toList();
 
   @override
   Future<Invoice?> getById(int id) async {
