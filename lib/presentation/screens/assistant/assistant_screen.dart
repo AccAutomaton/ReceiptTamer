@@ -62,6 +62,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _answerStart = GlobalKey();
+  final _taskAnchor = GlobalKey();
   final _composerKey = GlobalKey();
   final _viewport = GlobalKey();
   int _scrollEpoch = 0;
@@ -102,6 +103,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
           _tasks.links.any((e) => e.id == id);
       setState(() => _selectedId = found ? id : null);
       _toLatest();
+      if (found) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _selectedId != id || !_scroll.hasClients) return;
+          final target = _taskAnchor.currentContext?.findRenderObject();
+          if (target != null && target.attached) {
+            unawaited(_scroll.position.ensureVisible(target, alignment: .5));
+          }
+        });
+      }
       if (!found && _session.pending == null) {
         AppNotice.info(context, '任务状态已更新，请查看最新记录。');
       }
@@ -540,17 +550,47 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest(revealAnswer: received);
   }
 
+  Widget _taskCards() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final batch in _tasks.links)
+        AppCard(
+          key: batch.id == _selectedId ? _taskAnchor : ValueKey(batch.id),
+          margin: const EdgeInsets.only(top: 12),
+          padding: EdgeInsets.zero,
+          child: HyperPreference(
+            selected: _selectedId == batch.id,
+            leading: const HyperIcon(Icons.link_rounded),
+            title: Text('${batch.invoiceIds.length} 张发票已入账，选择关联订单'),
+            trailing: const HyperIcon(Icons.chevron_right_rounded),
+            onTap: () => _review('核对已保存发票的关联', const [], links: batch),
+          ),
+        ),
+      if (_tasks.pending.isNotEmpty)
+        TaskPanel(
+          key:
+              !_tasks.links.any((batch) => batch.id == _selectedId) &&
+                  _tasks.pending.any((task) => task.id == _selectedId)
+              ? _taskAnchor
+              : null,
+          hub: _tasks,
+          selectedId: _selectedId,
+          onSelected: (id) => setState(() => _selectedId = id),
+          onResume: (task) => _review(task.request, task.files, resume: task),
+          onNotifications: _files.isEmpty ? _notifications : null,
+        ),
+    ],
+  );
+
   Widget _conversation(double bottomClearance, {bool wide = false}) {
     final turns = _session.turns;
     final pending = _session.pending != null;
     final problem = _session.problem;
     final hasTasks = _tasks.pending.isNotEmpty || _tasks.links.isNotEmpty;
-    if (turns.isEmpty &&
-        !pending &&
-        problem == null &&
-        _files.isEmpty &&
-        !hasTasks) {
+    if (turns.isEmpty && !pending && problem == null && _files.isEmpty) {
       return AssistantWelcome(
+        tasks: hasTasks ? _taskCards() : null,
+        controller: hasTasks ? _scroll : null,
         bottomClearance: bottomClearance,
         onPick: _pick,
         onPrompt: (prompt) {
@@ -591,6 +631,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (hasTasks) _taskCards(),
             if (_files.isNotEmpty)
               AssistantAttachments(
                 items: _files,
@@ -599,26 +640,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 notificationsEnabled: _tasks.enabled,
                 autoSave: _tasks.autoSave,
                 onRemove: (file) => setState(() => _files.remove(file)),
-              ),
-            for (final batch in _tasks.links)
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: HyperPreference(
-                  selected: _selectedId == batch.id,
-                  leading: const HyperIcon(Icons.link_rounded),
-                  title: Text('${batch.invoiceIds.length} 张发票已入账，选择关联订单'),
-                  trailing: const HyperIcon(Icons.chevron_right_rounded),
-                  onTap: () => _review('核对已保存发票的关联', const [], links: batch),
-                ),
-              ),
-            if (_tasks.pending.isNotEmpty)
-              TaskPanel(
-                hub: _tasks,
-                selectedId: _selectedId,
-                onSelected: (id) => setState(() => _selectedId = id),
-                onResume: (task) =>
-                    _review(task.request, task.files, resume: task),
-                onNotifications: _notifications,
               ),
             if (pending || problem != null)
               Padding(
@@ -642,7 +663,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         ),
                       ),
                     ),
-                    if (pending && !hasTasks && _files.isEmpty)
+                    if (pending && _tasks.pending.isEmpty && _files.isEmpty)
                       HyperIconAction(
                         tooltip: '进度通知设置',
                         onPressed: _notifications,
@@ -911,6 +932,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       listenable: _updates,
                       builder: (_, _) {
                         final height = constraints.maxHeight - inset;
+                        final hasFeed =
+                            _session.turns.isNotEmpty ||
+                            _files.isNotEmpty ||
+                            _tasks.pending.isNotEmpty ||
+                            _tasks.links.isNotEmpty;
                         final inline =
                             constraints.maxWidth >= 500 &&
                             MediaQuery.sizeOf(context).height < 480;
@@ -943,7 +969,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                       offstage: ime && height < 120,
                                       child: ScrollEdgeFog(
                                         showBottom: false,
-                                        showTop: _session.turns.isNotEmpty,
+                                        showTop: hasFeed,
                                         fadeTopToTransparent: true,
                                         topHeight: 12,
                                         child: _conversation(
@@ -957,9 +983,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                       ),
                                     )
                                   : FloatingOverlayLayout(
-                                      fadeTop:
-                                          _session.turns.isNotEmpty &&
-                                          height > 220,
+                                      fadeTop: hasFeed && height > 220,
                                       wrapBottomInSurface: false,
                                       bottomSpacing: 12,
                                       navigationGap: gap,

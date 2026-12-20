@@ -19,11 +19,15 @@ class AssistantWelcome extends StatelessWidget {
     required this.bottomClearance,
     required this.onPick,
     required this.onPrompt,
+    this.tasks,
+    this.controller,
   });
 
   final double bottomClearance;
   final VoidCallback onPick;
   final ValueChanged<String> onPrompt;
+  final Widget? tasks;
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -38,8 +42,10 @@ class AssistantWelcome extends StatelessWidget {
           0.0,
           double.infinity,
         );
-        final tight = space < 420;
-        final avatar = (space * .31).clamp(100.0, 196.0);
+        final tight = space < 420 || tasks != null;
+        final avatar = tasks != null
+            ? (space * .16).clamp(60.0, 112.0)
+            : (space * .31).clamp(100.0, 196.0);
         final vertical = constraints.maxWidth < (labelSize * 7 + 56) * 2 + 10;
 
         final landscape = constraints.maxWidth >= 500 && space < 300;
@@ -130,9 +136,14 @@ class AssistantWelcome extends StatelessWidget {
             ),
           ],
         );
-        return SingleChildScrollView(
+        final content = SingleChildScrollView(
+          controller: controller,
+          clipBehavior: tasks == null ? Clip.hardEdge : Clip.none,
+          reverse: tasks != null,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.only(bottom: bottomClearance),
+          padding: tasks == null
+              ? EdgeInsets.only(bottom: bottomClearance)
+              : null,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: space),
             child: Column(
@@ -190,8 +201,18 @@ class AssistantWelcome extends StatelessWidget {
                   privacy,
                   const SizedBox(height: 14),
                 ],
+                ?tasks,
               ],
             ),
+          ),
+        );
+        if (tasks == null) return content;
+        // Focused actions must scroll above the floating input. Keep the
+        // content painting through the glass until the outer edge.
+        return ClipRect(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomClearance),
+            child: content,
           ),
         );
       },

@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/application/assistant/intake_request.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
@@ -10,6 +10,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
@@ -155,7 +156,7 @@ class TaskPanel extends StatefulWidget {
   final String? selectedId;
   final ValueChanged<String> onSelected;
   final ValueChanged<AssistantTask> onResume;
-  final VoidCallback onNotifications;
+  final VoidCallback? onNotifications;
 
   @override
   State<TaskPanel> createState() => _TaskPanelState();
@@ -165,7 +166,12 @@ class _TaskPanelState extends State<TaskPanel> {
   bool _removing = false;
 
   String _status(AssistantTask task) => switch (task.phase) {
-    'waiting' => '待核对',
+    'waiting' => switch (IntakeRequest(task.request)) {
+      IntakeRequest(duplicatesOnly: true) => '查重完成',
+      IntakeRequest(previewOnly: true) => '预览就绪',
+      IntakeRequest(onlyInvoices: true) => '待核对发票',
+      _ => '待核对',
+    },
     'stopped' => '已中断',
     'failed' => '处理失败',
     'reading' => '本机识别中',
@@ -184,7 +190,7 @@ class _TaskPanelState extends State<TaskPanel> {
     return '${DateFormatter.formatStorage(date)}  ${TimeOfDay.fromDateTime(date).format(context)}';
   }
 
-  Future<void> _choose() async {
+  Future<void> _choose(String selected) async {
     final hub = widget.hub;
     final id = await showGlassContentBottomSheet<String>(
       context: context,
@@ -200,12 +206,15 @@ class _TaskPanelState extends State<TaskPanel> {
               Text('选择批次', style: Theme.of(sheet).textTheme.titleLarge),
               for (final task in hub.pending)
                 HyperPreference(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    _title(task),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                  selected: selected == task.id,
+                  title: Text(_title(task)),
+                  trailing: selected == task.id
+                      ? HyperIcon(
+                          Icons.check_rounded,
+                          color: Theme.of(sheet).colorScheme.primary,
+                        )
+                      : null,
                   detail: Text('${_status(task)} · ${_time(sheet, task)}'),
                   onTap: () => Navigator.pop(sheet, task.id),
                 ),
@@ -288,21 +297,26 @@ class _TaskPanelState extends State<TaskPanel> {
     final total = task.files.length;
     final progress = running && total > 0;
     final state = _status(task);
+    final action = running
+        ? '查看进度'
+        : task.phase != 'waiting'
+        ? '恢复处理'
+        : switch (IntakeRequest(task.request)) {
+            IntakeRequest(duplicatesOnly: true) => '查看结果',
+            IntakeRequest(previewOnly: true) => '查看预览',
+            _ => '继续核对',
+          };
     return Semantics(
       container: true,
       selected: focused,
       liveRegion: true,
-      child: Container(
+      child: AppCard(
         key: ValueKey(task.id),
         margin: const EdgeInsets.only(top: 12),
         padding: const EdgeInsets.fromLTRB(16, 6, 10, 6),
-        decoration: BoxDecoration(
-          color: AppEntityTokens.fillFor(context),
-          borderRadius: BorderRadius.circular(AppRadii.card),
-          border: focused
-              ? Border.all(color: colors.primary, width: 1.5)
-              : null,
-        ),
+        backgroundColor: focused
+            ? colors.primary.withValues(alpha: .075)
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -319,17 +333,18 @@ class _TaskPanelState extends State<TaskPanel> {
                 HyperIconAction(
                   tooltip: '自动保存与关联',
                   onPressed: () => openLearning(context),
-                  icon: const HyperIcon(Icons.auto_awesome_outlined),
+                  icon: const HyperIcon(Icons.tune_rounded),
                 ),
-                HyperIconAction(
-                  tooltip: '进度通知设置',
-                  onPressed: widget.onNotifications,
-                  icon: HyperIcon(
-                    hub.enabled
-                        ? Icons.notifications_active_outlined
-                        : Icons.notifications_outlined,
+                if (widget.onNotifications != null)
+                  HyperIconAction(
+                    tooltip: '进度通知设置',
+                    onPressed: widget.onNotifications,
+                    icon: HyperIcon(
+                      hub.enabled
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_outlined,
+                    ),
                   ),
-                ),
               ],
             ),
             Text(_title(task), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -348,7 +363,7 @@ class _TaskPanelState extends State<TaskPanel> {
                 if (tasks.length > 1)
                   HyperAction(
                     tone: HyperTone.text,
-                    onPressed: _removing ? null : _choose,
+                    onPressed: _removing ? null : () => _choose(task.id),
                     child: Text('共 ${tasks.length} 批'),
                   ),
                 HyperAction(
@@ -363,13 +378,7 @@ class _TaskPanelState extends State<TaskPanel> {
                 HyperAction(
                   tone: HyperTone.secondary,
                   onPressed: _removing ? null : () => widget.onResume(task),
-                  child: Text(
-                    running
-                        ? '查看进度'
-                        : task.phase == 'waiting'
-                        ? '继续核对'
-                        : '恢复处理',
-                  ),
+                  child: Text(action),
                 ),
               ],
             ),

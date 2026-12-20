@@ -12,7 +12,9 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 
 class _Task extends Fake implements AssistantTask {
-  _Task(this.id, this.phase, {this.generation = 1});
+  _Task(this.id, this.phase, {this.generation = 1, this.request = ''});
+  @override
+  final String request;
   @override
   final String id;
   @override
@@ -149,7 +151,11 @@ void main() {
     hub.dispose();
   });
 
-  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    double scale = 1,
+    bool duplicates = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -162,8 +168,9 @@ void main() {
         home: AssistantScreen(
           adapter: adapter,
           tasks: hub,
-          pickFiles: () async => const [
-            AssistantAttachment('/cache/order.png'),
+          pickFiles: () async => [
+            const AssistantAttachment('/cache/order.png'),
+            if (duplicates) const AssistantAttachment('/other/order.png'),
           ],
         ),
       ),
@@ -178,6 +185,44 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('只读任务显示结果而非保存提醒，保留快捷操作，新增附件紧邻输入框', (tester) async {
+    hub.pending.addAll([
+      _Task('duplicates', 'waiting', request: '只查重'),
+      _Task('preview', 'waiting', request: '先看一下'),
+    ]);
+    await open(tester);
+    expect(find.text('查重完成'), findsOneWidget);
+    expect(find.text('查看结果'), findsOneWidget);
+    expect(find.text('继续核对'), findsNothing);
+    expect(find.text('添加订单或发票'), findsOneWidget);
+    hub.open('preview');
+    await tester.pumpAndSettle();
+    expect(find.text('预览就绪'), findsOneWidget);
+    expect(find.text('查看预览'), findsOneWidget);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('order.png')).dy,
+      greaterThan(tester.getBottomLeft(find.text('查看预览')).dy),
+    );
+    expect(find.text('进度通知'), findsOneWidget);
+    expect(find.byTooltip('进度通知设置'), findsNothing);
+    expect(adapter.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('同名附件按原序号分别移除，去重后的单项显示原名', (tester) async {
+    await open(tester, duplicates: true);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(find.text('附件 1 · order.png'), findsOneWidget);
+    expect(find.text('附件 2 · order.png'), findsOneWidget);
+    await tester.tap(find.byTooltip('移除附件 1 · order.png'));
+    await tester.pumpAndSettle();
+    expect(find.text('order.png'), findsOneWidget);
+    expect(find.byTooltip('移除order.png'), findsOneWidget);
+  });
 
   testWidgets('通知仅定位对应批次，移除需确认且过期确认不能删除恢复后的批次', (tester) async {
     hub.pending.addAll([_Task('first', 'waiting'), _Task('second', 'stopped')]);

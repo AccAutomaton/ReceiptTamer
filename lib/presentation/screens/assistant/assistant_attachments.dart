@@ -129,6 +129,12 @@ class AssistantAttachments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final counts = <String, int>{};
+    for (final file in items) {
+      counts.update(file.name, (n) => n + 1, ifAbsent: () => 1);
+    }
+    String label(int index, AssistantAttachment file) =>
+        counts[file.name] == 1 ? file.name : '附件 ${index + 1} · ${file.name}';
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,8 +190,8 @@ class AssistantAttachments extends StatelessWidget {
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              for (final file in items) ...[
-                if (file != items.first)
+              for (final (index, file) in items.indexed) ...[
+                if (index != 0)
                   HyperDivider(
                     height: 1,
                     indent: 52,
@@ -201,10 +207,13 @@ class AssistantAttachments extends StatelessWidget {
                           : const Color(0xFF2380EF),
                       format: file.isPdf ? 'PDF' : 'IMG',
                     ),
-                    title: Text(file.name, style: theme.textTheme.bodyLarge),
+                    title: Text(
+                      label(index, file),
+                      style: theme.textTheme.bodyLarge,
+                    ),
                     onTap: () => onOpen(file),
                     trailing: HyperIconAction(
-                      tooltip: '移除${file.name}',
+                      tooltip: '移除${label(index, file)}',
                       onPressed: () => onRemove(file),
                       icon: const HyperIcon(Icons.close_rounded, size: 18),
                     ),

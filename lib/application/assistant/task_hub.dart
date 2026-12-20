@@ -6,6 +6,7 @@ import '../../data/services/ledger_coordinator.dart';
 import 'assistant_attachment.dart';
 import 'intake.dart';
 import 'intake_reader.dart';
+import 'intake_request.dart';
 import 'journal.dart';
 import 'progress_bridge.dart';
 import 'task_store.dart';
@@ -388,7 +389,9 @@ class TaskHub extends ChangeNotifier {
               id: t.id,
               generation: t.generation,
               sequence: ++w.seq,
-              phase: phase,
+              phase: phase == 'waiting' && IntakeRequest(t.request).previewOnly
+                  ? 'completed'
+                  : phase,
               done: n,
               total: t.files.length,
               fileWork:

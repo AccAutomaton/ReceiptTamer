@@ -147,6 +147,7 @@ void main() {
     expect(bridge.sent.map((e) => e.$5), [0, 1, 2, 2]);
     expect(bridge.sent.first.$6, isTrue);
     expect(bridge.sent.last.$6, isFalse);
+    expect(bridge.sent.last.$4, 'completed');
     bridge.act(result.id, result.generation, 'open');
     expect(hub.openedId, result.id);
     expect(opened, 1);
