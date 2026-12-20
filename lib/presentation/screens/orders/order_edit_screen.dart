@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart'
+    show ReceiptPrefill;
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
@@ -31,6 +33,7 @@ class OrderEditScreen extends ConsumerStatefulWidget {
   final int? orderId; // If null, creating new order
   final String? initialImagePath; // Optional initial image path
   final bool fromAssistant;
+  final ReceiptPrefill? prefill;
   final int remainingSharedCount; // Remaining shared files to process
 
   const OrderEditScreen({
@@ -38,6 +41,7 @@ class OrderEditScreen extends ConsumerStatefulWidget {
     this.orderId,
     this.initialImagePath,
     this.fromAssistant = false,
+    this.prefill,
     this.remainingSharedCount = 0,
   });
 
@@ -74,14 +78,28 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     _imagePath = widget.initialImagePath;
     if (widget.orderId != null) {
       _loadOrder();
+    } else {
+      _prefill();
     }
+  }
+
+  void _prefill() {
+    final fields = widget.prefill;
+    if (fields == null) return;
+    _shopNameController.text = fields.name;
+    _orderNumberController.text = fields.number;
+    _amountController.text = fields.amount;
+    _orderDate = fields.date;
+    _mealTime = fields.meal;
+    _hasOcrResult = fields.needsReview;
   }
 
   @override
   void didUpdateWidget(OrderEditScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 当导航到新的订单时（例如继续添加下一个），重置所有状态
-    if (oldWidget.initialImagePath != widget.initialImagePath ||
+    if (oldWidget.prefill != widget.prefill ||
+        oldWidget.initialImagePath != widget.initialImagePath ||
         oldWidget.orderId != widget.orderId) {
       _resetState();
     }
@@ -108,6 +126,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     // 如果是编辑模式，加载数据
     if (widget.orderId != null) {
       _loadOrder();
+    } else {
+      _prefill();
     }
   }
 
@@ -382,6 +402,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     }
     final ocrState = ref.watch(ocrProvider);
     final loaded = _loadedOrder;
+    final fields = isEditing ? null : widget.prefill;
     return ReceiptEditor(
       title: isEditing
           ? AppConstants.titleOrderEdit
@@ -389,16 +410,18 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       invoice: false,
       formKey: _formKey,
       originalText: {
-        _amountController: loaded?.amount.toStringAsFixed(2) ?? '',
-        _shopNameController: loaded?.shopName ?? '',
-        _orderNumberController: loaded?.orderNumber ?? '',
+        _amountController:
+            loaded?.amount.toStringAsFixed(2) ?? fields?.amount ?? '',
+        _shopNameController: loaded?.shopName ?? fields?.name ?? '',
+        _orderNumberController: loaded?.orderNumber ?? fields?.number ?? '',
       },
       otherChanges:
           _imagePath != (loaded?.imagePath ?? widget.initialImagePath) ||
-          _orderDate != DateTime.tryParse(loaded?.orderDate ?? '') ||
+          _orderDate !=
+              (DateTime.tryParse(loaded?.orderDate ?? '') ?? fields?.date) ||
           _mealTime !=
               (loaded == null
-                  ? null
+                  ? fields?.meal
                   : DateFormatter.mealTimeFromString(loaded.mealTime)),
       ocr: ocrState,
       review: _hasOcrResult,

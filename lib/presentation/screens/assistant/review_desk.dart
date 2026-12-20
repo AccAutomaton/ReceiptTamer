@@ -232,7 +232,11 @@ class _ReviewDeskState extends State<ReviewDesk> {
   String? warning;
 
   Future<void> _manual(AssistantAttachment file) async {
-    if (!await openAssistantAttachment(context, file) || !mounted) return;
+    final draft = drafts.where((e) => e.path == file.path).firstOrNull;
+    final attachment = draft == null
+        ? file
+        : AssistantAttachment.reviewed(draft);
+    if (!await openAssistantAttachment(context, attachment) || !mounted) return;
     final left = files
         .where((e) => e.path != file.path)
         .map((e) => e.path)

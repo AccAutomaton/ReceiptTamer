@@ -98,6 +98,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           final fromAssistant = attachment is AssistantAttachment;
           return OrderEditScreen(
             initialImagePath: fromAssistant ? attachment.path : sharedPath,
+            prefill: fromAssistant
+                ? attachment.fieldsFor(invoice: false)
+                : null,
             fromAssistant: fromAssistant,
             remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );
@@ -196,6 +199,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             initialOrderId: orderId,
             initialOrderIds: orderIds,
             initialFilePath: fromAssistant ? attachment.path : sharedPath,
+            prefill: fromAssistant ? attachment.fieldsFor(invoice: true) : null,
             fromAssistant: fromAssistant,
             remainingSharedCount: fromAssistant ? 0 : remainingCount ?? 0,
           );

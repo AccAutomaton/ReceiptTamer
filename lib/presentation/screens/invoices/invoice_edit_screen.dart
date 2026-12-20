@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:receipt_tamer/application/assistant/assistant_attachment.dart'
+    show ReceiptPrefill;
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
@@ -36,6 +38,7 @@ class InvoiceEditScreen extends ConsumerStatefulWidget {
   final List<int> initialOrderIds; // Optional initial order IDs
   final String? initialFilePath; // Optional initial file path (image or PDF)
   final bool fromAssistant;
+  final ReceiptPrefill? prefill;
   final int remainingSharedCount; // Remaining shared files to process
 
   const InvoiceEditScreen({
@@ -45,6 +48,7 @@ class InvoiceEditScreen extends ConsumerStatefulWidget {
     this.initialOrderIds = const [],
     this.initialFilePath,
     this.fromAssistant = false,
+    this.prefill,
     this.remainingSharedCount = 0,
   });
 
@@ -101,14 +105,27 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     }
     if (widget.invoiceId != null) {
       _loadInvoice();
+    } else {
+      _prefill();
     }
+  }
+
+  void _prefill() {
+    final fields = widget.prefill;
+    if (fields == null) return;
+    _sellerNameController.text = fields.name;
+    _invoiceNumberController.text = fields.number;
+    _amountController.text = fields.amount;
+    _invoiceDate = fields.date;
+    _hasOcrResult = fields.needsReview;
   }
 
   @override
   void didUpdateWidget(InvoiceEditScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 当导航到新的发票时（例如继续添加下一个），重置所有状态
-    if (oldWidget.initialFilePath != widget.initialFilePath ||
+    if (oldWidget.prefill != widget.prefill ||
+        oldWidget.initialFilePath != widget.initialFilePath ||
         oldWidget.invoiceId != widget.invoiceId ||
         oldWidget.initialOrderId != widget.initialOrderId ||
         oldWidget.initialOrderIds.join(',') !=
@@ -141,6 +158,8 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     // 如果是编辑模式，加载数据
     if (widget.invoiceId != null) {
       _loadInvoice();
+    } else {
+      _prefill();
     }
   }
 
@@ -553,6 +572,7 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
     }
     final ocrState = ref.watch(ocrProvider);
     final loaded = _loadedInvoice;
+    final fields = isEditing ? null : widget.prefill;
     final originalIds = isEditing
         ? _initialOrderIds
         : widget.effectiveInitialOrderIds.toSet();
@@ -563,13 +583,15 @@ class _InvoiceEditScreenState extends ConsumerState<InvoiceEditScreen> {
       invoice: true,
       formKey: _formKey,
       originalText: {
-        _amountController: loaded?.totalAmount.toStringAsFixed(2) ?? '',
-        _sellerNameController: loaded?.sellerName ?? '',
-        _invoiceNumberController: loaded?.invoiceNumber ?? '',
+        _amountController:
+            loaded?.totalAmount.toStringAsFixed(2) ?? fields?.amount ?? '',
+        _sellerNameController: loaded?.sellerName ?? fields?.name ?? '',
+        _invoiceNumberController: loaded?.invoiceNumber ?? fields?.number ?? '',
       },
       otherChanges:
           _filePath != (loaded?.imagePath ?? widget.initialFilePath) ||
-          _invoiceDate != DateTime.tryParse(loaded?.invoiceDate ?? '') ||
+          _invoiceDate !=
+              (DateTime.tryParse(loaded?.invoiceDate ?? '') ?? fields?.date) ||
           originalIds.length != _selectedOrderIds.length ||
           !originalIds.containsAll(_selectedOrderIds),
       ocr: ocrState,
