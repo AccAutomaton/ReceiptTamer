@@ -564,12 +564,21 @@ class _KeyDialogState extends State<_KeyDialog> {
     final height =
         media.size.height - media.viewInsets.bottom - media.padding.vertical;
     final compact = height < media.textScaler.scale(16) * 6 + 62;
+    final largeText = media.textScaler.scale(14) > 21;
     return GlassAlertDialog(
       scrollable: true,
+      titlePadding: largeText ? const EdgeInsets.fromLTRB(16, 14, 16, 0) : null,
+      actionsPadding: largeText
+          ? const EdgeInsets.fromLTRB(16, 6, 16, 12)
+          : null,
       insetPadding: compact
           ? const EdgeInsets.symmetric(horizontal: 16, vertical: 2)
           : null,
-      contentPadding: compact ? const EdgeInsets.fromLTRB(12, 4, 12, 8) : null,
+      contentPadding: compact
+          ? const EdgeInsets.fromLTRB(12, 4, 12, 8)
+          : largeText
+          ? const EdgeInsets.fromLTRB(16, 10, 16, 8)
+          : null,
       title: compact ? null : const Text('输入 API Key'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -597,9 +606,27 @@ class _KeyDialogState extends State<_KeyDialog> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 14),
-          Text(
-            '将向 ${widget.provider.endpoint} 验证密钥和模型 ${widget.provider.model}。'
-            '${widget.provider.isDeepSeek ? "同时查询账户余额。" : ""}验证成功后加密保存在本机。',
+          Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: '将向 '),
+                TextSpan(
+                  text: widget.provider.endpoint,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const TextSpan(text: ' 验证密钥和模型 '),
+                TextSpan(
+                  text: widget.provider.model,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                TextSpan(text: widget.provider.isDeepSeek ? '，并查询账户余额。' : '。'),
+                const TextSpan(text: '验证成功后，密钥在本机加密保存。'),
+              ],
+            ),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontSize: largeText ? 13 : 14,
+              height: 1.34,
+            ),
           ),
         ],
       ),

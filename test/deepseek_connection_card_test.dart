@@ -8,6 +8,7 @@ import 'package:receipt_tamer/presentation/widgets/common/app_text_field.dart';
 import 'package:receipt_tamer/presentation/screens/settings/model_provider_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'goldens/harness/ledger_golden_harness.dart' show loadLedgerGoldenFonts;
 import 'support/deepseek_fakes.dart';
 
 void main() {
@@ -136,9 +137,12 @@ void main() {
     }
 
     expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    expect(find.text('官网获取密钥'), findsOneWidget);
+    expect(find.bySemanticsLabel('前往官网获取密钥'), findsOneWidget);
     await tap(find.byType(AppSelectField<bool>));
     await tap(find.text('自定义（OpenAI 兼容）').last);
-    expect(find.text('前往官网获取密钥'), findsNothing);
+    expect(find.text('官网获取密钥'), findsNothing);
+    expect(find.bySemanticsLabel('前往官网获取密钥'), findsNothing);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       isEmpty,
@@ -160,6 +164,8 @@ void main() {
     await tap(find.byType(AppSelectField<bool>));
     await tap(find.text('DeepSeek').last);
     expect(find.text('DeepSeek V4.1 Flash'), findsOneWidget);
+    expect(find.text('官网获取密钥'), findsOneWidget);
+    expect(find.bySemanticsLabel('前往官网获取密钥'), findsOneWidget);
     await tap(find.byType(AppSelectField<bool>));
     await tap(find.text('自定义（OpenAI 兼容）').last);
     expect(
@@ -209,6 +215,8 @@ void main() {
   });
 
   testWidgets('横屏大字和键盘同时出现仍可编辑隐藏的密钥，关闭时不发请求', (tester) async {
+    // 默认测试字体把网址和模型 ID 中的拉丁字符也排成全角。
+    await tester.runAsync(loadLedgerGoldenFonts);
     SharedPreferences.setMockInitialValues({});
     final fx = DeepSeekFixture();
     addTearDown(fx.adapter.dispose);
@@ -259,6 +267,17 @@ void main() {
     final field = tester.widget<TextField>(key);
     expect(field.controller!.text, 'synthetic-key');
     expect(field.obscureText, isTrue);
+    tester.view.physicalSize = const Size(320, 650);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    await tester.pumpAndSettle();
+    final disclosure = find.textContaining('验证成功后，密钥在本机加密保存');
+    expect(disclosure, findsOneWidget);
+    expect(
+      tester.getBottomLeft(disclosure).dy,
+      lessThan(tester.getTopLeft(find.text('取消')).dy),
+    );
+    expect(find.text('验证并连接').hitTestable(), findsOneWidget);
+    expect(tester.widget<TextField>(key).controller!.text, 'synthetic-key');
     await tester.ensureVisible(find.text('取消'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('取消'));

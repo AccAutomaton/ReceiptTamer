@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
@@ -145,6 +146,9 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
                 ? _error!.message
                 : null,
             hint: 'https://api.example.com/v1',
+            minLines: 1,
+            maxLines: 3,
+            inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
             keyboardType: TextInputType.url,
             textCapitalization: TextCapitalization.none,
             textInputAction: TextInputAction.next,
@@ -193,6 +197,11 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             label: '模型 ID',
             errorText: modelError,
             hint: '填写服务商提供的模型 ID',
+            minLines: 1,
+            maxLines: 3,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.done,
+            inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
             controller: draft.manual,
             onChanged: (_) {
               if (_error?.field == ModelProviderField.model ||
@@ -237,7 +246,9 @@ class _ModelProviderEditorState extends State<ModelProviderEditor> {
             tone: HyperTone.secondary,
             onPressed: enabled ? widget.onOpenPlatform : null,
             icon: const HyperIcon(Icons.open_in_new_rounded, size: 18),
-            child: const Text('前往官网获取密钥'),
+            semanticLabel: '前往官网获取密钥',
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: const Text('官网获取密钥'),
           ),
           const SizedBox(height: 8),
           HyperAction(
