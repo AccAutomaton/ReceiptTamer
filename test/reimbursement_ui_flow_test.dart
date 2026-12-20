@@ -507,6 +507,63 @@ void main() {
     );
   });
 
+  for (final invoices in [true, false]) {
+    final kind = invoices ? '发票' : '订单';
+    testWidgets('$kind 刷新失败不冒用旧清单，重试保留有效选择，换账本后清空', (tester) async {
+      _usePhoneViewport(tester);
+      final fixture = _Fixture(
+        orders: [_order(1, '2026-07-10')],
+        invoices: [_invoice(101, '2026-07-10')],
+        invoiceIdsByOrder: const {
+          1: {101},
+        },
+        orderIdsByInvoice: const {
+          101: {1},
+        },
+      );
+      await _openReimbursement(tester, fixture);
+      if (invoices) {
+        await tester.tap(find.text('按发票导出'));
+        await tester.pumpAndSettle();
+      }
+      final row = find.byKey(
+        ValueKey(
+          invoices ? 'reimbursement-invoice-101' : 'reimbursement-order-1',
+        ),
+      );
+      final next = find.byKey(const ValueKey('reimbursement-export-next'));
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppButton>(next).onPressed, isNotNull);
+      Future<void> fail({bool clear = false}) async {
+        if (invoices) {
+          fixture.invoices.failNextLoad = true;
+          await fixture.container
+              .read(invoiceExportProvider.notifier)
+              .loadAvailableInvoices(clearSelection: clear);
+        } else {
+          fixture.orders.failNextLoad = true;
+          await fixture.container
+              .read(exportProvider.notifier)
+              .loadAvailableOrders(clearSelection: clear);
+        }
+        await tester.pumpAndSettle();
+        expect(row, findsNothing);
+        expect(find.text('$kind加载失败'), findsOneWidget);
+        expect(find.textContaining('query-error-test'), findsNothing);
+        expect(tester.widget<AppButton>(next).onPressed, isNull);
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+      }
+
+      await fail();
+      expect(tester.widget<AppButton>(next).onPressed, isNotNull);
+      await fail(clear: true);
+      expect(tester.widget<AppButton>(next).onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('矮横屏的合计不会盖住订单，分屏时合计可以随内容滚走', (tester) async {
     _usePhoneViewport(tester);
     tester.view.physicalSize = const Size(640, 320);
@@ -1164,10 +1221,15 @@ class _FakeOrderRepository extends OrderRepository {
   final List<Order> orders;
   final Map<int, Set<int>> invoiceIdsByOrder;
   Completer<void>? nextLoadGate;
+  bool failNextLoad = false;
 
   @override
   Future<List<Order>> getAll({int? limit, int? offset}) async {
     await _waitForNextLoad();
+    if (failNextLoad) {
+      failNextLoad = false;
+      throw StateError('query-error-test');
+    }
     return orders;
   }
 
@@ -1258,8 +1320,15 @@ class _FakeInvoiceRepository extends InvoiceRepository {
   final List<Invoice> invoices;
   final Map<int, Set<int>> orderIdsByInvoice;
 
+  bool failNextLoad = false;
   @override
-  Future<List<Invoice>> getAll({int? limit, int? offset}) async => invoices;
+  Future<List<Invoice>> getAll({int? limit, int? offset}) async {
+    if (failNextLoad) {
+      failNextLoad = false;
+      throw StateError('query-error-test');
+    }
+    return invoices;
+  }
 
   @override
   Future<List<Invoice>> getByIds(List<int> ids) async =>

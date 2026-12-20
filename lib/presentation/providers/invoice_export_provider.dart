@@ -139,9 +139,11 @@ class InvoiceExportNotifier extends Notifier<InvoiceExportState> {
         knownInvoiceIds,
       );
 
-      if (generation != _loadGeneration) return;
+      if (!ref.mounted || generation != _loadGeneration) return;
       final retainedSelection = selectionSnapshot.intersection(
-        knownInvoicesById.keys.toSet(),
+        knownInvoicesById.keys
+            .where((id) => orderIdsByInvoice[id]?.isNotEmpty ?? false)
+            .toSet(),
       );
       final selectedOrderIds = <int>{
         for (final invoiceId in retainedSelection)
@@ -158,12 +160,17 @@ class InvoiceExportNotifier extends Notifier<InvoiceExportState> {
         clearError: true,
       );
     } catch (error, stackTrace) {
-      if (generation != _loadGeneration) return;
+      if (!ref.mounted || generation != _loadGeneration) return;
       logService.e(LogConfig.moduleUi, '加载报销发票选择列表失败', error, stackTrace);
       state = state.copyWith(
         isLoading: false,
         isInitialized: true,
-        errorMessage: error.toString(),
+        availableInvoices: const [],
+        selectedInvoiceIds: selectionSnapshot,
+        selectedOrderIds: clearSelection
+            ? const <int>{}
+            : state.selectedOrderIds,
+        errorMessage: '发票加载失败',
       );
     }
   }

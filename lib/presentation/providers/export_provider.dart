@@ -214,8 +214,10 @@ class ExportNotifier extends Notifier<ExportState> {
           orderId: orderInvoices[orderId]!.length,
       };
 
-      if (generation != _loadGeneration) return;
-      final retainedIds = knownOrdersById.keys.toSet();
+      if (!ref.mounted || generation != _loadGeneration) return;
+      final retainedIds = knownOrdersById.keys
+          .where((id) => orderInvoices[id]?.isNotEmpty ?? false)
+          .toSet();
       state = state.copyWith(
         availableOrders: orders,
         knownOrdersById: knownOrdersById,
@@ -226,9 +228,15 @@ class ExportNotifier extends Notifier<ExportState> {
         cascadeIds: cascadeSelectionSnapshot.intersection(retainedIds),
       );
     } catch (e, stackTrace) {
-      if (generation != _loadGeneration) return;
+      if (!ref.mounted || generation != _loadGeneration) return;
       logService.e(LogConfig.moduleDb, '加载订单失败', e, stackTrace);
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(
+        availableOrders: const [],
+        selectedIds: directSelectionSnapshot,
+        cascadeIds: cascadeSelectionSnapshot,
+        isLoading: false,
+        errorMessage: '订单加载失败',
+      );
     }
   }
 

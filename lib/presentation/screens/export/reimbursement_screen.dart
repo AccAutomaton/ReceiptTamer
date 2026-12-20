@@ -14,6 +14,8 @@ import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 
+import '../../../core/services/log_config.dart';
+import '../../../core/services/log_service.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/models/invoice.dart';
@@ -245,10 +247,20 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     Future<String?> Function(ExportNotifier notifier) operation,
   ) async {
     String? message;
-    await _enqueueBasisOperation(_ReimbursementExportBasis.orders, () async {
-      message = await operation(ref.read(exportProvider.notifier));
-    });
-    _showCascadeMessage(message);
+    try {
+      await _enqueueBasisOperation(_ReimbursementExportBasis.orders, () async {
+        message = await operation(ref.read(exportProvider.notifier));
+      });
+      if (_basis == _ReimbursementExportBasis.orders) {
+        _showCascadeMessage(message);
+      }
+    } catch (error, stack) {
+      if (!mounted) return;
+      logService.e(LogConfig.moduleUi, '核对同票订单失败', error, stack);
+      if (_basis == _ReimbursementExportBasis.orders) {
+        AppNotice.error(context, '同票订单核对失败，请重试');
+      }
+    }
   }
 
   Future<void> _toggleInvoice(int invoiceId) {
@@ -592,6 +604,9 @@ class _SelectionControls extends StatelessWidget {
     final isLoading = isOrderBasis
         ? orderState.isLoading
         : invoiceState.isLoading;
+    final failed = isOrderBasis
+        ? orderState.errorMessage != null
+        : invoiceState.errorMessage != null;
     final allSelected =
         selectableCount > 0 &&
         (isOrderBasis
@@ -697,51 +712,52 @@ class _SelectionControls extends StatelessWidget {
                 );
               },
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              child: Builder(
-                builder: (context) {
-                  final total = Text(countLabel, style: labelStyle);
-                  final selected = Text(
-                    summary,
-                    key: const ValueKey('reimbursement-selection-summary'),
-                    style: labelStyle?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  );
-                  if (hiddenSelectedCount == 0 &&
-                      MediaQuery.sizeOf(context).height < 480) {
-                    return Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: total,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: selected,
-                          ),
-                        ),
-                      ],
+            if (!failed)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: Builder(
+                  builder: (context) {
+                    final total = Text(countLabel, style: labelStyle);
+                    final selected = Text(
+                      summary,
+                      key: const ValueKey('reimbursement-selection-summary'),
+                      style: labelStyle?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w500,
+                      ),
                     );
-                  }
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 3,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [total, selected],
-                  );
-                },
+                    if (hiddenSelectedCount == 0 &&
+                        MediaQuery.sizeOf(context).height < 480) {
+                      return Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: total,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: selected,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 3,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [total, selected],
+                    );
+                  },
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -780,6 +796,9 @@ class _SelectionBar extends StatelessWidget {
     final isLoading = isOrderBasis
         ? orderState.isLoading
         : invoiceState.isLoading;
+    final failed = isOrderBasis
+        ? orderState.errorMessage != null
+        : invoiceState.errorMessage != null;
 
     return GlassSurface(
       preset: GlassSurfacePreset.floating,
@@ -838,6 +857,7 @@ class _SelectionBar extends StatelessWidget {
               isDense: true,
               onPressed:
                   !isLoading &&
+                      !failed &&
                       selectedPrimaryCount > 0 &&
                       selectedRelatedCount > 0
                   ? onContinue
@@ -878,7 +898,7 @@ class _OrderSelectionLedger extends StatelessWidget {
         child: const HyperProgress(),
       );
     }
-    if (state.errorMessage != null && state.availableOrders.isEmpty) {
+    if (state.errorMessage != null) {
       return _ScrollableStatus(
         header: header,
         bottomClearance: bottomClearance,
@@ -1022,7 +1042,7 @@ class _InvoiceSelectionLedger extends StatelessWidget {
         child: const HyperProgress(),
       );
     }
-    if (state.errorMessage != null && state.availableInvoices.isEmpty) {
+    if (state.errorMessage != null) {
       return _ScrollableStatus(
         header: header,
         bottomClearance: bottomClearance,
