@@ -20,6 +20,46 @@ import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.d
 import 'package:receipt_tamer/presentation/widgets/order/order_card.dart';
 
 void main() {
+  testWidgets('跨年短索引区分首尾同月，标题和月份点按及拖动都跳到对应年份', (tester) async {
+    final jumps = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              height: 144,
+              child: MonthFastScrollBar(
+                items: [
+                  for (var month = 12; month > 0; month--)
+                    MonthScrollItem(year: 2026, month: month),
+                  const MonthScrollItem(year: 2025, month: 12),
+                ],
+                onJumpToIndex: jumps.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final rail = tester.getRect(find.byType(MonthFastScrollBar));
+    Offset at(double y) => Offset(rail.center.dx, rail.top + y);
+    await tester.tapAt(at(22));
+    expect(jumps.last, 0);
+    await tester.tapAt(at(119));
+    expect(jumps.last, 12);
+    await tester.tapAt(at(133));
+    expect(jumps.last, 12);
+    final finger = await tester.startGesture(at(20));
+    await finger.moveTo(at(65));
+    await tester.pumpAndSettle();
+    expect(jumps.last, 6);
+    await finger.moveTo(at(139));
+    await tester.pumpAndSettle();
+    expect(jumps.last, 12);
+    await finger.up();
+    expect(tester.takeException(), isNull);
+  });
+
   for (final invoice in [false, true]) {
     testWidgets('小横屏下${invoice ? '发票' : '订单'}的筛选、月份与首笔金额均在浮动导航上方', (
       tester,

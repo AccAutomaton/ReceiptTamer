@@ -347,11 +347,10 @@ class _MonthFastScrollBarState extends State<MonthFastScrollBar> {
     if (box == null || box.size.height <= 0) return 0;
 
     final track = _monthTrack(box.size, widget.items.length);
-    final ratio = (localY / track.height).clamp(0.0, 1.0);
-    return (ratio * widget.items.length).floor().clamp(
-      0,
-      widget.items.length - 1,
-    );
+    for (final band in _yearBands(widget.items, track.height)) {
+      if (localY < band.end) return band.indexAt(localY);
+    }
+    return widget.items.length - 1;
   }
 }
 
@@ -373,6 +372,60 @@ Rect _monthTrack(Size size, int count) => Rect.fromCenter(
   width: math.max(1.0, size.width - 4),
   height: math.min(size.height, count * _monthSlot),
 );
+
+/// 跨年且高度不足以逐格标年份时，各年在首月上方共享一个年份位置。
+/// 绘制和点按使用同一分组，短年份也至少留得下一行月份。
+class _YearBand {
+  const _YearBand(this.first, this.limit, this.top, this.step, this.grouped);
+
+  final int first;
+  final int limit;
+  final double top;
+  final double step;
+  final bool grouped;
+  static const double heading = 12;
+  static const double inset = 6;
+  static const double extra = heading + inset * 2;
+
+  double get start => top + (grouped ? heading + inset : 0);
+  double get end => top + (limit - first) * step + (grouped ? extra : 0);
+  double center(int index) => start + (index - first + .5) * step;
+  int indexAt(double y) =>
+      (first + ((y - start) / step).floor()).clamp(first, limit - 1);
+}
+
+Iterable<_YearBand> _yearBands(
+  List<MonthScrollItem> items,
+  double height,
+) sync* {
+  final step = height / items.length;
+  if (step < 28 && items.first.year != items.last.year) {
+    final boundaries = [
+      0,
+      for (var i = 1; i < items.length; i++)
+        if (items[i].year != items[i - 1].year) i,
+      items.length,
+    ];
+    final remaining = height - _YearBand.extra * (boundaries.length - 1);
+    if (remaining >= height * .4) {
+      final slot = remaining / items.length;
+      var top = 0.0;
+      for (var i = 1; i < boundaries.length; i++) {
+        final band = _YearBand(
+          boundaries[i - 1],
+          boundaries[i],
+          top,
+          slot,
+          true,
+        );
+        yield band;
+        top = band.end;
+      }
+      return;
+    }
+  }
+  yield _YearBand(0, items.length, 0, step, false);
+}
 
 class _ScrollBarPainter extends CustomPainter {
   final List<MonthScrollItem> items;
@@ -398,7 +451,6 @@ class _ScrollBarPainter extends CustomPainter {
     if (size.isEmpty) return;
     final track = _monthTrack(size, items.length);
     final x = track.center.dx;
-    final step = track.height / items.length;
     final fill = labelBackgroundColor.a > 0
         ? labelBackgroundColor
         : colorScheme.surfaceContainerLow.withValues(alpha: .88);
@@ -406,7 +458,6 @@ class _ScrollBarPainter extends CustomPainter {
       RRect.fromRectAndRadius(track, const Radius.circular(16)),
       Paint()..color = fill,
     );
-    final stride = (16 / step).ceil();
     final active = hoveredIndex >= 0 ? hoveredIndex : visibleIndex;
     void label(
       String text,
@@ -441,40 +492,57 @@ class _ScrollBarPainter extends CustomPainter {
       p.dispose();
     }
 
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      final year = i == 0 || item.year != items[i - 1].year;
-      final inset = math.min(9.0, track.height / 2);
-      final y = (track.top + (i + .5) * step).clamp(
-        track.top + inset,
-        track.bottom - inset,
-      );
-      final hovered = i == hoveredIndex;
-      if (i != active && (i % stride != 0 || (i - active).abs() < stride)) {
-        continue;
-      }
-      if (hovered) {
-        canvas.drawCircle(
-          Offset(x, y),
-          math.min(12, math.max(8, step / 2)),
-          Paint()..color = colorScheme.primary,
+    for (final band in _yearBands(items, track.height)) {
+      final step = band.step;
+      final stride = (16 / step).ceil();
+      if (band.grouped) {
+        label(
+          '${items[band.first].year}',
+          track.top + band.top + _YearBand.heading / 2 + 1,
+          8,
+          colorScheme.onSurfaceVariant,
+          10,
         );
       }
-      final withYear = year && step >= 28 && !hovered;
-      if (withYear) {
-        label('${item.year}', y - 6, 8, colorScheme.onSurfaceVariant, 10);
+      for (var i = band.first; i < band.limit; i++) {
+        final item = items[i];
+        final year = i == 0 || item.year != items[i - 1].year;
+        final inset = math.min(9.0, track.height / 2);
+        final y = (track.top + band.center(i)).clamp(
+          track.top + inset,
+          track.bottom - inset,
+        );
+        final hovered = i == hoveredIndex;
+        final nearActive =
+            active >= band.first &&
+            active < band.limit &&
+            (i - active).abs() < stride;
+        if (i != active && ((i - band.first) % stride != 0 || nearActive)) {
+          continue;
+        }
+        if (hovered) {
+          canvas.drawCircle(
+            Offset(x, y),
+            math.min(12, math.max(8, step / 2)),
+            Paint()..color = colorScheme.primary,
+          );
+        }
+        final withYear = year && step >= 28 && !hovered;
+        if (withYear) {
+          label('${item.year}', y - 6, 8, colorScheme.onSurfaceVariant, 10);
+        }
+        label(
+          '${item.month}',
+          withYear ? y + 6 : y,
+          hovered ? 13 : 12,
+          hovered
+              ? colorScheme.onPrimary
+              : i == visibleIndex
+              ? colorScheme.primary
+              : colorScheme.onSurfaceVariant,
+          math.min(step * stride, band.grouped ? 16 : 18),
+        );
       }
-      label(
-        '${item.month}',
-        withYear ? y + 6 : y,
-        hovered ? 13 : 12,
-        hovered
-            ? colorScheme.onPrimary
-            : i == visibleIndex
-            ? colorScheme.primary
-            : colorScheme.onSurfaceVariant,
-        math.min(step * stride, 18),
-      );
     }
   }
 
