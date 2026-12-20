@@ -23,16 +23,19 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.da
 
 import 'assistant_rules.dart';
 
-Future<void> openLearning(BuildContext context) async {
-  await Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push<void>(MaterialPageRoute(builder: (_) => const LearningScreen()));
+Future<void> openLearning(
+  BuildContext context, {
+  VoidCallback? onChanged,
+}) async {
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute(builder: (_) => LearningScreen(onChanged: onChanged)),
+  );
   await TaskHub.instance.refreshSettings();
 }
 
 class LearningScreen extends StatefulWidget {
-  const LearningScreen({super.key, this.learning});
+  const LearningScreen({super.key, this.learning, this.onChanged});
+  final VoidCallback? onChanged;
   final AssistantLearning? learning;
 
   @override
@@ -154,6 +157,7 @@ class _LearningScreenState extends State<LearningScreen> {
         AppNotice.warning(context, '账本已有变化，请重新核对。');
       } else {
         await action();
+        widget.onChanged?.call();
       }
     } catch (_) {
       if (mounted && ticket == _ticket) {

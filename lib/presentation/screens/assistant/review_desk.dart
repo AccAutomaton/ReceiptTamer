@@ -16,6 +16,7 @@ import '../../../application/assistant/intake.dart';
 import '../../../application/assistant/intake_request.dart';
 import '../../../application/assistant/journal.dart';
 import '../../../application/assistant/pair_review.dart';
+import '../../../application/assistant/pair_selection.dart';
 import '../../../application/assistant/pairing.dart';
 import '../../../application/assistant/task_hub.dart';
 import '../../../application/assistant/task_store.dart';
@@ -77,7 +78,9 @@ class _ReviewDeskState extends State<ReviewDesk> {
   AssistantTask? _task;
   bool _processing = true;
   AutoReceipt? _receipt;
-  final _preselected = <int>{};
+  final _selection = PairSelection();
+  int _refresh = 0;
+  Set<int> get _preselected => _selection.preselected;
   bool get linking => widget.links != null;
   String? _interruption;
   Future<void> _prepare(AssistantTask? previous) async {
@@ -216,7 +219,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
   late final files = [...widget.files];
   List<IntakeDraft> drafts = const [];
   List<PairPreview> suggestions = const [];
-  final selected = <int, PairChoice>{};
+  Map<int, PairChoice> get selected => _selection.selected;
   int generation = 0;
   bool searching = false;
   final journal = AssistantJournal();
@@ -236,7 +239,13 @@ class _ReviewDeskState extends State<ReviewDesk> {
     final attachment = draft == null
         ? file
         : AssistantAttachment.reviewed(draft);
-    if (!await openAssistantAttachment(context, attachment) || !mounted) return;
+    final revision = LedgerCoordinator.revision;
+    final consumed = await openAssistantAttachment(context, attachment);
+    if (!mounted) return;
+    if (!consumed) {
+      if (revision != LedgerCoordinator.revision) setState(() => _refresh++);
+      return;
+    }
     final left = files
         .where((e) => e.path != file.path)
         .map((e) => e.path)
@@ -259,8 +268,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     if (!mounted) return;
     final ticket = ++generation;
     setState(() {
-      selected.clear();
-      _preselected.clear();
+      _selection.clearVisible();
       snapshot = null;
       drafts = List.unmodifiable(items);
       suggestions = const [];
@@ -293,8 +301,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
           : await journal.preselect(result);
       if (mounted && generation == ticket) {
         setState(() {
-          selected.addAll(automatic);
-          _preselected.addAll(automatic.keys);
+          _selection.refresh(result, automatic, drafts);
           suggestions = result;
           snapshot = before;
         });
@@ -438,24 +445,11 @@ class _ReviewDeskState extends State<ReviewDesk> {
   }
 
   Widget _option(PairItem bill, PairChoice choice) {
-    final conflict = selected.entries.any(
-      (entry) =>
-          entry.key != bill.key &&
-          entry.value.orders.any(
-            (o) => choice.orders.any((c) => c.key == o.key),
-          ),
-    );
+    final conflict = _selection.owner(bill.key, choice) != null;
     final chosen = selected[bill.key] == choice;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    void select() => setState(() {
-      _preselected.remove(bill.key);
-      if (chosen) {
-        selected.remove(bill.key);
-      } else {
-        selected[bill.key] = choice;
-      }
-    });
+    void select() => setState(() => _selection.toggle(bill, choice, drafts));
     final evidence = [
       if (choice.history > 0) '历史关联 ${choice.history} 张发票',
       if (choice.typical) '同笔数、同差额',
@@ -524,8 +518,15 @@ class _ReviewDeskState extends State<ReviewDesk> {
   }
 
   Future<void> _settings() async {
-    await openLearning(context);
-    if (mounted && !committing) await _changed(drafts);
+    final revision = LedgerCoordinator.revision;
+    var changed = false;
+    await openLearning(context, onChanged: () => changed = true);
+    if (!mounted || committing) return;
+    if (!linking && revision != LedgerCoordinator.revision) {
+      setState(() => _refresh++);
+    } else if (changed || revision != LedgerCoordinator.revision) {
+      await _changed(drafts, persist: false);
+    }
   }
 
   Future<void> _dismissReview() async {
@@ -622,6 +623,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
                           files: List.unmodifiable(files),
                           initialDrafts: drafts,
                           duplicatesOnly: duplicatesOnly,
+                          refresh: _refresh,
                           onChanged: _changed,
                           onManual: _manual,
                         ),

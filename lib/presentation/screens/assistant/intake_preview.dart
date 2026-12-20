@@ -31,6 +31,7 @@ class IntakePreview extends StatefulWidget {
     required this.onManual,
     this.initialDrafts = const [],
     this.duplicatesOnly = false,
+    this.refresh = 0,
     this.reader,
   });
 
@@ -39,6 +40,7 @@ class IntakePreview extends StatefulWidget {
   /// Results already checked by TaskHub for this visit.
   final List<IntakeDraft> initialDrafts;
   final bool duplicatesOnly;
+  final int refresh;
   final ValueChanged<List<IntakeDraft>> onChanged;
   final ValueChanged<AssistantAttachment> onManual;
   final IntakeReader? reader;
@@ -75,7 +77,8 @@ class _IntakePreviewState extends State<IntakePreview>
   @override
   void didUpdateWidget(IntakePreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(_paths, widget.files.map((file) => file.path).toList())) {
+    if (widget.refresh != oldWidget.refresh ||
+        !listEquals(_paths, widget.files.map((file) => file.path).toList())) {
       _schedule();
     }
   }
