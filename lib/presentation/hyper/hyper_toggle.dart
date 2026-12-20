@@ -35,6 +35,7 @@ class HyperCheckMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = onChanged != null;
+    final colors = MiuixTheme.of(context).colors;
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -48,7 +49,21 @@ class HyperCheckMark extends StatelessWidget {
               )
             : null,
       ),
-      child: MiuixCheckbox(value: value, enabled: active, onChanged: onChanged),
+      child: MiuixCheckbox(
+        value: value,
+        enabled: active,
+        onChanged: onChanged,
+        colors: MiuixCheckboxColors(
+          checkedForegroundColor: colors.onPrimary,
+          uncheckedForegroundColor: colors.secondary,
+          disabledCheckedForegroundColor: colors.disabledOnPrimary,
+          disabledUncheckedForegroundColor: colors.disabledOnPrimary,
+          checkedBackgroundColor: colors.primary,
+          uncheckedBackgroundColor: Colors.transparent,
+          disabledCheckedBackgroundColor: colors.disabledPrimary,
+          disabledUncheckedBackgroundColor: colors.disabledSecondary,
+        ),
+      ),
     );
   }
 }
