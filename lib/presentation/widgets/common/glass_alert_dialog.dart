@@ -36,7 +36,7 @@ class GlassAlertDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final media = MediaQuery.of(context);
     final radius = _borderRadiusFromShape() ?? BorderRadius.circular(32);
-    final shortScreen = media.size.height < 440;
+    final shortScreen = media.size.height - media.viewInsets.vertical < 440;
     final centered =
         media.size.shortestSide >= 600 ||
         media.orientation == Orientation.landscape;
@@ -163,8 +163,9 @@ class _DialogButtons extends StatelessWidget {
         // Short text actions such as 清除 / 取消 / 确定 can share one
         // row after the keyboard closes. Keep longer actions scrollable.
         final shortRow =
-            MediaQuery.sizeOf(context).height < 440 &&
-            children.length <= 3 &&
+            (children.length == 2 ||
+                (MediaQuery.sizeOf(context).height < 440 &&
+                    children.length <= 3)) &&
             children.every((item) {
               if (item is! HyperAction ||
                   item.icon != null ||

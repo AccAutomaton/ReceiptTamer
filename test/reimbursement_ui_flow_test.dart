@@ -24,6 +24,7 @@ import 'package:receipt_tamer/presentation/providers/ledger_data_revision_provid
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_options_screen.dart';
+import 'package:receipt_tamer/presentation/screens/export/invoice_amount_dialog.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_check_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/reimbursement_screen.dart';
 import 'package:receipt_tamer/presentation/screens/invoices/invoice_edit_screen.dart';
@@ -648,6 +649,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('快速筛选在窄屏和横屏输入法上方保留数值、光标和确认键', (tester) async {
+    _usePhoneViewport(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.9;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final answer = showDialog<int>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => const InvoiceAmountDialog(available: 16),
+    );
+    await tester.pumpAndSettle();
+    final input = find.byType(EditableText);
+    final state = tester.state<EditableTextState>(input);
+    await tester.enterText(input, '2');
+    for (final (size, keyboard) in const [
+      (Size(320, 548), 284.0),
+      (Size(640, 320), 214.0),
+      (Size(480, 320), 218.0),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      expect(tester.state<EditableTextState>(input), same(state));
+      expect(state.widget.controller.selection.baseOffset, 1);
+      expect(state.widget.controller.text, '2');
+      expect(state.widget.focusNode.hasFocus, isTrue);
+      for (final item in [input, find.text('确定')]) {
+        final rect = tester.getRect(item);
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(size.height - keyboard));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.enterText(input, '');
+    await tester.pumpAndSettle();
+    expect(find.text('1–16 张'), findsOneWidget);
+    expect(tester.getRect(find.text('1–16 张')).bottom, lessThanOrEqualTo(102));
+    expect(tester.getRect(find.text('确定')).bottom, lessThanOrEqualTo(102));
+    await tester.enterText(input, '2');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(await answer, 2);
+  });
+
   testWidgets('快速筛选保留无效输入，可直接改正，刷新后拦截过期的选择', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture(
