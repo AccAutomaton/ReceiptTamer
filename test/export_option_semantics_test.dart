@@ -4,8 +4,58 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_options_screen.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 
 void main() {
+  testWidgets('矮横屏编辑已有备注，收键盘后标题、草稿与三项操作都在可见区', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.85;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    String? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ExportRemarkField(
+              title: '用餐证明备注',
+              value: '上次的备注',
+              onChanged: (v) => saved = v,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('上次的备注'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 212);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '横屏测试');
+    await tester.pumpAndSettle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    final heading = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('用餐证明备注'),
+    );
+    expect(tester.getTopLeft(heading).dy, greaterThanOrEqualTo(24));
+    for (final action in ['清除', '取消', '确定']) {
+      expect(find.text(action).hitTestable(), findsOneWidget);
+    }
+    expect(
+      tester.getCenter(find.text('清除')).dy,
+      tester.getCenter(find.text('确定')).dy,
+    );
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(saved, '横屏测试');
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('横屏 1.85 倍字号的首末开关可操作，导出按钮独立可见', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(480, 320);

@@ -36,13 +36,16 @@ class GlassAlertDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final media = MediaQuery.of(context);
     final radius = _borderRadiusFromShape() ?? BorderRadius.circular(32);
+    final shortScreen = media.size.height < 440;
     final centered =
         media.size.shortestSide >= 600 ||
         media.orientation == Orientation.landscape;
     final caption = title == null
         ? null
         : Padding(
-            padding: titlePadding ?? const EdgeInsets.fromLTRB(22, 22, 22, 0),
+            padding:
+                titlePadding ??
+                EdgeInsets.fromLTRB(22, shortScreen ? 12 : 22, 22, 0),
             child: DefaultTextStyle.merge(
               textAlign: TextAlign.center,
               style: theme.textTheme.titleLarge?.copyWith(
@@ -58,7 +61,9 @@ class GlassAlertDialog extends StatelessWidget {
             key: const ValueKey('dialog-content'),
             padding:
                 contentPadding ??
-                EdgeInsets.fromLTRB(22, title == null ? 20 : 14, 22, 12),
+                (shortScreen
+                    ? EdgeInsets.fromLTRB(22, title == null ? 12 : 8, 22, 4)
+                    : EdgeInsets.fromLTRB(22, title == null ? 20 : 14, 22, 12)),
             child: DefaultTextStyle.merge(
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface,
@@ -72,7 +77,10 @@ class GlassAlertDialog extends StatelessWidget {
         ? null
         : Padding(
             padding:
-                actionsPadding ?? const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                actionsPadding ??
+                (shortScreen
+                    ? const EdgeInsets.fromLTRB(16, 6, 16, 10)
+                    : const EdgeInsets.fromLTRB(16, 10, 16, 16)),
             child: HyperDialogActions(
               child: _DialogButtons(children: commands),
             ),
@@ -84,7 +92,10 @@ class GlassAlertDialog extends StatelessWidget {
       elevation: 0,
       insetPadding:
           insetPadding ??
-          EdgeInsets.symmetric(horizontal: centered ? 24 : 12, vertical: 12),
+          EdgeInsets.symmetric(
+            horizontal: centered ? 24 : 12,
+            vertical: shortScreen ? 6 : 12,
+          ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 500),
         child: RepaintBoundary(
@@ -149,8 +160,27 @@ class _DialogButtons extends StatelessWidget {
     final size = MediaQuery.textScalerOf(context).scale(16);
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Short text actions such as 清除 / 取消 / 确定 can share one
+        // row after the keyboard closes. Keep longer actions scrollable.
+        final shortRow =
+            MediaQuery.sizeOf(context).height < 440 &&
+            children.length <= 3 &&
+            children.every((item) {
+              if (item is! HyperAction ||
+                  item.icon != null ||
+                  item.child is! Text) {
+                return false;
+              }
+              final label = (item.child as Text).data;
+              if (label == null) return false;
+              final slot =
+                  (constraints.maxWidth - 10 * (children.length - 1)) /
+                  children.length;
+              return size * label.runes.length + 40 <= slot;
+            });
         final stacked =
-            children.length > 2 || size * 5 + 36 > constraints.maxWidth / 2;
+            !shortRow &&
+            (children.length > 2 || size * 5 + 36 > constraints.maxWidth / 2);
         if (stacked) {
           return Column(
             mainAxisSize: MainAxisSize.min,
