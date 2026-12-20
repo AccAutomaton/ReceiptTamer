@@ -78,7 +78,7 @@ Future<void> _replay(
               whereArgs: [bill, order],
             );
             if (count != 1) throw _occupied;
-            await _returnReminder(tx, entry, bill);
+            await _returnReminder(tx, entry.batch, entry.kind, bill);
           }
         } else {
           final table = entry._invoice ? 'invoices' : 'orders';
@@ -95,7 +95,7 @@ Future<void> _replay(
               conflictAlgorithm: ConflictAlgorithm.abort,
             );
             if (entry._invoice) {
-              await _returnReminder(tx, entry, entry._id);
+              await _returnReminder(tx, entry.batch, entry.kind, entry._id);
             } else {
               // Read from the transaction, never from a previously opened
               // history view. The user may have cleared all learning meanwhile.
@@ -138,72 +138,13 @@ Future<void> _replay(
           }
         }
       }
-      final batches = {
-        for (final e in items)
-          if (e.kind == 'order') e.batch: e,
-      };
-      for (final step in batches.values) {
-        await _orderReminders(tx, step, redo: redo);
-      }
+      await _syncOrderReminders(tx);
       await tx.update('assistant_state', {'applying': 0});
     });
     LedgerCoordinator.didChange();
   } finally {
     for (final op in files) {
       await _finishFile(db, root, op);
-    }
-  }
-}
-
-/// A new order can surface an older unlinked invoice. Its reminder belongs
-/// to the order batch only while a combination using that batch is available.
-/// Never disturb a reminder owned by an earlier intake or by a new invoice.
-Future<void> _orderReminders(
-  DatabaseExecutor tx,
-  JournalEntry step, {
-  required bool redo,
-}) async {
-  final rows = redo
-      ? await tx.rawQuery(
-          '''
-    SELECT p.invoice_id AS id FROM assistant_replay_pending p
-    JOIN assistant_journal j ON p.seq=j.seq
-    WHERE j.kind='order' AND j.batch=? AND p.batch=j.batch
-  ''',
-          [step.batch],
-        )
-      : await tx.rawQuery('$_pendingBills AND p.batch=?', [step.batch]);
-  if (rows.isEmpty) return;
-  final older = {for (final row in rows) row['id'] as int};
-  final orders = <int>{};
-  for (final row in await tx.query(
-    _table,
-    columns: ['kind', 'payload', 'active'],
-    where: "batch=? AND kind IN ('order','invoice')",
-    whereArgs: [step.batch],
-  )) {
-    final id = (jsonDecode(row['payload'] as String) as Map)['id'] as int;
-    if (row['kind'] == 'invoice') {
-      older.remove(id);
-    } else if (row['active'] == 1) {
-      orders.add(id);
-    }
-  }
-  if (older.isEmpty) return;
-  final candidates = orders.isEmpty
-      ? <PairPreview>[]
-      : await PairReview.saved(tx, older);
-  final relevant = {
-    for (final p in candidates)
-      if (p.candidateOrders.any(orders.contains)) p.invoice.key,
-  };
-  if (redo) {
-    for (final id in relevant) {
-      await _returnReminder(tx, step, id);
-    }
-  } else {
-    for (final id in older.difference(relevant)) {
-      await _holdReminder(tx, step.seq, id);
     }
   }
 }

@@ -176,20 +176,24 @@ class AssistantJournal {
             _replay(await _db, await _root, List.of(entries), redo, _now()),
       );
 
-  Future<List<LinkBatch>> pendingLinks() => LedgerCoordinator.run(() async {
-    final db = await _db;
-    final ledger = await AssistantSchema.identity(db);
-    final groups = <String, List<Invoice>>{};
-    final rows = await db.rawQuery('$_pendingBills ORDER BY p.rowid DESC');
-    for (final row in rows) {
-      (groups[row['batch'] as String] ??= []).add(Invoice.fromJson(row));
-    }
-    return [for (final e in groups.entries) LinkBatch(ledger, e.key, e.value)];
-  });
+  Future<List<LinkBatch>> pendingLinks() => LedgerCoordinator.run(
+    () async => (await _db).transaction((db) async {
+      await _syncOrderReminders(db);
+      final ledger = await AssistantSchema.identity(db);
+      final groups = <String, List<Invoice>>{};
+      final rows = await db.rawQuery('$_pendingBills ORDER BY p.rowid DESC');
+      for (final row in rows) {
+        (groups[row['batch'] as String] ??= []).add(Invoice.fromJson(row));
+      }
+      return [
+        for (final e in groups.entries) LinkBatch(ledger, e.key, e.value),
+      ];
+    }),
+  );
 
   Future<List<PairPreview>> savedPreview(LinkBatch batch) =>
       LedgerCoordinator.run(
-        () async => (await _db).readTransaction((tx) async {
+        () async => (await _db).transaction((tx) async {
           await _checkReminder(tx, batch);
           return PairReview.saved(tx, batch.invoiceIds);
         }),
@@ -276,6 +280,7 @@ class AssistantJournal {
         valid();
         if (auto != null && !await AssistantLearning.canSave(tx)) throw _stale;
         // Compute the prediction before writing any labels or changing availability.
+        if (saved || auto != null) await _syncOrderReminders(tx);
         final previews = saved
             ? await _savedReview(tx, plan)
             : (auto != null || plan.reviewed || plan.preselected.isNotEmpty) &&
@@ -401,6 +406,15 @@ class AssistantJournal {
             final invoice = resolve(key, true);
             // Keep the originating batch of an existing reminder.
             if (await _pendingBatch(tx, invoice) != null) continue;
+            // A later intake can supersede a suspended order reminder.
+            if (key > 0) {
+              await tx.delete(
+                'assistant_replay_pending',
+                where:
+                    "invoice_id=? AND seq IN (SELECT seq FROM assistant_journal WHERE kind='order')",
+                whereArgs: [invoice],
+              );
+            }
             await tx.insert('assistant_pending_links', {
               'batch': plan.batch,
               'invoice_id': invoice,

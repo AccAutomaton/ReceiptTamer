@@ -63,6 +63,7 @@ Future<void> _checkReminder(DatabaseExecutor db, LinkBatch batch) async {
       batch.ledger != await AssistantSchema.identity(db)) {
     throw _stale;
   }
+  await _syncOrderReminders(db);
   final rows = await db.rawQuery('$_pendingBills AND p.batch=?', [batch.id]);
   if (rows.length != batch.invoices.length ||
       rows.any((row) => batch.invoices[row['id']] != Invoice.fromJson(row))) {
@@ -163,14 +164,15 @@ Future<void> _holdReminder(DatabaseExecutor tx, int seq, int invoice) async {
 
 Future<void> _returnReminder(
   DatabaseExecutor tx,
-  JournalEntry step,
+  String batch,
+  String kind,
   int invoice,
 ) async {
-  if (step._link && await _has(tx, 'invoice_id', invoice)) return;
+  if (kind == 'link' && await _has(tx, 'invoice_id', invoice)) return;
   // The final link removed can differ from the first one recorded.
   const scope = '''invoice_id=? AND seq IN
       (SELECT seq FROM assistant_journal WHERE batch=? AND kind=?)''';
-  final args = [invoice, step.batch, step.kind];
+  final args = [invoice, batch, kind];
   final rows = await tx.query(
     'assistant_replay_pending',
     where: scope,
@@ -186,6 +188,60 @@ Future<void> _returnReminder(
     }
   }
   await tx.delete('assistant_replay_pending', where: scope, whereArgs: args);
+}
+
+/// A reminder for an older invoice depends on a combination containing an
+/// order from the batch that surfaced it. Another invoice or a manual edit
+/// can consume that order. Never suppress an invoice's own intake reminder.
+Future<void> _syncOrderReminders(DatabaseExecutor tx) async {
+  final pending = await tx.rawQuery('''
+    SELECT p.batch, p.invoice_id, 0 AS held FROM assistant_pending_links p
+    WHERE NOT EXISTS (SELECT 1 FROM invoice_order_relations r WHERE r.invoice_id=p.invoice_id)
+    UNION ALL
+    SELECT p.batch, p.invoice_id, 1 AS held FROM assistant_replay_pending p
+    JOIN assistant_journal j ON p.seq=j.seq
+    WHERE j.kind='order' AND j.batch=p.batch
+  ''');
+  if (pending.isEmpty) return;
+  final sources = <String, Set<int>>{};
+  final receipts = <String, Set<int>>{};
+  final anchors = <String, int>{};
+  for (final row in await tx.rawQuery('''
+    SELECT seq,batch,kind,active,payload FROM assistant_journal
+    WHERE kind IN ('invoice','order') AND batch IN
+      (SELECT batch FROM assistant_pending_links UNION SELECT batch FROM assistant_replay_pending)
+  ''')) {
+    final batch = row['batch'] as String;
+    final id = (jsonDecode(row['payload'] as String) as Map)['id'] as int;
+    if (row['kind'] == 'invoice') {
+      (receipts[batch] ??= {}).add(id);
+    } else {
+      anchors[batch] = row['seq'] as int;
+      if (row['active'] == 1) (sources[batch] ??= {}).add(id);
+    }
+  }
+  final older = <({String batch, int invoice, bool held})>[];
+  for (final row in pending) {
+    final batch = row['batch'] as String, id = row['invoice_id'] as int;
+    if (anchors.containsKey(batch) && receipts[batch]?.contains(id) != true) {
+      older.add((batch: batch, invoice: id, held: row['held'] == 1));
+    }
+  }
+  final candidates = await PairReview.candidateOrders(tx, {
+    for (final item in older)
+      if (sources.containsKey(item.batch)) item.invoice,
+  });
+  for (final item in older) {
+    final orders = sources[item.batch];
+    final available =
+        orders != null &&
+        candidates[item.invoice]?.any(orders.contains) == true;
+    if (available && item.held) {
+      await _returnReminder(tx, item.batch, 'order', item.invoice);
+    } else if (!available && !item.held) {
+      await _holdReminder(tx, anchors[item.batch]!, item.invoice);
+    }
+  }
 }
 
 bool _sameGroup(PairChoice? a, PairChoice? b) {

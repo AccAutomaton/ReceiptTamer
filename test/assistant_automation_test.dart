@@ -200,6 +200,93 @@ void main() {
     expect(await journal.pendingLinks(), isEmpty);
   });
 
+  test('补单被另一张票占用时暂停旧提醒，拆开合票到最后一单才恢复', () async {
+    final rows = await group(1);
+    await journal.commit(
+      JournalPlan(
+        snapshot: await journal.snapshot(),
+        branch: 'manual',
+        turn: 1,
+        drafts: [rows.last],
+        selected: const {},
+      ),
+    );
+    await learning.setAutoSave(true);
+    final other = await save([
+      await local(
+        '销售方名称 商贸分店\n开票日期 ${rows.last.date!.toIso8601String().split('T').first}\n价税合计 54.70',
+        'other',
+      ),
+    ]);
+    final source = await save(rows.take(2).toList());
+    final pending = await journal.pendingLinks();
+    final old = pending.singleWhere((b) => b.id == source!.batch);
+    final bill = pending.singleWhere((b) => b.id == other!.batch);
+    await select(bill);
+    expect(await journal.pendingLinks(), isEmpty);
+    await expectLater(
+      journal.dismissLinks(old),
+      throwsA(isA<JournalConflict>()),
+    );
+    Future<void> step(bool redo) async {
+      final link = (await journal.history()).firstWhere(
+        (e) => e.kind == 'link' && e.active != redo,
+      );
+      await journal.change([link], redo: redo);
+    }
+
+    await step(false);
+    expect(await journal.pendingLinks(), isEmpty);
+    await step(false);
+    expect(
+      (await journal.pendingLinks()).map((b) => b.id),
+      unorderedEquals([bill.id, old.id]),
+    );
+    await step(true);
+    expect(await journal.pendingLinks(), isEmpty);
+    await step(true);
+    await step(false);
+    await step(false);
+    await journal.dismissLinks(old);
+    await step(true);
+    await step(false);
+    expect((await journal.pendingLinks()).single.id, bill.id);
+  });
+
+  test('手动占用或删除补单时收起已失去候选的提醒，原始发票任务仍可核对', () async {
+    final rows = await group(1);
+    await journal.commit(
+      JournalPlan(
+        snapshot: await journal.snapshot(),
+        branch: 'old',
+        turn: 1,
+        drafts: [rows.last],
+        selected: const {},
+      ),
+    );
+    await learning.setAutoSave(true);
+    final added = await save(rows.take(2).toList());
+    final other = await save([(await group(2)).last]);
+    final both = await journal.pendingLinks();
+    expect(both, hasLength(2));
+    final current = both.singleWhere((b) => b.id == other!.batch);
+    final older = both.singleWhere((b) => b.id == added!.batch);
+    final order = (await db.query('orders')).first['id'];
+    await db.insert('invoice_order_relations', {
+      'invoice_id': current.invoiceIds.single,
+      'order_id': order,
+    });
+    await expectLater(
+      journal.savedPreview(older),
+      throwsA(isA<JournalConflict>()),
+    );
+    expect(await journal.pendingLinks(), isEmpty);
+    await db.delete('invoice_order_relations');
+    expect(await journal.pendingLinks(), hasLength(2));
+    await db.delete('orders', where: 'id=?', whereArgs: [order]);
+    expect((await journal.pendingLinks()).single.id, current.id);
+  });
+
   test('后补订单不能挪动原有发票提醒，撤销全部补单也不清理旧批次', () async {
     await learning.setAutoSave(true);
     final rows = await group(1);

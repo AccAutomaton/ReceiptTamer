@@ -12,6 +12,7 @@ import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/progress_bridge.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/application/assistant/task_store.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 
 class _Bridge implements ProgressBridge {
   final sent = <(String, int, int, String, int, bool)>[];
@@ -82,6 +83,13 @@ class _Reader extends IntakeReader {
 }
 
 class _Ledger extends AssistantJournal {
+  int reads = 0;
+  @override
+  Future<List<LinkBatch>> pendingLinks() async {
+    reads++;
+    return [];
+  }
+
   @override
   Future<LedgerSnapshot> snapshot() async =>
       const LedgerSnapshot('842ff87d-58ca-4018-adb1-22f9f812103f', 0);
@@ -131,6 +139,20 @@ void main() {
     resume: task,
     onReady: onReady ?? (_) {},
   );
+  test('待关联列表为空时也响应手动解绑，首次读取前和释放后不读账本', () async {
+    final journal = _Ledger();
+    final other = TaskHub(journal: journal);
+    LedgerCoordinator.didChange();
+    expect(journal.reads, 0);
+    await other.refreshLinks();
+    expect(other.links, isEmpty);
+    LedgerCoordinator.didChange();
+    expect(journal.reads, 2);
+    other.dispose();
+    LedgerCoordinator.didChange();
+    expect(journal.reads, 2);
+  });
+
   test('回到同一批次只订阅原任务，进度单调，拒绝旧通知，部分处理保留待办', () async {
     expect(await hub.configure(enabled: true, monitor: true), isTrue);
     final first = start();

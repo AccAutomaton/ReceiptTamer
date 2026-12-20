@@ -34,7 +34,6 @@ class TaskHub extends ChangeNotifier {
        _reader = reader ?? IntakeReader(),
        _journal = journal ?? AssistantJournal() {
     LedgerCoordinator.restored.addListener(_restore);
-    LedgerCoordinator.changed.addListener(_checkLinks);
   }
   static final instance = TaskHub();
   final TaskStore _store;
@@ -81,13 +80,14 @@ class TaskHub extends ChangeNotifier {
     _tasks.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
   );
   bool isRunning(String id) => _queue.any((w) => w.task.id == id);
-  // A manual transfer or deletion may have resolved an outstanding question.
+  // A manual unlink may make a suspended reminder visible again.
   void _checkLinks() {
-    if (_links.isNotEmpty) unawaited(refreshLinks());
+    unawaited(refreshLinks());
   }
 
   int _linkRefresh = 0;
   Future<void> refreshLinks() async {
+    if (_linkRefresh == 0) LedgerCoordinator.changed.addListener(_checkLinks);
     final epoch = _epoch, ticket = ++_linkRefresh;
     try {
       final links = await _journal.pendingLinks();

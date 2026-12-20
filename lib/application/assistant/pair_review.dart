@@ -123,6 +123,23 @@ class PairReview {
     return _search(tx, [], [], requested: requested);
   }
 
+  /// Skip competing invoices when checking reminder eligibility. Only IDs
+  /// leave this method, so this narrower search cannot authorize linking.
+  static Future<Map<int, Set<int>>> candidateOrders(
+    DatabaseExecutor tx,
+    Set<int> invoices,
+  ) async {
+    if (invoices.isEmpty) return {};
+    final found = await _search(
+      tx,
+      [],
+      [],
+      requested: invoices,
+      candidatesOnly: true,
+    );
+    return {for (final p in found) p.invoice.key: p.candidateOrders};
+  }
+
   static const _unlinked = '''
     SELECT i.*, i.id AS invoice_id, i.updated_at AS ticket_version
     FROM invoices i WHERE NOT EXISTS (
@@ -135,6 +152,7 @@ class PairReview {
     List<PairItem> orders, {
     bool complete = true,
     Set<int>? requested,
+    bool candidatesOnly = false,
   }) async {
     // Even when only a new invoice is being imported, an unlinked older
     // invoice can already be a candidate for the same existing order.
@@ -153,22 +171,24 @@ class PairReview {
     }
     if (requested != null && invoices.isEmpty) return [];
     if (invoices.length < wanted.length) complete = false;
-    final existing = await tx.rawQuery(
-      '$_unlinked ORDER BY i.invoice_date DESC, i.id DESC LIMIT ?',
-      [51 + wanted.length],
-    );
-    var count = 0;
-    for (final row in existing) {
-      if (requested?.contains(row['invoice_id']) ?? false) continue;
-      if (++count > 50) {
-        complete = false;
-        break;
-      }
-      final bill = item(row, true);
-      if (bill == null) {
-        complete = false;
-      } else {
-        invoices.add(bill);
+    if (!candidatesOnly) {
+      final existing = await tx.rawQuery(
+        '$_unlinked ORDER BY i.invoice_date DESC, i.id DESC LIMIT ?',
+        [51 + wanted.length],
+      );
+      var count = 0;
+      for (final row in existing) {
+        if (requested?.contains(row['invoice_id']) ?? false) continue;
+        if (++count > 50) {
+          complete = false;
+          break;
+        }
+        final bill = item(row, true);
+        if (bill == null) {
+          complete = false;
+        } else {
+          invoices.add(bill);
+        }
       }
     }
     if (invoices.isEmpty) return [];
