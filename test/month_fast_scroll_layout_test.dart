@@ -20,6 +20,44 @@ import 'package:receipt_tamer/presentation/widgets/order/month_fast_scroll_bar.d
 import 'package:receipt_tamer/presentation/widgets/order/order_card.dart';
 
 void main() {
+  for (final invoice in [false, true]) {
+    testWidgets('小横屏下${invoice ? '发票' : '订单'}的筛选、月份与首笔金额均在浮动导航上方', (
+      tester,
+    ) async {
+      _setViewport(tester);
+      tester.view.physicalSize = const Size(480, 320);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            invoiceRepositoryProvider.overrideWithValue(
+              _FakeInvoiceRepository(_invoices),
+            ),
+            orderRepositoryProvider.overrideWithValue(
+              _FakeOrderRepository(_orders),
+            ),
+          ],
+          child: _largeTextApp(
+            home: invoice ? const InvoicesScreen() : const OrdersScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = find.byType(LedgerEntryRow).first;
+      final amount = find
+          .descendant(of: first, matching: find.textContaining('¥'))
+          .first;
+      final clear = GlassNavigationBar.scrollClearance(tester.element(first));
+      expect(tester.getBottomRight(amount).dy, lessThanOrEqualTo(320 - clear));
+      expect(find.text('全部 2').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('搜索').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('筛选').hitTestable(), findsOneWidget);
+      expect(find.byType(MonthFastScrollBar), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'orders fast scrollbar avoids bottom nav and balances the card gutter',
     (tester) async {

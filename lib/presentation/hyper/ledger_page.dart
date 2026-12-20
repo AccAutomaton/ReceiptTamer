@@ -15,6 +15,7 @@ class LedgerPage extends StatelessWidget {
     required this.onSearch,
     this.invoice = false,
     this.scoped = false,
+    this.toolbarFilters,
   });
 
   final String title;
@@ -23,12 +24,14 @@ class LedgerPage extends StatelessWidget {
   final VoidCallback onSearch;
   final bool invoice;
   final bool scoped;
+  final Widget? toolbarFilters;
 
   @override
   Widget build(BuildContext context) {
     return HyperFlow(
       title: title,
       pinContent: true,
+      compactControls: toolbarFilters,
       background: HyperCanvas(
         tint: invoice ? const Color(0xFFFFB881) : const Color(0xFF91C0FF),
         light: invoice ? const Color(0xFFFFE1A2) : const Color(0xFFA0EBE5),

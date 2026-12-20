@@ -84,8 +84,14 @@ class _LedgerViewportClipper extends CustomClipper<Path> {
 class LedgerFilterStrip extends StatelessWidget {
   final List<LedgerFilterChip> children;
   final VoidCallback? onMore;
+  final bool externalMenu;
 
-  const LedgerFilterStrip({super.key, required this.children, this.onMore});
+  const LedgerFilterStrip({
+    super.key,
+    required this.children,
+    this.onMore,
+    this.externalMenu = false,
+  });
 
   Widget _layout(BuildContext context, BoxConstraints box) {
     // Keep complete counts and the active filter visible. A clipped number
@@ -110,7 +116,8 @@ class LedgerFilterStrip extends StatelessWidget {
     final active = compact.indexWhere((item) => item.selected);
     final first = active < 0 ? 0 : active;
     final visible = {first};
-    var width = sizes[first] + 48;
+    final menuWidth = externalMenu ? 0.0 : 48.0;
+    var width = sizes[first] + menuWidth;
     for (final i in Iterable<int>.generate(compact.length)) {
       if (i != first && width + sizes[i] <= box.maxWidth) {
         width += sizes[i];
@@ -122,17 +129,18 @@ class LedgerFilterStrip extends StatelessWidget {
       children: [
         for (final i in Iterable<int>.generate(compact.length))
           if (visible.contains(i))
-            if (sizes[i] > box.maxWidth - 48)
+            if (sizes[i] > box.maxWidth - menuWidth)
               Expanded(child: compact[i])
             else
               compact[i],
-        LedgerFilterChip(
-          label: '',
-          semanticLabel: '更多筛选',
-          icon: Icons.more_horiz,
-          compact: true,
-          onPressed: onMore,
-        ),
+        if (!externalMenu)
+          LedgerFilterChip(
+            label: '',
+            semanticLabel: '更多筛选',
+            icon: Icons.more_horiz,
+            compact: true,
+            onPressed: onMore,
+          ),
       ],
     );
   }
@@ -394,7 +402,7 @@ class LedgerMonthSheetSliver extends StatelessWidget {
             constraints.viewportMainAxisExtent - bottomClearance;
         final compact = visibleHeight < 235;
         final extent = compact
-            ? 60.0
+            ? (sheetWidth >= 358 ? 44.0 : 60.0)
             : ledgerMonthHeaderExtent(context, sheetWidth: sheetWidth);
         return SliverPadding(
           padding: resolvedPadding,
@@ -499,6 +507,7 @@ class _LedgerMonthHeaderDelegate extends SliverPersistentHeaderDelegate {
             totalAmount: totalAmount,
             fadeSafeTop: true,
             compact: compact,
+            singleLine: compact && extent < 60,
           ),
         ),
       ),
@@ -558,6 +567,7 @@ class _LedgerMonthHeader extends StatelessWidget {
   final String totalAmount;
   final bool fadeSafeTop;
   final bool compact;
+  final bool singleLine;
 
   const _LedgerMonthHeader({
     required this.monthLabel,
@@ -565,6 +575,7 @@ class _LedgerMonthHeader extends StatelessWidget {
     required this.totalLabel,
     required this.totalAmount,
     this.fadeSafeTop = false,
+    this.singleLine = false,
     this.compact = false,
   });
 
@@ -647,6 +658,33 @@ class _LedgerMonthHeader extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
+              if (singleLine) {
+                return Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [month, const SizedBox(width: 12), caption],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [label, const SizedBox(width: 8), amount],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
               if (compact) {
                 return Row(
                   children: [
@@ -836,10 +874,15 @@ class LedgerEntryRow extends StatelessWidget {
         const actionWidth = 48.0;
         final contentWidth =
             constraints.maxWidth - (trailing == null ? 0 : actionWidth);
-        final stacked = contentWidth / scale < 295;
+        final landscape =
+            !showMonth &&
+            trailing == null &&
+            contentWidth >= 350 &&
+            MediaQuery.sizeOf(context).height < 440;
+        final stacked = !landscape && contentWidth / scale < 295;
         const titleSize = 16.0;
         const titleHeight = 1.35;
-        const rowInset = 13.0;
+        final rowInset = landscape ? 8.0 : 13.0;
         final lineHeight =
             MediaQuery.textScalerOf(context).scale(titleSize) * titleHeight;
         final identity = Text(
@@ -876,7 +919,7 @@ class LedgerEntryRow extends StatelessWidget {
             rowInset,
           ),
           child: Row(
-            crossAxisAlignment: stacked
+            crossAxisAlignment: stacked || landscape
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [

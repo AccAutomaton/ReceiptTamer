@@ -42,6 +42,7 @@ class LedgerFilter {
 
 class LedgerFilters extends StatelessWidget {
   const LedgerFilters({
+    this.embedded = false,
     super.key,
     required this.invoice,
     required this.counts,
@@ -51,6 +52,7 @@ class LedgerFilters extends StatelessWidget {
 
   final bool invoice;
   final LedgerCounts? counts;
+  final bool embedded;
   final LedgerFilter filter;
   final ValueChanged<LedgerFilter> onChanged;
 
@@ -201,6 +203,7 @@ class LedgerFilters extends StatelessWidget {
     }
 
     return LedgerFilterStrip(
+      externalMenu: embedded,
       onMore: () => open(context),
       children: [
         LedgerFilterChip(

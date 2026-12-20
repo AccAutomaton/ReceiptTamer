@@ -22,6 +22,7 @@ class HyperFlow extends StatefulWidget {
     this.background,
     this.onRefresh,
     this.pinContent = false,
+    this.compactControls,
   });
 
   final String title;
@@ -32,6 +33,7 @@ class HyperFlow extends StatefulWidget {
 
   /// Reserve only the current bar height for filter rows outside the scrollable.
   final bool pinContent;
+  final Widget? compactControls;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -100,7 +102,7 @@ class _HyperFlowState extends State<HyperFlow> {
 
     // Miuix measures top-bar text without a scaler. Apply the platform scale
     // once here to keep the drawn and measured baselines identical.
-    final bar = MediaQuery.withNoTextScaling(
+    final normalBar = MediaQuery.withNoTextScaling(
       child: MiuixTheme(
         data: mi.copyWith(
           textStyles: mi.textStyles.copy(
@@ -183,6 +185,43 @@ class _HyperFlowState extends State<HyperFlow> {
               ),
       ),
     );
+    final controls = widget.compactControls;
+    final bar = compact && controls != null
+        ? SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
+              child: SizedBox(
+                height: HyperTool.dimension,
+                child: Row(
+                  children: [
+                    if (widget.leading != null) widget.leading!,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        widget.title,
+                        textScaler: TextScaler.noScaling,
+                        style: mi.textStyles.title3.copyWith(
+                          fontSize: small.clamp(17, 18),
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.25,
+                        child: controls,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ...actions,
+                  ],
+                ),
+              ),
+            ),
+          )
+        : normalBar;
     return Material(
       color: mi.colors.background,
       child: Stack(

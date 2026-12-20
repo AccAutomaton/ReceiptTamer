@@ -236,26 +236,33 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final filters = LedgerFilters(
-      invoice: widget.invoice,
-      counts: _counts,
-      filter: _filter,
-      onChanged: _apply,
-    );
     final showStrip =
         !widget.scoped &&
         (_filter.kind != LedgerFilterKind.all || (_counts?.total ?? 0) > 0);
+    // In a short landscape window leave enough room between the top bar
+    // and the floating navigation to actually inspect a ledger row.
+    final media = MediaQuery.of(context);
+    final inline = media.size.height - media.padding.vertical < 400;
+    final inBar =
+        inline &&
+        showStrip &&
+        media.size.height < 520 &&
+        media.size.width - media.padding.horizontal >= 460;
+    final filters = LedgerFilters(
+      invoice: widget.invoice,
+      counts: _counts,
+      embedded: inBar,
+      filter: _filter,
+      onChanged: _apply,
+    );
     final strip = showStrip
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: filters,
           )
         : null;
-    // In a short landscape window leave enough room between the top bar
-    // and the floating navigation to actually inspect a ledger row.
-    final media = MediaQuery.of(context);
-    final inline = media.size.height - media.padding.vertical < 400;
     return LedgerPage(
+      toolbarFilters: inBar ? filters : null,
       title: widget.title,
       invoice: widget.invoice,
       scoped: widget.scoped,
@@ -264,7 +271,7 @@ class _LedgerListState<T> extends ConsumerState<LedgerList<T>> {
       child: Column(
         children: [
           if (!inline && strip != null) strip,
-          Expanded(child: _body(inline ? strip : null)),
+          Expanded(child: _body(inline && !inBar ? strip : null)),
         ],
       ),
     );
