@@ -24,6 +24,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_completion_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_remark_field.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
@@ -625,43 +626,9 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         stackTrace,
       );
       if (error is InvalidProrationException) return failure(error.toString());
-      if (error is MealProofAttachmentUnavailableException) {
-        return failure(
-          '${error.orders.length} 笔订单截图缺失或损坏，请在详情中补充',
-          issues: [
-            for (final order in error.orders)
-              if (order.id case final id?)
-                (
-                  id: id,
-                  name: order.shopName.trim().isEmpty
-                      ? '未命名店铺'
-                      : order.shopName,
-                  detail: [
-                    order.orderDate ?? '',
-                    order.orderNumber,
-                  ].where((value) => value.isNotEmpty).join(' · '),
-                ),
-          ],
-        );
-      }
-      if (error is InvoiceAttachmentUnavailableException) {
-        return failure(
-          '${error.invoices.length} 张发票附件缺失或损坏，请在详情中补充',
-          issues: [
-            for (final invoice in error.invoices)
-              if (invoice.id case final id?)
-                (
-                  id: id,
-                  name: invoice.sellerName.trim().isEmpty
-                      ? '未知商家'
-                      : invoice.sellerName,
-                  detail: [
-                    invoice.invoiceDate ?? '',
-                    invoice.invoiceNumber,
-                  ].where((value) => value.isNotEmpty).join(' · '),
-                ),
-          ],
-        );
+      final missing = ExportAttachmentIssues.from(error);
+      if (missing != null && missing.items.isNotEmpty) {
+        return failure('${missing.title}，请在详情中补充', issues: missing.items);
       }
       return failure('导出失败，请重试');
     }

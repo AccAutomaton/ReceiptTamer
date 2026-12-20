@@ -15,25 +15,24 @@ import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
-import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
+
+export 'export_attachment_issues.dart' show ExportAttachmentIssue;
 
 enum ExportMaterialType { mealProof, invoice, mealDetails }
 
 enum ExportMaterialStatus { success, failure, notSelected }
 
 typedef ExportMaterialRetry = Future<ExportMaterialResult> Function();
-
-typedef ExportAttachmentIssue = ({int id, String name, String detail});
 
 class ExportMaterialResult {
   final ExportMaterialType type;
@@ -172,26 +171,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
     if (_busy || _outdated || result.issues.isEmpty) return;
     final orders = result.type == ExportMaterialType.mealProof;
     final issues = result.issues;
-    final id = issues.length == 1
-        ? issues.single.id
-        : await showGlassContentBottomSheet<int>(
-            context: context,
-            useRootNavigator: true,
-            isScrollControlled: true,
-            builder: (sheet) => ListView.builder(
-              shrinkWrap: true,
-              itemCount: issues.length,
-              itemBuilder: (context, index) {
-                final issue = issues[index];
-                return HyperPreference(
-                  title: Text(issue.name),
-                  detail: Text(issue.detail),
-                  trailing: const HyperIcon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(sheet, issue.id),
-                );
-              },
-            ),
-          );
+    final id = await chooseExportAttachment(context, issues);
     if (id == null || !mounted || _outdated || _busy) return;
     await context.push(orders ? '/orders/$id' : '/invoices/$id');
   }

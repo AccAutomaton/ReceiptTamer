@@ -97,6 +97,29 @@ Future<void> _pump(
 void main() {
   setUpAll(loadLedgerGoldenFonts);
 
+  testWidgets('快捷导出发票遇到缺件可以核对单据，取消后保留选择', (tester) async {
+    await _pump(
+      tester,
+      const InvoiceQuickSelectScreen(),
+      LedgerGoldenVariants.androidRegularLight,
+    );
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    final export = find.text('导出发票');
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    final title = find.text('12 张发票附件缺失或损坏');
+    expect(title.hitTestable(), findsOneWidget);
+    expect(find.textContaining('¥13.50 · '), findsOneWidget);
+    expect(find.textContaining('\n20260709000000001302'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    expect(find.text('已选 12 张'), findsOneWidget);
+    expect(export.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final invoice in [true, false]) {
     testWidgets('小横屏大字${invoice ? '发票' : '用餐证明'}筛选、备注和首笔单据同时可用', (
       tester,

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -224,6 +225,14 @@ class _InvoiceQuickSelectScreenState
     _loadInvoices();
   }
 
+  Future<void> _openDetail(int? id) async {
+    if (id == null || id <= 0) return;
+    final revision = LedgerCoordinator.revision;
+    await context.push('/invoices/$id');
+    if (!mounted || LedgerCoordinator.revision == revision) return;
+    await _loadInvoices(changedId: id);
+  }
+
   Future<void> _confirmAndExport() async {
     if (_isExporting || _isLoading || _loadFailed) return;
     if (_selection.isEmpty) {
@@ -267,14 +276,29 @@ class _InvoiceQuickSelectScreenState
       }
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleFile, '发票PDF导出失败', e, stackTrace);
-      if (mounted) {
-        setState(() => _isExporting = false);
-        AppNotice.error(
+      if (!mounted) return;
+      setState(() => _isExporting = false);
+      final missing = ExportAttachmentIssues.from(e);
+      if (missing != null && missing.items.isNotEmpty) {
+        final revision = LedgerCoordinator.revision;
+        final id = await chooseExportAttachment(
           context,
-          '导出失败: $e',
-          duration: const Duration(seconds: 4),
+          missing.items,
+          title: missing.title,
         );
+        if (!mounted || id == null) return;
+        if (_generation != LedgerCoordinator.generation ||
+            revision != LedgerCoordinator.revision) {
+          AppNotice.warning(context, '账本已更新，请重新核对');
+          return;
+        }
+        await _openDetail(id);
+        return;
       }
+      AppNotice.error(context, switch (e) {
+        LedgerChanged() => '账本已更新，请返回后重新选择',
+        _ => '发票导出失败，请重试',
+      }, duration: const Duration(seconds: 4));
     }
   }
 
@@ -287,7 +311,7 @@ class _InvoiceQuickSelectScreenState
       // filter. Hidden selections remain part of the export.
       final selectedInvoices = await _resolveSelectedInvoices();
       if (selectedInvoices.length != _selection.length) {
-        throw StateError('部分已选发票已不存在，请返回后重新选择');
+        throw const LedgerChanged();
       }
 
       // Prepare invoice export items
@@ -449,13 +473,7 @@ class _InvoiceQuickSelectScreenState
           selected: _selection.containsId(id),
           onSelect: id == null ? null : () => _toggleSelection(item),
           detailsLabel: '查看发票详情',
-          onDetails: () async {
-            if (id == null || id <= 0) return;
-            final revision = LedgerCoordinator.revision;
-            await context.push('/invoices/$id');
-            if (!mounted || LedgerCoordinator.revision == revision) return;
-            await _loadInvoices(changedId: id);
-          },
+          onDetails: () => _openDetail(id),
         );
       },
     );

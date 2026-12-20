@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
+import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
@@ -10,6 +12,8 @@ import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/presentation/screens/export/meal_details_preview_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_completion_screen.dart';
+
+import 'goldens/fixtures/ledger_visual_fixtures.dart';
 
 void main() {
   testWidgets('shows three outcomes and replaces a failed retry result', (
@@ -105,6 +109,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<PopScope>(pop).canPop, isTrue);
     expect(find.text('重试'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('同一店铺订单缺图时可按单号跳到指定一笔', (tester) async {
+    _configureTestViewport(tester);
+    final first = LedgerVisualFixtures.orders.first;
+    final second = first.copyWith(
+      id: 628,
+      orderNumber: 'QA00628',
+      amount: 24.60,
+    );
+    final missing = ExportAttachmentIssues.from(
+      MealProofAttachmentUnavailableException([first, second]),
+    )!;
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await chooseExportAttachment(
+                  context,
+                  missing.items,
+                  title: missing.title,
+                );
+              },
+              child: const Text('查看订单'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('查看订单'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 笔订单截图缺失或损坏'), findsOneWidget);
+    expect(find.textContaining('¥24.60'), findsOneWidget);
+    await tester.tap(find.textContaining('QA00628'));
+    await tester.pumpAndSettle();
+    expect(selected, second.id);
     expect(tester.takeException(), isNull);
   });
 

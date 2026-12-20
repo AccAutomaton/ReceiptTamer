@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:receipt_tamer/presentation/screens/export/quick_export_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -204,6 +205,14 @@ class _MealProofOrderSelectScreenState
     _loadOrders();
   }
 
+  Future<void> _openDetail(int? id) async {
+    if (id == null || id <= 0) return;
+    final revision = LedgerCoordinator.revision;
+    await context.push('/orders/$id');
+    if (!mounted || LedgerCoordinator.revision == revision) return;
+    await _loadOrders(changedId: id);
+  }
+
   Future<void> _confirmAndExport() async {
     if (_isExporting || _isLoading || _loadFailed) return;
     if (_selection.isEmpty) {
@@ -247,15 +256,31 @@ class _MealProofOrderSelectScreenState
       }
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleFile, '用餐证明PDF导出失败', e, stackTrace);
-      if (mounted) {
-        setState(() => _isExporting = false);
-        AppNotice.error(context, switch (e) {
-          InvalidProrationException() ||
-          MealProofAttachmentUnavailableException() => e.toString(),
-          StateError() => '订单或发票关联已变化，请返回后重新选择',
-          _ => '用餐证明导出失败，请重试',
-        }, duration: const Duration(seconds: 4));
+      if (!mounted) return;
+      setState(() => _isExporting = false);
+      final missing = ExportAttachmentIssues.from(e);
+      if (missing != null && missing.items.isNotEmpty) {
+        final revision = LedgerCoordinator.revision;
+        final id = await chooseExportAttachment(
+          context,
+          missing.items,
+          title: missing.title,
+        );
+        if (!mounted || id == null) return;
+        if (_generation != LedgerCoordinator.generation ||
+            revision != LedgerCoordinator.revision) {
+          AppNotice.warning(context, '账本已更新，请重新核对');
+          return;
+        }
+        await _openDetail(id);
+        return;
       }
+      AppNotice.error(context, switch (e) {
+        InvalidProrationException() => e.toString(),
+        StateError() => '订单或发票关联已变化，请返回后重新选择',
+        LedgerChanged() => '账本已更新，请返回后重新选择',
+        _ => '用餐证明导出失败，请重试',
+      }, duration: const Duration(seconds: 4));
     }
   }
 
@@ -268,7 +293,7 @@ class _MealProofOrderSelectScreenState
       // order from the generated document.
       final selectedOrders = await _resolveSelectedOrders();
       if (selectedOrders.length != _selection.length) {
-        throw StateError('部分已选订单已不存在，请返回后重新选择');
+        throw const LedgerChanged();
       }
 
       // Prepare meal proof items
@@ -417,13 +442,7 @@ class _MealProofOrderSelectScreenState
           selected: _selection.containsId(id),
           onSelect: id == null ? null : () => _toggleSelection(item),
           detailsLabel: '查看订单详情',
-          onDetails: () async {
-            if (id == null || id <= 0) return;
-            final revision = LedgerCoordinator.revision;
-            await context.push('/orders/$id');
-            if (!mounted || LedgerCoordinator.revision == revision) return;
-            await _loadOrders(changedId: id);
-          },
+          onDetails: () => _openDetail(id),
         );
       },
     );
