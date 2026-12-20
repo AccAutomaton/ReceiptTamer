@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/repositories/invoice_repository.dart';
 import 'package:receipt_tamer/data/repositories/order_repository.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart'
     as invoice_providers;
 import 'package:receipt_tamer/presentation/providers/order_provider.dart'
@@ -10,6 +11,94 @@ import 'package:receipt_tamer/presentation/providers/order_provider.dart'
 import 'package:receipt_tamer/presentation/providers/reimbursement_provider.dart';
 
 void main() {
+  test('核对中账本变更立刻撤回同票确认，改按最新同票订单重新核对', () async {
+    final links = {
+      101: {1, 2},
+    };
+    final fixture = _ReimbursementFixture(
+      orders: [
+        _order(1, '2026-04-08'),
+        _order(2, '2026-03-08'),
+        _order(3, '2026-02-08', amount: 50),
+      ],
+      invoiceIdsByOrder: {
+        1: {101},
+      },
+      orderIdsByInvoice: links,
+    );
+    addTearDown(fixture.dispose);
+    await fixture.notifier.initializeRange(
+      DateTime(2026, 4),
+      DateTime(2026, 4, 30),
+    );
+    fixture.notifier.setClosureAccepted(true);
+    expect(fixture.state.canContinue, isTrue);
+    links[101] = {1, 3};
+    LedgerCoordinator.didChange();
+    expect(fixture.state.closureAccepted, isFalse);
+    expect(fixture.state.canContinue, isFalse);
+    expect(fixture.state.isLoading, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.state.closureOrderIds, {1, 3});
+    expect(fixture.state.totalAmount, 60);
+    expect(fixture.state.canContinue, isFalse);
+    fixture.notifier.reset();
+    LedgerCoordinator.didChange();
+    expect(fixture.orders.dateRangeCallCount, 2);
+  });
+
+  test('关系缺失或同票订单未能完整取回时不可确认残缺合计', () async {
+    final links = {
+      101: {1, 2},
+    };
+    final fixture = _ReimbursementFixture(
+      orders: [_order(1, '2026-01-25')],
+      invoiceIdsByOrder: {
+        1: {101},
+      },
+      orderIdsByInvoice: links,
+    );
+    addTearDown(fixture.dispose);
+    await fixture.notifier.initializeRange(
+      DateTime(2026),
+      DateTime(2026, 1, 31),
+    );
+    expect(fixture.state.errorMessage, isNotNull);
+    fixture.notifier.setClosureAccepted(true);
+    expect(fixture.state.canContinue, isFalse);
+    expect(fixture.state.closureOrders, isEmpty);
+    links[101] = {};
+    await fixture.notifier.refresh();
+    expect(fixture.state.errorMessage, isNotNull);
+    expect(fixture.state.canContinue, isFalse);
+    links[101] = {1};
+    await fixture.notifier.refresh();
+    expect(fixture.state.canContinue, isTrue);
+  });
+
+  test('离开核对或销毁容器后，中途返回的查询不再触发后续读取', () async {
+    for (final close in [true, false]) {
+      final fixture = _ReimbursementFixture(orders: [_order(1, '2026-01-01')]);
+      final loading = fixture.notifier.initializeRange(
+        DateTime(2026),
+        DateTime(2026),
+      );
+      if (close) {
+        fixture.dispose();
+      } else {
+        fixture.notifier.reset();
+      }
+      await loading;
+      expect(fixture.orders.batchRelationCallCount, 0);
+      expect(fixture.invoices.batchRelationCallCount, 0);
+      if (!close) {
+        expect(fixture.state.hasRange, isFalse);
+        fixture.dispose();
+      }
+    }
+    LedgerCoordinator.didChange();
+  });
+
   test('初始状态不预设报销日期范围', () {
     final fixture = _ReimbursementFixture();
     addTearDown(fixture.dispose);

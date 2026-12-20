@@ -574,6 +574,15 @@ void main() {
     await tap(find.text('检查关联'));
     expect(fixture.state.startDate, day);
     expect(fixture.state.endDate, day);
+    await tap(find.byType(HyperToggleRow));
+    expect(fixture.state.canContinue, isTrue);
+    LedgerCoordinator.didChange();
+    await tester.pumpAndSettle();
+    expect(fixture.state.canContinue, isFalse);
+    expect(
+      tester.widget<HyperToggleRow>(find.byType(HyperToggleRow)).value,
+      isFalse,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -1289,7 +1298,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('范围内没有订单'), findsOneWidget);
-    expect(find.text('返回选择范围'), findsOneWidget);
+    await tester.tap(find.text('重新选择日期'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('范围内没有订单'), findsOneWidget);
     expect(find.text('单独导出用餐证明'), findsNothing);
     expect(find.text('包含范围外关联订单'), findsNothing);
     expect(find.text('默认导出用餐证明、发票和用餐明细。'), findsNothing);
@@ -1311,6 +1325,8 @@ void main() {
 
     expect(find.text('加载失败'), findsOneWidget);
     expect(find.text('开始日期不能晚于结束日期'), findsNothing);
+    expect(find.text('¥0.00'), findsNothing);
+    expect(find.text('重新选择日期'), findsOneWidget);
     expect(find.text('单独导出用餐证明'), findsNothing);
     expect(find.text('包含范围外关联订单'), findsNothing);
     expect(find.text('默认导出用餐证明、发票和用餐明细。'), findsNothing);

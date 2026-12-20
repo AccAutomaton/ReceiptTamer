@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/log_config.dart';
@@ -5,6 +7,7 @@ import '../../core/services/log_service.dart';
 import '../../data/models/order.dart';
 import '../../data/repositories/invoice_repository.dart';
 import '../../data/repositories/order_repository.dart';
+import '../../data/services/ledger_coordinator.dart';
 import 'invoice_provider.dart' as invoice_providers;
 import 'order_provider.dart' as order_providers;
 
@@ -103,7 +106,19 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
   int _requestVersion = 0;
 
   @override
-  ReimbursementState build() => const ReimbursementState();
+  ReimbursementState build() {
+    // 核对期间后台导入和回滚同样可能改变同票范围。
+    void changed() {
+      if (state.hasRange) unawaited(refresh());
+    }
+
+    LedgerCoordinator.changed.addListener(changed);
+    ref.onDispose(() {
+      _requestVersion++;
+      LedgerCoordinator.changed.removeListener(changed);
+    });
+    return const ReimbursementState();
+  }
 
   OrderRepository get _orderRepository =>
       ref.read(order_providers.orderRepositoryProvider);
@@ -116,6 +131,7 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
     final normalizedStart = DateTime(start.year, start.month, start.day);
     final normalizedEnd = DateTime(end.year, end.month, end.day);
     final requestVersion = ++_requestVersion;
+    bool current() => ref.mounted && requestVersion == _requestVersion;
 
     if (normalizedStart.isAfter(normalizedEnd)) {
       state = ReimbursementState(
@@ -138,6 +154,7 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
         normalizedStart,
         normalizedEnd,
       );
+      if (!current()) return;
       final rangeOrderIds = rangeOrders
           .map((order) => order.id)
           .whereType<int>()
@@ -146,6 +163,7 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
         rangeOrderIds,
       );
 
+      if (!current()) return;
       final unlinkedOrders = rangeOrders
           .where((order) {
             final orderId = order.id;
@@ -157,6 +175,14 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
       final orderIdsByInvoice = await _invoiceRepository.getOrderIdsForInvoices(
         invoiceIds.toList(growable: false),
       );
+      if (!current()) return;
+      for (final entry in invoiceIdsByOrder.entries) {
+        for (final id in entry.value) {
+          if (orderIdsByInvoice[id]?.contains(entry.key) != true) {
+            throw StateError('订单与发票的关联不一致');
+          }
+        }
+      }
       final linkedOrderIds = orderIdsByInvoice.values
           .expand((ids) => ids)
           .toSet();
@@ -167,9 +193,15 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
       final outsideOrders = await _orderRepository.getByIds(
         outOfRangeOrderIds.toList(growable: false),
       );
+      if (!current()) return;
+      if (outsideOrders.length != outOfRangeOrderIds.length ||
+          !outsideOrders
+              .map((order) => order.id)
+              .toSet()
+              .containsAll(outOfRangeOrderIds)) {
+        throw StateError('未能取得全部范围外关联订单');
+      }
       final closureOrders = <Order>[...rangeOrders, ...outsideOrders];
-
-      if (requestVersion != _requestVersion) return;
 
       state = ReimbursementState(
         startDate: normalizedStart,
@@ -188,7 +220,7 @@ class ReimbursementNotifier extends Notifier<ReimbursementState> {
         '区间外关联订单=${outOfRangeOrderIds.length}',
       );
     } catch (error, stackTrace) {
-      if (requestVersion != _requestVersion) return;
+      if (!current()) return;
 
       logService.e(LogConfig.moduleUi, '初始化报销范围失败', error, stackTrace);
       state = ReimbursementState(

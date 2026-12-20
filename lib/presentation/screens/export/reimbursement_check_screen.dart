@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
-import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_bar.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_divider.dart';
@@ -67,11 +66,19 @@ class _ReimbursementCheckScreenState
         state.hasRange &&
         !state.isLoading &&
         !noRange;
+    final retry =
+        state.errorMessage != null &&
+        state.hasRange &&
+        !state.startDate!.isAfter(state.endDate!);
     final action = noRange
         ? AppButton(
-            text: '返回选择范围',
+            text: retry
+                ? '重试'
+                : state.hasRange
+                ? '重新选择日期'
+                : '选择日期范围',
             isFullWidth: true,
-            onPressed: () => context.go('/export'),
+            onPressed: retry ? notifier.refresh : _chooseRange,
           )
         : AppButton(
             key: const ValueKey('continue_reimbursement_build'),
@@ -219,31 +226,39 @@ class _RangeSummary extends StatelessWidget {
                   ],
                 ),
         ),
-        if (includeOutside)
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              '范围内 ${state.rangeOrders.length} 笔 · ${DateFormatter.formatAmount(amount)}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+        if (state.errorMessage == null) ...[
+          if (includeOutside)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '范围内 ${state.rangeOrders.length} 笔 · ${DateFormatter.formatAmount(amount)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          SizedBox(height: compact ? 4 : 10),
+          Semantics(
+            label: includeOutside ? '含范围外订单的实付合计' : '范围内实付',
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                DateFormatter.formatAmount(
+                  includeOutside ? state.totalAmount : amount,
+                ),
+                style: AppTypography.amount(
+                  context,
+                  fontSize: compact ? 32 : 40,
+                ),
               ),
             ),
           ),
-        SizedBox(height: compact ? 4 : 10),
-        Semantics(
-          label: includeOutside ? '含范围外订单的实付合计' : '范围内实付',
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              DateFormatter.formatAmount(
-                includeOutside ? state.totalAmount : amount,
-              ),
-              style: AppTypography.amount(context, fontSize: compact ? 32 : 40),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        if (compact) FittedBox(fit: BoxFit.scaleDown, child: count) else count,
+          const SizedBox(height: 6),
+          if (compact)
+            FittedBox(fit: BoxFit.scaleDown, child: count)
+          else
+            count,
+        ],
       ],
     );
   }
@@ -266,18 +281,6 @@ class _CheckContent extends StatelessWidget {
       ? LedgerDateRange(startDate: state.startDate!, endDate: state.endDate!)
       : null;
 
-  Future<void> _open(
-    BuildContext context,
-    String path, {
-    LedgerDateRange? range,
-  }) async {
-    final revision = LedgerCoordinator.revision;
-    await context.push(path, extra: range);
-    if (context.mounted && LedgerCoordinator.revision != revision) {
-      await notifier.refresh();
-    }
-  }
-
   Widget _order(BuildContext context, Order order) {
     final meal = DateFormatter.mealTimeFromString(order.mealTime);
     return RelatedReceipt(
@@ -291,7 +294,7 @@ class _CheckContent extends StatelessWidget {
       ].join('  '),
       onTap: order.id == null
           ? null
-          : () => _open(context, '/orders/${order.id}'),
+          : () => context.push('/orders/${order.id}'),
     );
   }
 
@@ -358,20 +361,14 @@ class _CheckContent extends StatelessWidget {
                         HyperPreference(
                           title: const Text('待关联发票订单'),
                           trailing: const HyperIcon(Icons.chevron_right),
-                          onTap: () => _open(
-                            context,
-                            '/invoice-assistant',
-                            range: _range,
-                          ),
+                          onTap: () =>
+                              context.push('/invoice-assistant', extra: _range),
                         ),
                         HyperPreference(
                           title: const Text('单独导出用餐证明'),
                           trailing: const HyperIcon(Icons.chevron_right),
-                          onTap: () => _open(
-                            context,
-                            '/export/meal-proof',
-                            range: _range,
-                          ),
+                          onTap: () =>
+                              context.push('/export/meal-proof', extra: _range),
                         ),
                       ],
                       const HyperDivider(height: 1, indent: 16, endIndent: 16),
