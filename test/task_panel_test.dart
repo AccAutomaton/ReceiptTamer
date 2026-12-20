@@ -69,7 +69,7 @@ class _Task extends Fake implements AssistantTask {
 
 class _Hub extends ChangeNotifier implements TaskHub {
   @override
-  bool get autoSave => false;
+  bool autoSave = false;
   @override
   Future<void> refreshSettings() async {}
   @override
@@ -223,6 +223,33 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('本次先核对与明确指令优先，查重和查账均不展示自动保存', (tester) async {
+    hub.autoSave = true;
+    await open(tester);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('识别并自动保存清晰单据'), findsOneWidget);
+    await tap(tester, '本次先核对');
+    expect(find.byTooltip('识别并预览附件'), findsOneWidget);
+    final input = find.byKey(const ValueKey('assistant_input'));
+    for (final text in ['只查重', '本月未关联订单', '先看看']) {
+      await tester.enterText(input, text);
+      await tester.pumpAndSettle();
+      expect(find.text('自动保存'), findsNothing);
+      expect(find.byTooltip('识别并自动保存清晰单据'), findsNothing);
+    }
+    await tester.enterText(input, '');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('识别并预览附件'), findsOneWidget);
+    expect(hub.autoSave, isTrue);
+    await tester.tap(find.byTooltip('移除order.png'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('识别并自动保存清晰单据'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('待关联批次按发票区分，返回不静默丢失所选关联，移除必须再次核实', (tester) async {
     final journal = _ReviewJournal();

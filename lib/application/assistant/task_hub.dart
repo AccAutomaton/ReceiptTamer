@@ -313,6 +313,7 @@ class TaskHub extends ChangeNotifier {
     required int turn,
     required String request,
     AssistantTask? resume,
+    bool allowAutoSave = true,
     required ValueChanged<AssistantTask> onReady,
     ValueChanged<AutoReceipt>? onSaved,
   }) async {
@@ -329,7 +330,10 @@ class TaskHub extends ChangeNotifier {
       throw const JournalConflict('账本已还原。');
     }
     var autoSave = false;
-    if (resume == null && _autoSave && permitsAutoSave(request)) {
+    if (resume == null &&
+        allowAutoSave &&
+        _autoSave &&
+        permitsAutoSave(request)) {
       try {
         autoSave = await _journal.autoSaveEnabled();
       } catch (_) {

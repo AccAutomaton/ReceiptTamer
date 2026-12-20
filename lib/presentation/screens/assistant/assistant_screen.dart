@@ -15,6 +15,7 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
@@ -70,6 +71,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
   int _scrollEpoch = 0;
   bool _revealAnswer = false;
   final _files = <AssistantAttachment>[];
+  bool _allowAutoSave = false;
+
+  bool _automatic(String text) =>
+      _allowAutoSave && _tasks.autoSave && permitsAutoSave(text);
+
   bool _picking = false;
   bool _asking = false;
   String? _selectedId;
@@ -168,6 +174,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       text: text,
                       selection: TextSelection.collapsed(offset: text.length),
                     );
+                    _allowAutoSave = false;
                     _files
                       ..clear()
                       ..addAll(files);
@@ -259,6 +266,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       }
       final paths = _files.map((file) => file.path).toSet();
       setState(() {
+        if (_files.isEmpty) _allowAutoSave = _tasks.autoSave;
         _files.addAll(
           selected.where((file) => file.supported && paths.add(file.path)),
         );
@@ -332,12 +340,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
         : _session.reserveTurn();
     var committed = false;
     var originals = files;
+    final automatic = resume == null && links == null && _automatic(text);
     try {
       await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
           builder: (_) => ReviewDesk(
             journal: _journal,
             hub: _tasks,
+            allowAutoSave: automatic,
             files: files,
             request: text,
             resume: resume,
@@ -671,8 +681,25 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 onOpen: _open,
                 onNotifications: _notifications,
                 notificationsEnabled: _tasks.enabled,
-                autoSave: _tasks.autoSave,
                 onRemove: (file) => setState(() => _files.remove(file)),
+              ),
+            if (!pending && _files.isNotEmpty && _tasks.autoSave)
+              ValueListenableBuilder(
+                valueListenable: _draft,
+                builder: (context, value, _) {
+                  if (!permitsAutoSave(value.text)) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: HyperSegments<bool>(
+                      options: const {false: '本次先核对', true: '自动保存'},
+                      selected: _allowAutoSave,
+                      onChanged: (automatic) =>
+                          setState(() => _allowAutoSave = automatic),
+                    ),
+                  );
+                },
               ),
             if (pending || problem != null)
               Padding(
@@ -793,7 +820,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (_files.isEmpty || !request.processesFiles) return null;
     if (request.duplicatesOnly) return '仅检查重复';
     if (request.previewOnly) return '只识别不保存';
-    if (_tasks.autoSave && permitsAutoSave(text)) return '识别并自动保存清晰单据';
+    if (_automatic(text)) return '识别并自动保存清晰单据';
     return '识别并预览附件';
   }
 
@@ -882,6 +909,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     hintText: switch ((_files.isEmpty, shortHint)) {
                       (true, true) => '输入问题',
                       (true, false) => '输入你的问题',
+                      (false, _) when _automatic('') =>
+                        shortHint ? '自动保存' : '自动保存或输入问题',
                       (false, true) => '识别或提问',
                       (false, false) => '可直接识别或输入问题',
                     },
@@ -907,7 +936,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   _ when busy => ('停止等待', Icons.stop_rounded),
                   final String action => (
                     action,
-                    Icons.document_scanner_outlined,
+                    _automatic(text)
+                        ? Icons.check_rounded
+                        : Icons.document_scanner_outlined,
                   ),
                   null => ('发送文字', Icons.send_rounded),
                 };

@@ -35,6 +35,7 @@ class ReviewDesk extends StatefulWidget {
     required this.request,
     required this.journal,
     required this.hub,
+    required this.allowAutoSave,
     required this.onConsumed,
     required this.onPrepared,
     required this.branch,
@@ -48,6 +49,7 @@ class ReviewDesk extends StatefulWidget {
   final String request;
   final AssistantJournal journal;
   final TaskHub hub;
+  final bool allowAutoSave;
   final ValueChanged<String> onConsumed;
   final ValueChanged<JournalPlan> onCommitted;
   final ValueChanged<List<AssistantAttachment>> onPrepared;
@@ -106,6 +108,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
         branch: widget.branch,
         turn: widget.turn,
         request: widget.request,
+        allowAutoSave: widget.allowAutoSave,
         resume: previous,
         onSaved: (receipt) {
           if (_instance != LedgerCoordinator.generation) return;

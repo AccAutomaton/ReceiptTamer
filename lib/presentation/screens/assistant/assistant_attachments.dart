@@ -117,7 +117,6 @@ class AssistantAttachments extends StatelessWidget {
     required this.onRemove,
     this.onNotifications,
     this.notificationsEnabled = false,
-    this.autoSave = false,
   });
 
   final List<AssistantAttachment> items;
@@ -125,7 +124,6 @@ class AssistantAttachments extends StatelessWidget {
   final ValueChanged<AssistantAttachment> onRemove;
   final VoidCallback? onNotifications;
   final bool notificationsEnabled;
-  final bool autoSave;
 
   @override
   Widget build(BuildContext context) {
@@ -142,21 +140,9 @@ class AssistantAttachments extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '本机附件 · ${items.length} 份',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  if (autoSave)
-                    Text(
-                      '已开自动保存，输入“先看看”可仅预览',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
+              child: Text(
+                '本机附件 · ${items.length} 份',
+                style: theme.textTheme.titleMedium,
               ),
             ),
             if (onNotifications != null)

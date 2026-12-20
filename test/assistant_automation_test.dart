@@ -351,6 +351,32 @@ void main() {
     await journal.change([link], redo: false);
     expect((await learning.load()).sellers.single.enabled, isFalse);
   });
+  test('本次先核对优先于自动保存，限制不会影响下一批', () async {
+    await learning.setAutoSave(true);
+    final reader = _LocalDocuments()..release.complete();
+    final hub = TaskHub(
+      reader: reader,
+      journal: journal,
+      store: TaskStore(directory: root),
+    );
+    addTearDown(hub.dispose);
+    await hub.refreshSettings();
+    Future<AssistantTask> run(int i, bool allow) async => hub.submit(
+      files: [AssistantAttachment((await group(i)).first.path)],
+      request: '入库',
+      branch: 'chat',
+      turn: i,
+      allowAutoSave: allow,
+      onReady: (_) {},
+    );
+    expect((await run(1, false)).phase, 'waiting');
+    expect(await journal.history(), isEmpty);
+    expect(hub.autoSave, isTrue);
+    expect((await run(2, true)).phase, 'completed');
+    expect(await journal.history(), hasLength(1));
+    expect(hub.pending.single.request, '入库');
+  });
+
   test('离开页面再查看同一批次只保存一次，重启后只剩待核对的原件和发票', () async {
     await learning.setAutoSave(true);
     final reader = _LocalDocuments();
