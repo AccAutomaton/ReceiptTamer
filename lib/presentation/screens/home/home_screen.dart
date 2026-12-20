@@ -409,6 +409,14 @@ class _PendingDial extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 上下两行靠近弧线，可用的弦比圆心短。分别适配系统的非线性字号，
+    // 避免长数字挤小标签，也让三行的边角留在内半径 0.3925D 内。
+    Widget line(double width, double height, Widget child) => SizedBox(
+      width: diameter * width,
+      height: diameter * height,
+      child: FittedBox(fit: BoxFit.scaleDown, child: child),
+    );
+
     final scheme = Theme.of(context).colorScheme;
     final fraction = total == 0 ? 0.0 : (count / total).clamp(0.0, 1.0);
     final hint =
@@ -444,50 +452,53 @@ class _PendingDial extends StatelessWidget {
                 child: child,
               ),
               child: Center(
-                child: SizedBox(
-                  width: diameter * .68,
-                  height: diameter * .67,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '待关联订单',
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(fontWeight: FontWeight.w500),
-                            ),
-                            const SizedBox(width: 2),
-                            MiuixIcon(
-                              vector: MiuixIcons.os4.chevronForward,
-                              key: const ValueKey('home-assistant-action-mark'),
-                              size: 14,
-                              tint: scheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '$count',
-                          style: AppTypography.amount(
-                            context,
-                            fontSize: 56,
-                          ).copyWith(height: 1.19, letterSpacing: -1.3),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '$shops 家店铺',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                                fontSize: 13,
-                              ),
-                        ),
-                      ],
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    line(
+                      .50,
+                      .122,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '待关联订单',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(width: 2),
+                          MiuixIcon(
+                            vector: MiuixIcons.os4.chevronForward,
+                            key: const ValueKey('home-assistant-action-mark'),
+                            size: 14,
+                            tint: scheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    line(
+                      .66,
+                      .323,
+                      Text(
+                        '$count',
+                        style: AppTypography.amount(
+                          context,
+                          fontSize: 56,
+                        ).copyWith(height: 1.10, letterSpacing: -1.3),
+                      ),
+                    ),
+                    line(
+                      .50,
+                      .122,
+                      Text(
+                        '$shops 家店铺',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

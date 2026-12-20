@@ -256,6 +256,58 @@ void main() {
     },
   );
 
+  testWidgets('矮横屏大字与长数字不会把待关联订单、箭头或店铺数挤到进度弧上', (tester) async {
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    final router = _router();
+    addTearDown(router.dispose);
+    for (final (pending, shops) in [(23, 14), (128456, 14629)]) {
+      await tester.pumpWidget(
+        _testApp(
+          router: router,
+          overview: HomeOverview(
+            orderCount: 260849,
+            invoiceCount: 4900,
+            uninvoicedOrderCount: pending,
+            uninvoicedShopCount: shops,
+            recentOrders: const [],
+          ),
+          scaler: const _LargeTextScaler(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dial = find.byKey(const ValueKey('home-invoice-assistant-action'));
+      final center = tester.getCenter(dial);
+      final innerRadius = tester.getSize(dial).width * .3925;
+      for (final child in [
+        find.text('待关联订单'),
+        find.byKey(const ValueKey('home-assistant-action-mark')),
+        find.text('$pending'),
+        find.text('$shops 家店铺'),
+      ]) {
+        for (final corner in [
+          tester.getTopLeft(child),
+          tester.getTopRight(child),
+          tester.getBottomLeft(child),
+          tester.getBottomRight(child),
+        ]) {
+          expect(
+            (corner - center).distance,
+            lessThan(innerRadius),
+            reason: child.toString(),
+          );
+        }
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('进度只使用订单关联状态，滚动收起标题后仍可直接新增', (tester) async {
     tester.view.physicalSize = const Size(384, 780);
     tester.view.devicePixelRatio = 1;
@@ -488,10 +540,21 @@ void main() {
   });
 }
 
+// 模拟 Android 大字设置，小字号的放大比例高于金额和标题。
+final class _LargeTextScaler extends TextScaler {
+  const _LargeTextScaler();
+  @override
+  double get textScaleFactor => 2;
+  @override
+  double scale(double fontSize) =>
+      fontSize <= 16 ? fontSize * 2 : fontSize + 16;
+}
+
 Widget _testApp({
   required GoRouter router,
   HomeOverview? overview,
   double textScale = 1,
+  TextScaler? scaler,
 }) {
   return ProviderScope(
     overrides: [
@@ -505,7 +568,7 @@ Widget _testApp({
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
-        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        ).copyWith(textScaler: scaler ?? TextScaler.linear(textScale)),
         child: child!,
       ),
     ),
