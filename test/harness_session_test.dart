@@ -166,9 +166,25 @@ void main() {
     await session.send('刚才的金额改为 27.60', []);
     expect((await db.query('orders')).single['amount'], 27.60);
     expect(jsonEncode(model.prompts.last), contains('青禾小馆'));
+    final edit = session.entries.lastWhere((e) => e.hasLedgerChange);
+    await session.rewind(edit, session.entries.last.id);
+    session.dispose();
+    session = HarnessSession(model, journal, reader: _Reader());
+    await session.ready;
+    expect(session.entries.last.body, '刚才的金额改为 27.60');
+    model.tool('orders_search', (_) => {'id': 1});
+    await session.send('刚才订单的实付是多少？', []);
+    final nextPrompt = jsonEncode(model.prompts.last);
+    expect(nextPrompt, isNot(contains('刚才的金额改为 27.60')));
+    expect(nextPrompt, contains('已回滚'));
+    expect((await db.query('orders')).single['amount'], 26.80);
     await session.rewind(session.entries[2], session.entries.last.id);
     expect(await db.query('orders'), isEmpty);
     expect(session.entries.map((e) => e.kind), ['user', 'tool']);
+    await session.send('上一轮有附件吗？', []);
+    final context = jsonEncode(model.prompts.last);
+    expect(context, contains('test.png'));
+    expect(context, isNot(contains('帮我整理一下')));
   });
   test('回滚仅移除被截断消息的私有附件，还原后清理旧账本副本，保留相册原件', () async {
     final f = await File(

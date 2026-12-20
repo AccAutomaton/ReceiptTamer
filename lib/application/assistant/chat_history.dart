@@ -526,19 +526,39 @@ class ChatHistory {
       throw _stale;
     }
     final batches = tail.map((e) => e['batch']).whereType<String>().toSet();
-    Future<void> truncate(Transaction tx) async {
-      if (await tx.delete(_timeline, where: 'id>=?', whereArgs: [point.id]) !=
-          tail.length) {
-        throw _stale;
-      }
-    }
-
     final changes = (await journal.history())
         .where((e) => batches.contains(e.batch) && e.active)
         .toList();
     if (changes.map((e) => e.batch).toSet().length != batches.length) {
       throw const JournalConflict('部分操作已超过 30 天或不可用，未回滚');
     }
+
+    final turn = changes.firstWhere((e) => e.batch == point.batch).turn;
+    Future<void> truncate(Transaction tx) async {
+      if (await tx.delete(_timeline, where: 'id>=?', whereArgs: [point.id]) !=
+          tail.length) {
+        throw _stale;
+      }
+      // Preserve the visible request and its attachments, but retire the
+      // instruction atomically so a later question cannot replay this write.
+      final rows = await tx.query(
+        _timeline,
+        columns: ['data'],
+        where: "id=? AND kind='user'",
+        whereArgs: [turn],
+      );
+      if (rows.isNotEmpty) {
+        final data = jsonDecode(rows.single['data'] as String) as ChatData;
+        data['rewound'] = true;
+        await tx.update(
+          _timeline,
+          {'data': jsonEncode(data)},
+          where: 'id=?',
+          whereArgs: [turn],
+        );
+      }
+    }
+
     await _replay(
       db,
       await journal._root,
