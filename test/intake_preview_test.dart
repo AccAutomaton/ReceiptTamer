@@ -9,6 +9,7 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/duplicate_detection_service.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/intake_preview.dart';
 
 const file = AssistantAttachment('/cache/receipt.png');
@@ -89,6 +90,70 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('按查重结果筛选保留原始编号，已核对的批次不重复读取', (tester) async {
+    const files = [
+      file,
+      AssistantAttachment('/cache/two.png'),
+      AssistantAttachment('/cache/three.pdf'),
+    ];
+    final initial = [
+      order.copyWith(checked: true),
+      order.copyWith(
+        path: files[1].path,
+        checked: true,
+        name: '重复项',
+        duplicates: const [
+          IntakeDuplicate(
+            rule: DuplicateRule.identicalAttachment,
+            reason: '附件内容相同',
+            isInvoice: false,
+            batchIndex: 0,
+          ),
+        ],
+      ),
+      IntakeDraft(
+        path: files[2].path,
+        isInvoice: true,
+        hash: 'hash',
+        originalReadable: false,
+        error: '已加密',
+        checked: true,
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: IntakePreview(
+              files: files,
+              initialDrafts: initial,
+              duplicatesOnly: true,
+              onChanged: (value) => changes = value,
+              onManual: manual.add,
+              reader: reader,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重复线索 1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('竹里餐厅'), findsNothing);
+    expect(find.text('重复项'), findsOneWidget);
+    expect(find.textContaining('2 · 订单'), findsOneWidget);
+    expect(find.textContaining('本批第 1 份'), findsOneWidget);
+    await tester.tap(find.text('不可读 1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('已加密'), findsOneWidget);
+    expect(find.text('重复项'), findsNothing);
+    await tester.tap(find.text('three.pdf'));
+    expect(manual, [files[2]]);
+    expect(changes, isEmpty);
+    expect(reader.checks, 0);
+  });
+
   testWidgets('核对金额只更新草稿并重新查重，手工入口传递原件', (tester) async {
     await open(tester);
     expect(changes.single.canSave, isTrue);
@@ -116,7 +181,7 @@ void main() {
     expect(changes.single.date, order.date);
     expect(changes.single.canSave, isTrue);
     expect(manual, isEmpty);
-    await tester.tap(find.text('原件与手工录入'));
+    await tester.tap(find.byTooltip('原件与手工录入'));
     expect(manual, [file]);
   });
 
@@ -127,7 +192,7 @@ void main() {
     expect(find.text('原件打不开'), findsOneWidget);
     expect(find.text('核对字段'), findsNothing);
     expect(find.text('模型补全'), findsNothing);
-    expect(find.text('原件与手工录入'), findsOneWidget);
+    expect(find.byTooltip('原件与手工录入'), findsOneWidget);
     reader.respond = () async => order.copyWith(
       originalReadable: false,
       amountCents: null,

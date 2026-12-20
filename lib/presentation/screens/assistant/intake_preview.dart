@@ -7,11 +7,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_reader.dart';
-import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/llm_backend.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_choices.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_tooltip.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/document_glyph.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 
@@ -24,11 +30,15 @@ class IntakePreview extends StatefulWidget {
     required this.onChanged,
     required this.onManual,
     this.initialDrafts = const [],
+    this.duplicatesOnly = false,
     this.reader,
   });
 
   final List<AssistantAttachment> files;
+
+  /// Results already checked by TaskHub for this visit.
   final List<IntakeDraft> initialDrafts;
+  final bool duplicatesOnly;
   final ValueChanged<List<IntakeDraft>> onChanged;
   final ValueChanged<AssistantAttachment> onManual;
   final IntakeReader? reader;
@@ -36,6 +46,8 @@ class IntakePreview extends StatefulWidget {
   @override
   State<IntakePreview> createState() => _IntakePreviewState();
 }
+
+enum _DuplicateFilter { all, matched, unreadable }
 
 class _IntakePreviewState extends State<IntakePreview>
     with AutomaticKeepAliveClientMixin {
@@ -45,6 +57,7 @@ class _IntakePreviewState extends State<IntakePreview>
   Completer<void>? _active;
   String? _progress;
   String? _problem;
+  _DuplicateFilter _filter = _DuplicateFilter.all;
 
   @override
   bool get wantKeepAlive => true;
@@ -52,7 +65,11 @@ class _IntakePreviewState extends State<IntakePreview>
   @override
   void initState() {
     super.initState();
-    _schedule();
+    if (widget.files.every((file) => _drafts.containsKey(file.path))) {
+      _paths = [for (final file in widget.files) file.path];
+    } else {
+      _schedule();
+    }
   }
 
   @override
@@ -65,6 +82,7 @@ class _IntakePreviewState extends State<IntakePreview>
 
   void _schedule() {
     _cancel();
+    _filter = _DuplicateFilter.all;
     final paths = _paths = [for (final file in widget.files) file.path];
     _drafts.removeWhere((key, _) => !paths.contains(key));
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -163,6 +181,13 @@ class _IntakePreviewState extends State<IntakePreview>
     await _run();
   }
 
+  Future<void> _openMatch(IntakeDuplicate match) async {
+    final revision = LedgerCoordinator.revision;
+    final kind = match.isInvoice ? 'invoices' : 'orders';
+    await context.push('/$kind/${match.ledgerId}');
+    if (mounted && revision != LedgerCoordinator.revision) await _run();
+  }
+
   Future<void> _suggest(IntakeDraft draft) async {
     final LlmBackendConfig config;
     final ModelProviderConfig? provider;
@@ -259,33 +284,70 @@ class _IntakePreviewState extends State<IntakePreview>
     super.build(context);
     if (widget.files.isEmpty) return const SizedBox.shrink();
     final busy = _progress != null;
+    final showFilters = widget.duplicatesOnly && !busy && _problem == null;
+    final active = showFilters ? _filter : _DuplicateFilter.all;
+    final matched = _drafts.values.where((d) => d.hasDuplicate).length;
+    bool unreadable(IntakeDraft d) =>
+        d.hash.isEmpty || d.originalReadable == false;
+    final problems = _drafts.values.where(unreadable).length;
+    final visible = [
+      for (final (index, file) in widget.files.indexed)
+        if (_drafts[file.path] case final draft?)
+          if (switch (active) {
+            _DuplicateFilter.all => true,
+            _DuplicateFilter.matched => draft.hasDuplicate,
+            _DuplicateFilter.unreadable => unreadable(draft),
+          })
+            (index, file, draft),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  _progress ?? '核对单据 · ${widget.files.length} 份',
-                  style: Theme.of(context).textTheme.titleMedium,
+        if (showFilters)
+          HyperSegments<_DuplicateFilter>(
+            options: {
+              _DuplicateFilter.all: '全部 ${widget.files.length}',
+              _DuplicateFilter.matched: '重复线索 $matched',
+              if (problems > 0 || active == _DuplicateFilter.unreadable)
+                _DuplicateFilter.unreadable: '不可读 $problems',
+            },
+            selected: active,
+            onChanged: (next) => setState(() => _filter = next),
+          ),
+        if (showFilters && visible.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Text(
+              active == _DuplicateFilter.matched ? '按现有信息未找到重复线索' : '所有原件均可读取',
+              style: Theme.of(context).textTheme.bodyLarge,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (busy)
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _progress!,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
               ),
-            ),
-            if (busy)
               HyperAction(
                 tone: HyperTone.text,
                 onPressed: () {
                   setState(() {
+                    final model = _progress == '正在补全字段';
                     _cancel();
-                    _problem = '已停止。已发出的请求仍可能产生费用。';
+                    _problem = model ? '已停止。已发出的请求仍可能产生费用。' : '已停止本机核对';
                   });
                 },
                 child: const Text('停止'),
               ),
-          ],
-        ),
+            ],
+          ),
         if (_problem case final problem?)
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -301,18 +363,18 @@ class _IntakePreviewState extends State<IntakePreview>
               ),
             ],
           ),
-        for (final (index, file) in widget.files.indexed)
-          if (_drafts[file.path] case final draft?)
-            _PreviewCard(
-              key: ValueKey(file.path),
-              index: index,
-              draft: draft,
-              busy: busy,
-              onManual: () => widget.onManual(file),
-              onEdit: () => _edit(draft),
-              onRetry: () => _run(retry: file.path),
-              onSuggest: () => _suggest(draft),
-            ),
+        for (final (index, file, draft) in visible)
+          _PreviewCard(
+            key: ValueKey(file.path),
+            index: index,
+            draft: draft,
+            busy: busy,
+            onMatch: _openMatch,
+            onManual: () => widget.onManual(file),
+            onEdit: () => _edit(draft),
+            onRetry: () => _run(retry: file.path),
+            onSuggest: () => _suggest(draft),
+          ),
       ],
     );
   }
@@ -326,6 +388,7 @@ class _PreviewCard extends StatelessWidget {
     required this.busy,
     required this.onManual,
     required this.onEdit,
+    required this.onMatch,
     required this.onRetry,
     required this.onSuggest,
   });
@@ -334,6 +397,7 @@ class _PreviewCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onManual;
   final VoidCallback onEdit;
+  final ValueChanged<IntakeDuplicate> onMatch;
   final VoidCallback onRetry;
   final VoidCallback onSuggest;
 
@@ -344,87 +408,108 @@ class _PreviewCard extends StatelessWidget {
     final title = draft.name.isNotEmpty
         ? draft.name
         : AssistantAttachment(draft.path).name;
-    final warnings = [
-      if (draft.error != null) draft.error!,
+    final colors = theme.colorScheme;
+    final secondary = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final type = draft.isInvoice ? '发票' : '订单';
+    final meta = '${index + 1} · $type · ${draft.source}';
+    final info = [
       if (draft.missing.isNotEmpty && draft.canCorrect)
         '待补充${draft.missing.join('、')}',
       ...draft.warnings,
     ];
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      decoration: BoxDecoration(
-        color: AppEntityTokens.fillFor(context),
-        borderRadius: BorderRadius.circular(AppRadii.card),
-      ),
+    return AppCard(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${index + 1} · ${draft.isInvoice ? '发票' : '订单'} · ${draft.source}',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.primary,
+          HyperTooltip(
+            message: '原件与手工录入',
+            child: HyperPreference(
+              leading: DocumentGlyph(
+                color: draft.isPdf
+                    ? const Color(0xFFFF6240)
+                    : const Color(0xFF2380EF),
+                format: draft.isPdf ? 'PDF' : 'IMG',
+              ),
+              title: Text(title, style: theme.textTheme.titleMedium),
+              detail: Text(meta),
+              trailing: const HyperIcon(Icons.chevron_right_rounded, size: 18),
+              onTap: busy ? null : onManual,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (amount != null)
-                Text(
-                  DateFormatter.formatAmount(amount / 100),
-                  style: theme.textTheme.titleLarge,
-                ),
-              if (draft.date != null)
-                Text(DateFormatter.formatStorage(draft.date!)),
-              if (draft.mealType != null)
-                Text(DateFormatter.mealTimeToDisplayName(draft.mealType)),
-            ],
-          ),
-          if (draft.number.isNotEmpty) Text('单号 ${draft.number}'),
-          for (final warning in warnings)
-            Text(
-              warning,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (amount != null ||
+                    draft.date != null ||
+                    draft.mealType != null)
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (amount != null)
+                        Text(
+                          DateFormatter.formatAmount(amount / 100),
+                          style: theme.textTheme.titleLarge,
+                        ),
+                      if (draft.date != null)
+                        Text(DateFormatter.formatStorage(draft.date!)),
+                      if (draft.mealType != null)
+                        Text(
+                          DateFormatter.mealTimeToDisplayName(draft.mealType),
+                        ),
+                    ],
+                  ),
+                if (draft.number.isNotEmpty)
+                  Text('单号 ${draft.number}', style: secondary),
+                if (draft.error case final problem?)
+                  Text(
+                    problem,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                if (info.isNotEmpty) Text(info.join(' · '), style: secondary),
+                for (final duplicate in draft.duplicates)
+                  _Match(
+                    match: duplicate,
+                    onTap: busy ? null : () => onMatch(duplicate),
+                  ),
+                if (draft.canCorrect || draft.error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 9),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (draft.canCorrect)
+                          HyperAction(
+                            tone: HyperTone.secondary,
+                            onPressed: busy ? null : onEdit,
+                            child: const Text('核对字段'),
+                          ),
+                        if (draft.canCorrect)
+                          HyperAction(
+                            tone: HyperTone.text,
+                            onPressed: busy ? null : onSuggest,
+                            child: const Text('模型补全'),
+                          ),
+                        if (draft.error != null)
+                          HyperAction(
+                            tone: HyperTone.text,
+                            onPressed: busy ? null : onRetry,
+                            child: const Text('重试识别'),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          for (final duplicate in draft.duplicates) _Match(match: duplicate),
-          Wrap(
-            spacing: 4,
-            children: [
-              if (draft.canCorrect)
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: busy ? null : onEdit,
-                  child: const Text('核对字段'),
-                ),
-              if (draft.canCorrect)
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: busy ? null : onSuggest,
-                  child: const Text('模型补全'),
-                ),
-              if (draft.error != null)
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: busy ? null : onRetry,
-                  child: const Text('重试识别'),
-                ),
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: onManual,
-                child: const Text('原件与手工录入'),
-              ),
-            ],
           ),
         ],
       ),
@@ -433,33 +518,30 @@ class _PreviewCard extends StatelessWidget {
 }
 
 class _Match extends StatelessWidget {
-  const _Match({required this.match});
+  const _Match({required this.match, required this.onTap});
   final IntakeDuplicate match;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final id = match.ledgerId;
     final index = match.batchIndex;
-    final text =
-        '${match.reason} · ${index != null
-            ? '本批第 ${index + 1} 份'
-            : match.isInvoice
-            ? '已有发票'
-            : '已有订单'}';
-    if (id == null) {
-      return Text(
-        text,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      );
-    }
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: HyperAction(
-        tone: HyperTone.text,
-        onPressed: () =>
-            context.push('/${match.isInvoice ? 'invoices' : 'orders'}/$id'),
-        child: Text('$text #$id'),
+    final target = index != null
+        ? '本批第 ${index + 1} 份'
+        : '已有${match.isInvoice ? '发票' : '订单'} #$id';
+    return HyperPreference(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        '${match.reason} · $target',
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
+      trailing: id == null
+          ? null
+          : const HyperIcon(Icons.chevron_right_rounded),
+      onTap: id == null ? null : onTap,
     );
   }
 }

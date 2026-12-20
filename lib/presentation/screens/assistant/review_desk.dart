@@ -130,6 +130,10 @@ class _ReviewDeskState extends State<ReviewDesk> {
               : '处理未完成，可稍后重试。';
         }
       });
+      if (result.phase == 'waiting') {
+        // TaskHub has just checked this batch against the current ledger.
+        unawaited(_changed(result.drafts, persist: false));
+      }
     } catch (_) {
       if (mounted) setState(() => _interruption = '暂时无法准备原件，请检查文件和存储空间。');
     } finally {
@@ -247,7 +251,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
     }
   }
 
-  Future<void> _changed(List<IntakeDraft> items) async {
+  Future<void> _changed(List<IntakeDraft> items, {bool persist = true}) async {
     if (!mounted) return;
     final ticket = ++generation;
     setState(() {
@@ -259,7 +263,7 @@ class _ReviewDeskState extends State<ReviewDesk> {
       warning = null;
       searching = linking || !duplicatesOnly && items.any((d) => d.canSave);
     });
-    if (items.isNotEmpty && _task != null) {
+    if (persist && items.isNotEmpty && _task != null) {
       try {
         await hub.edit(_task!, items);
       } catch (_) {
@@ -561,14 +565,27 @@ class _ReviewDeskState extends State<ReviewDesk> {
                       ? '核对关联'
                       : duplicatesOnly
                       ? '本机查重'
+                      : previewOnly
+                      ? '预览单据'
+                      : onlyInvoices
+                      ? '核对发票'
                       : '核对单据',
                 ),
                 actions: [
-                  const AssistantRules(
+                  AssistantRules(
                     title: '核对规则',
                     paragraphs: [
-                      '预览不会改动账本。可对照单笔和合并开票，未选的发票保留待关联状态。',
-                      '在本页核对后，只有你确认保存的关联才会写入账本。',
+                      if (!linking && widget.request.trim().isNotEmpty)
+                        '本次指令\n${widget.request}',
+                      if (duplicatesOnly)
+                        '仅在本机比对同批文件和已有单据。缺少单号或金额等字段时，部分重复线索无法判断。'
+                      else if (previewOnly)
+                        '本次只预览，不会批量入库。'
+                      else if (onlyInvoices)
+                        '本次仅保存发票，订单保留在草稿中。',
+                      if (!duplicatesOnly && !onlyInvoices)
+                        '可对照单笔和合并开票。没有选中组合的发票会保留待关联状态。',
+                      if (!previewOnly) '在本页核对后，只有你确认保存的关联才会写入账本。',
                     ],
                   ),
                   HyperIconAction(
@@ -584,20 +601,23 @@ class _ReviewDeskState extends State<ReviewDesk> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        linking
-                            ? '已保存 · ${selected.length} 张已选'
-                            : '${files.length} 份原件 · ${previewOnly ? '仅预览' : '$ready 份可保存'}',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      if (!linking && widget.request.isNotEmpty)
-                        Text(widget.request),
-                      const SizedBox(height: 12),
+                      if (linking || !duplicatesOnly && files.length > 1) ...[
+                        Text(
+                          linking
+                              ? '已保存 · ${selected.length} 张已选'
+                              : previewOnly
+                              ? '${files.length} 份原件'
+                              : '${files.length} 份原件 · $ready 份可保存',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                      ],
                       if (!linking)
                         IntakePreview(
                           key: const ValueKey('intake-preview'),
                           files: List.unmodifiable(files),
                           initialDrafts: drafts,
+                          duplicatesOnly: duplicatesOnly,
                           onChanged: _changed,
                           onManual: _manual,
                         ),

@@ -51,8 +51,6 @@ Future<bool> openAssistantAttachment(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
               child: Text(
                 attachment.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(sheet).textTheme.titleMedium,
               ),
             ),
@@ -68,7 +66,6 @@ Future<bool> openAssistantAttachment(
               GlassActionTile(
                 icon: Icons.receipt_long_outlined,
                 title: '添加订单',
-                value: '核对后手动保存',
                 onTap: () => Navigator.pop(sheet, _FileAction.order),
               ),
             ],
@@ -77,7 +74,6 @@ Future<bool> openAssistantAttachment(
               icon: Icons.description_outlined,
               color: FeatureIcon.orange,
               title: '添加发票',
-              value: '选择关联订单',
               onTap: () => Navigator.pop(sheet, _FileAction.invoice),
             ),
           ],
@@ -199,20 +195,10 @@ class AssistantAttachments extends StatelessWidget {
                     ),
                     title: Text(file.name, style: theme.textTheme.bodyLarge),
                     onTap: () => onOpen(file),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        HyperIcon(
-                          Icons.chevron_right_rounded,
-                          size: 17,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        HyperIconAction(
-                          tooltip: '移除${file.name}',
-                          onPressed: () => onRemove(file),
-                          icon: const HyperIcon(Icons.close_rounded, size: 18),
-                        ),
-                      ],
+                    trailing: HyperIconAction(
+                      tooltip: '移除${file.name}',
+                      onPressed: () => onRemove(file),
+                      icon: const HyperIcon(Icons.close_rounded, size: 18),
                     ),
                   ),
                 ),
