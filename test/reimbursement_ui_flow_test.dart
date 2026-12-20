@@ -508,6 +508,75 @@ void main() {
     );
   });
 
+  testWidgets('从订单操作区核对全期，独立确认同票订单并返回原先的手选清单', (tester) async {
+    _usePhoneViewport(tester);
+    final fixture = _Fixture(
+      orders: [
+        _order(1, '2026-06-11'),
+        _order(2, '2026-05-03'),
+        _order(3, '2026-04-18'),
+      ],
+      invoices: [_invoice(11, '2026-06-13'), _invoice(12, '2026-04-19')],
+      invoiceIdsByOrder: const {
+        1: {11},
+        2: {11},
+        3: {12},
+      },
+      orderIdsByInvoice: const {
+        11: {1, 2},
+        12: {3},
+      },
+    );
+    final router = await _openReimbursement(tester, fixture);
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('检查关联'));
+    expect(find.text('选择日期范围'), findsOneWidget);
+    await tap(find.text('取消'));
+    expect(fixture.state.hasRange, isFalse);
+    await tap(find.byKey(const ValueKey('reimbursement-order-3')));
+    final orders = fixture.container.read(exportProvider.notifier);
+    final start = DateTime(2026, 6);
+    final end = DateTime(2026, 6, 30);
+    await orders.setDateRange(start, end);
+    await tester.pumpAndSettle();
+    await tap(find.text('检查关联'));
+    expect(fixture.state.startDate, start);
+    expect(fixture.state.endDate, end);
+    expect(fixture.state.closureOrderIds, {1, 2});
+    expect(fixture.state.canContinue, isFalse);
+    await tap(find.byTooltip('选择核对日期'));
+    await tap(find.text('取消'));
+    expect(fixture.state.startDate, start);
+    await tap(find.byType(HyperToggleRow));
+    await tap(find.text('下一步'));
+    expect(find.byType(ExportOptionsScreen), findsOneWidget);
+    expect(find.text('1 张发票 · 2 笔订单'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(fixture.state.canContinue, isTrue);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(fixture.state.hasRange, isFalse);
+    final manual = fixture.container.read(exportProvider);
+    expect(manual.allSelectedIds, {3});
+    expect(manual.startDate, start);
+    expect(manual.endDate, end);
+    final day = DateTime(2026, 6, 11);
+    await orders.setDateRange(day, day);
+    await tester.pumpAndSettle();
+    expect(find.text('2026/6/11'), findsOneWidget);
+    await tap(find.text('检查关联'));
+    expect(fixture.state.startDate, day);
+    expect(fixture.state.endDate, day);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('横屏大字下跨年日期可读，筛选外数量和合计同屏，清日期仍保留勾选', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture(

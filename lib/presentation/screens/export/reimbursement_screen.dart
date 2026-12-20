@@ -23,6 +23,7 @@ import '../../../data/models/order.dart';
 import '../../providers/export_provider.dart';
 import '../../providers/invoice_export_provider.dart';
 import '../../providers/ledger_data_revision_provider.dart';
+import '../../providers/reimbursement_provider.dart';
 import '../../widgets/common/app_button.dart';
 import '../../widgets/common/app_notice.dart';
 import '../../widgets/common/date_range_picker.dart';
@@ -39,6 +40,7 @@ enum _ReimbursementExportBasis { orders, invoices }
 
 String _dateRangeFilterLabel(DateTime startDate, DateTime endDate) {
   final start = '${startDate.year}/${startDate.month}/${startDate.day}';
+  if (DateUtils.isSameDay(startDate, endDate)) return start;
   final end = startDate.year == endDate.year
       ? '${endDate.month}/${endDate.day}'
       : '${endDate.year}/${endDate.month}/${endDate.day}';
@@ -245,6 +247,21 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
               .setDateRange(result.startDate, result.endDate);
       }
     });
+  }
+
+  Future<void> _checkAssociations() async {
+    final orders = ref.read(exportProvider);
+    final range = orders.hasDateRange
+        ? LedgerDateRange(
+            startDate: orders.startDate!,
+            endDate: orders.endDate!,
+          )
+        : await LedgerRangePicker.dates(context);
+    if (!mounted || range == null) return;
+    final check = ref.read(reimbursementProvider.notifier);
+    unawaited(check.initializeRange(range.startDate, range.endDate));
+    await context.push('/export/check');
+    if (mounted) check.reset();
   }
 
   Future<void> _clearDateRange() async {
@@ -455,6 +472,13 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         grouped: true,
       ),
       actions: [
+        if (split && !_standalone && _basis == _ReimbursementExportBasis.orders)
+          HyperTool(
+            symbol: MiuixIcons.os4.tasks,
+            tooltip: '检查关联',
+            persistent: true,
+            onPressed: orderState.isLoading ? null : _checkAssociations,
+          ),
         if (split && _basis == _ReimbursementExportBasis.invoices) ...[
           HyperTool(
             symbol: MiuixIcons.os4.filter,
@@ -487,7 +511,17 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!_standalone && !inToolbar) ...[
-              basisSelector,
+              if (short && !split)
+                MediaQuery.withClampedTextScaling(
+                  // 两个 5 字标签，保留卡片内边距和左右触控间隔。
+                  maxScaleFactor: ((size.width - 84) / (2 * 5 * 14)).clamp(
+                    1.0,
+                    2.0,
+                  ),
+                  child: basisSelector,
+                )
+              else
+                basisSelector,
               const SizedBox(height: 4),
             ],
             MediaQuery.withClampedTextScaling(
@@ -508,7 +542,13 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                 onChooseDate: _chooseDateRange,
                 onClearDate: _clearDateRange,
                 onClearSelection: _clearSelection,
-                onSelectHighest: split ? null : _selectHighest,
+                onExtraAction: split
+                    ? null
+                    : _basis == _ReimbursementExportBasis.invoices
+                    ? _selectHighest
+                    : _standalone
+                    ? null
+                    : _checkAssociations,
               ),
             ),
           ],
@@ -645,7 +685,7 @@ class _SelectionControls extends StatelessWidget {
     required this.onChooseDate,
     required this.onClearDate,
     required this.onClearSelection,
-    required this.onSelectHighest,
+    required this.onExtraAction,
   });
 
   final _ReimbursementExportBasis basis;
@@ -659,7 +699,7 @@ class _SelectionControls extends StatelessWidget {
   final VoidCallback onChooseDate;
   final VoidCallback onClearDate;
   final VoidCallback onClearSelection;
-  final VoidCallback? onSelectHighest;
+  final VoidCallback? onExtraAction;
 
   @override
   Widget build(BuildContext context) {
@@ -725,84 +765,109 @@ class _SelectionControls extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context).scale(13);
-                final highest = !isOrderBasis && onSelectHighest != null;
+                final hasExtra = onExtraAction != null;
                 final compact =
                     constraints.maxWidth <
-                    4 * (50 + 2.1 * scale) + (highest ? 50 + 4.1 * scale : 0);
-                return Wrap(
-                  alignment: highest && !hasDate && compact
-                      ? WrapAlignment.spaceBetween
-                      : WrapAlignment.start,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                    4 * (50 + 2.1 * scale) + (hasExtra ? 50 + 4.1 * scale : 0);
+                final groupActions = hasExtra && constraints.maxWidth >= 280;
+                // Four short actions, one longer action and the chip insets.
+                final actionCount = hasDate ? 4 : 5;
+                final showIcons =
+                    !compact ||
+                    (groupActions &&
+                        constraints.maxWidth >=
+                            actionCount * 39 + (2 * actionCount + 2) * scale);
+                final actions = <Widget>[
+                  LedgerFilterChip(
+                    label: '全选',
+                    compact: compact,
+                    fitLabel: groupActions,
+                    icon: !showIcons ? null : Icons.done_all_rounded,
+                    selected: allSelected,
+                    onPressed: selectableCount == 0
+                        ? null
+                        : isOrderBasis
+                        ? onSelectAllOrders
+                        : onSelectAllInvoices,
+                  ),
+                  LedgerFilterChip(
+                    label: '反选',
+                    compact: compact,
+                    fitLabel: groupActions,
+                    icon: !showIcons ? null : Icons.swap_horiz_rounded,
+                    onPressed: selectableCount == 0
+                        ? null
+                        : isOrderBasis
+                        ? onInvertOrders
+                        : onInvertInvoices,
+                  ),
+                  LedgerFilterChip(
+                    key: const ValueKey('clear-reimbursement-selection'),
+                    label: '清空',
+                    semanticLabel: '清空选择',
+                    compact: compact,
+                    fitLabel: groupActions,
+                    icon: !showIcons ? null : Icons.clear_rounded,
+                    onPressed: selectedCount == 0 ? null : onClearSelection,
+                  ),
+                  if (hasExtra)
+                    LedgerFilterChip(
+                      label: isOrderBasis ? '检查关联' : '快速筛选',
+                      compact: compact,
+                      fitLabel: groupActions,
+                      icon: !showIcons
+                          ? null
+                          : isOrderBasis
+                          ? Icons.fact_check_outlined
+                          : Icons.filter_list,
+                      onPressed: !isOrderBasis && selectableCount == 0
+                          ? null
+                          : onExtraAction,
+                    ),
+                ];
+                final date = Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    LedgerFilterChip(
-                      label: '全选',
-                      compact: compact,
-                      icon: compact ? null : Icons.done_all_rounded,
-                      selected: allSelected,
-                      onPressed: selectableCount == 0
-                          ? null
-                          : isOrderBasis
-                          ? onSelectAllOrders
-                          : onSelectAllInvoices,
-                    ),
-                    LedgerFilterChip(
-                      label: '反选',
-                      compact: compact,
-                      icon: compact ? null : Icons.swap_horiz_rounded,
-                      onPressed: selectableCount == 0
-                          ? null
-                          : isOrderBasis
-                          ? onInvertOrders
-                          : onInvertInvoices,
-                    ),
-                    LedgerFilterChip(
-                      key: const ValueKey('clear-reimbursement-selection'),
-                      label: '清空',
-                      semanticLabel: '清空选择',
-                      compact: compact,
-                      icon: compact ? null : Icons.clear_rounded,
-                      onPressed: selectedCount == 0 ? null : onClearSelection,
-                    ),
-                    if (highest)
-                      LedgerFilterChip(
-                        label: '快速筛选',
+                    Flexible(
+                      child: LedgerFilterChip(
+                        label: hasDate
+                            ? _dateRangeFilterLabel(startDate!, endDate!)
+                            : '日期',
                         compact: compact,
-                        icon: compact ? null : Icons.filter_list,
-                        onPressed: selectableCount == 0
-                            ? null
-                            : onSelectHighest,
+                        fitLabel: groupActions || hasDate,
+                        icon: !showIcons ? null : Icons.calendar_month,
+                        selected: hasDate,
+                        onPressed: onChooseDate,
                       ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: LedgerFilterChip(
-                            label: hasDate
-                                ? _dateRangeFilterLabel(startDate!, endDate!)
-                                : '日期',
-                            compact: compact,
-                            fitLabel: hasDate,
-                            icon: compact ? null : Icons.calendar_month,
-                            selected: hasDate,
-                            onPressed: onChooseDate,
-                          ),
-                        ),
-                        if (hasDate)
-                          HyperIconAction(
-                            key: const ValueKey(
-                              'clear-reimbursement-date-filter',
-                            ),
-                            tooltip: '清除日期筛选',
-                            icon: const HyperIcon(
-                              Icons.close_rounded,
-                              size: 18,
-                            ),
-                            onPressed: onClearDate,
-                          ),
-                      ],
                     ),
+                    if (hasDate)
+                      HyperIconAction(
+                        key: const ValueKey('clear-reimbursement-date-filter'),
+                        tooltip: '清除日期筛选',
+                        icon: const HyperIcon(Icons.close_rounded, size: 18),
+                        onPressed: onClearDate,
+                      ),
                   ],
+                );
+                if (groupActions) {
+                  final row = Row(
+                    children: [
+                      for (final action in actions.take(3))
+                        Expanded(flex: 10, child: action),
+                      Expanded(flex: showIcons ? 14 : 17, child: actions.last),
+                      if (!hasDate) Expanded(flex: 10, child: date),
+                    ],
+                  );
+                  if (!hasDate) return row;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [row, date],
+                  );
+                }
+                return Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [...actions, date],
                 );
               },
             ),
@@ -821,8 +886,7 @@ class _SelectionControls extends StatelessWidget {
                       ),
                     );
                     if (hiddenSelectedCount == 0 &&
-                        MediaQuery.sizeOf(context).height <
-                            (totalCount == 0 ? 620 : 480)) {
+                        MediaQuery.sizeOf(context).height < 620) {
                       return Row(
                         children: [
                           Expanded(

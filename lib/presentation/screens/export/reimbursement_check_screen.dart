@@ -38,6 +38,19 @@ class _ReimbursementCheckScreenState
   // Keep the disclosure and scroll position across the two layouts.
   final _contentKey = GlobalKey();
 
+  Future<void> _chooseRange() async {
+    final state = ref.read(reimbursementProvider);
+    final range = await LedgerRangePicker.dates(
+      context,
+      initialStartDate: state.startDate,
+      initialEndDate: state.endDate,
+    );
+    if (!mounted || range == null) return;
+    await ref
+        .read(reimbursementProvider.notifier)
+        .initializeRange(range.startDate, range.endDate);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(reimbursementProvider);
@@ -73,6 +86,11 @@ class _ReimbursementCheckScreenState
       appBar: HyperBar(
         title: const Text('检查关联'),
         actions: [
+          HyperIconAction(
+            tooltip: '选择核对日期',
+            onPressed: state.isLoading ? null : _chooseRange,
+            icon: const HyperIcon(Icons.calendar_month),
+          ),
           if (state.hasRange)
             HyperIconAction(
               tooltip: '重新检查',
@@ -379,7 +397,11 @@ class _CheckContent extends StatelessWidget {
                         HyperToggleRow.check(
                           value: state.closureAccepted,
                           onChanged: notifier.setClosureAccepted,
-                          title: const Text('包含范围外关联订单'),
+                          title: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text('包含范围外关联订单'),
+                          ),
                         ),
                       ],
                     ],
