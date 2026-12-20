@@ -22,19 +22,16 @@ class ProrationResult {
   ProrationResult({required this.orderAmounts, required this.needsProration});
 }
 
-/// Utility class for invoice amount proration
-/// Ensures consistent proration logic across different export features
+final class InvalidProrationException implements Exception {
+  const InvalidProrationException();
+  @override
+  String toString() => '无法分摊发票，请核对票面金额和关联订单实付';
+}
+
+/// Proportional allocation used by both PDF and spreadsheet exports.
 class InvoiceProrationUtil {
-  /// Calculate prorated invoice amounts for all orders linked to an invoice
-  ///
-  /// A proration label is needed whenever multiple orders share one invoice.
-  /// The amounts only need proportional scaling when the invoice amount differs
-  /// from the sum of the linked order amounts.
-  ///
-  /// The algorithm ensures:
-  /// - Sum of prorated amounts exactly equals invoice total (no rounding error)
-  /// - Deterministic: same input always produces same output
-  /// - Each prorated amount does not exceed the order's actual payment
+  /// An invoice shared by several orders is always labelled as prorated.
+  /// If the invoice doesn't exceed the payments, neither does any share.
   static ProrationResult calculate({
     required Invoice invoice,
     required List<Order> orders,
@@ -57,81 +54,54 @@ class InvoiceProrationUtil {
       );
     }
 
-    // Calculate total order amount
-    final totalOrderAmount = orders.fold<double>(0, (sum, o) => sum + o.amount);
-
-    // Multiple orders always share (prorate) the invoice, even when their
-    // amounts already add up to the invoice total. In that case each order's
-    // paid amount is also its allocated invoice amount, but the export still
-    // needs to show "allocated amount / invoice total".
-    final requiresAmountScaling =
-        (totalOrderAmount - invoice.totalAmount).abs() > 0.01;
-
-    if (!requiresAmountScaling || totalOrderAmount <= 0) {
-      // No proportional scaling needed: order amounts already match the
-      // invoice total (or there is no usable positive denominator).
-      return ProrationResult(
-        orderAmounts: orders
-            .map(
-              (o) => ProratedOrderAmount(
-                order: o,
-                proratedInvoiceAmount: o.amount,
-                isProrated: true,
-              ),
-            )
-            .toList(),
-        needsProration: true,
-      );
+    // Round the source amounts once. Multiplying two cent amounts can
+    // overflow a 64-bit integer even for supported eight-digit payments.
+    BigInt cents(double value) {
+      if (!value.isFinite || value < 0) throw const InvalidProrationException();
+      return BigInt.from((value * 100).round());
     }
 
-    // Proration needed: calculate proportional amounts
-    // Sort orders by ID (ascending) to ensure deterministic adjustment selection
-    final sortedOrders = List<Order>.from(orders)
-      ..sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
-
-    // Calculate initial prorated amounts (proportional to order amounts)
-    // Since invoice <= totalOrderAmount, each proratedAmount <= order.amount
-    final proratedAmounts = <Order, double>{};
-    for (final order in sortedOrders) {
-      final ratio = order.amount / totalOrderAmount;
-      proratedAmounts[order] = ratio * invoice.totalAmount;
+    final target = cents(invoice.totalAmount);
+    final paid = [for (final order in orders) cents(order.amount)];
+    final total = paid.fold(BigInt.zero, (sum, amount) => sum + amount);
+    if (total == BigInt.zero && target != BigInt.zero) {
+      throw const InvalidProrationException();
     }
 
-    // Adjust for rounding errors to ensure sum exactly equals invoice total
-    final totalProrated = proratedAmounts.values.fold<double>(
-      0,
-      (sum, v) => sum + v,
-    );
-    final diff = invoice.totalAmount - totalProrated;
-
-    if (diff.abs() > 0.001) {
-      // Since invoice <= totalOrderAmount, diff is usually small positive (due to rounding down)
-      // Find first order where adjustment won't make amount negative
-      for (final order in sortedOrders) {
-        final currentProrated = proratedAmounts[order]!;
-        final adjustedAmount = currentProrated + diff;
-
-        // Check: adjusted amount must be non-negative
-        // (Since proratedAmount <= order.amount and invoice <= totalOrderAmount,
-        //  adjustedAmount will always be <= order.amount)
-        if (adjustedAmount >= 0) {
-          proratedAmounts[order] = adjustedAmount;
-          break;
+    final shares = paid.toList();
+    if (target != total) {
+      // Largest remainder method. Keep output order independent of the
+      // ranking so that partial proofs and full exports agree to the cent.
+      final remainders = <BigInt>[];
+      var left = target;
+      for (var i = 0; i < orders.length; i++) {
+        final numerator = paid[i] * target;
+        shares[i] = numerator ~/ total;
+        remainders.add(numerator.remainder(total));
+        left -= shares[i];
+      }
+      if (left > BigInt.zero) {
+        final ranked = List.generate(orders.length, (i) => i)
+          ..sort((a, b) {
+            final byFraction = remainders[b].compareTo(remainders[a]);
+            if (byFraction != 0) return byFraction;
+            final byId = (orders[a].id ?? 0).compareTo(orders[b].id ?? 0);
+            return byId != 0 ? byId : a.compareTo(b);
+          });
+        for (final i in ranked.take(left.toInt())) {
+          shares[i] += BigInt.one;
         }
       }
     }
-
-    // Build result maintaining original order
     return ProrationResult(
-      orderAmounts: orders
-          .map(
-            (o) => ProratedOrderAmount(
-              order: o,
-              proratedInvoiceAmount: proratedAmounts[o] ?? 0.0,
-              isProrated: true,
-            ),
-          )
-          .toList(),
+      orderAmounts: [
+        for (var i = 0; i < orders.length; i++)
+          ProratedOrderAmount(
+            order: orders[i],
+            proratedInvoiceAmount: shares[i].toDouble() / 100,
+            isProrated: true,
+          ),
+      ],
       needsProration: true,
     );
   }

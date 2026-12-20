@@ -362,21 +362,19 @@ class MealProofExportService {
 
       // Save document
       final bytes = document.saveSync();
-      document.dispose();
-
       final file = File(outputPath);
       await file.writeAsBytes(bytes);
 
       logService.diag(LogConfig.moduleFile, '文件大小', '${bytes.length} bytes');
-      logService.i(LogConfig.moduleFile, '用餐证明PDF已导出: $outputPath');
+      logService.i(LogConfig.moduleFile, '用餐证明PDF已导出');
     } catch (e, stackTrace) {
-      document.dispose();
       logService.e(LogConfig.moduleFile, '用餐证明PDF导出失败', e, stackTrace);
       rethrow;
+    } finally {
+      document.dispose();
     }
   }
 
-  /// Draw text cell with meal information
   static void _drawTextCell({
     required PdfGraphics graphics,
     required MealProofItem item,
@@ -386,43 +384,32 @@ class MealProofExportService {
     required double height,
     required PdfFont font,
   }) {
-    final blackBrush = PdfSolidBrush(PdfColor(0, 0, 0));
-
-    // Line 1: "yyyy年MM月dd日 x餐"
-    final line1 = '${item.dateDisplay} ${item.mealTimeDisplay}';
-    // Line 2: "实付xx.xx元" or "实付xx.xx元|发票金额xx.xx元"
-    final line2 = item.invoice != null
-        ? '${item.amountDisplay}|发票金额${item.invoiceAmountDisplay}'
-        : item.amountDisplay;
-
-    // Calculate line heights for centering
-    final lineHeight = font.height;
-    final totalTextHeight = lineHeight * 2;
-    final startY = y + (height - totalTextHeight) / 2;
-
-    // Draw line 1 (centered horizontally)
-    final line1Size = font.measureString(line1);
-    final line1X = x + (width - line1Size.width) / 2;
-    graphics.drawString(
-      line1,
-      font,
-      brush: blackBrush,
-      bounds: Rect.fromLTWH(line1X, startY, line1Size.width, lineHeight),
+    final date = '${item.dateDisplay} ${item.mealTimeDisplay}';
+    final paid = item.amountDisplay;
+    final invoice = item.invoice == null
+        ? ''
+        : '${item.isProRated ? "分摊" : "发票金额"}${item.invoiceAmountDisplay}';
+    final amounts = invoice.isEmpty ? paid : '$paid  $invoice';
+    final available = width - 8;
+    final lines = [
+      date,
+      if (font.measureString(amounts).width <= available)
+        amounts
+      else ...[
+        paid,
+        invoice,
+      ],
+    ];
+    final format = PdfStringFormat(
+      alignment: PdfTextAlignment.center,
+      lineAlignment: PdfVerticalAlignment.middle,
     );
-
-    // Draw line 2 (centered horizontally)
-    final line2Size = font.measureString(line2);
-    final line2X = x + (width - line2Size.width) / 2;
     graphics.drawString(
-      line2,
+      lines.join('\n'),
       font,
-      brush: blackBrush,
-      bounds: Rect.fromLTWH(
-        line2X,
-        startY + lineHeight,
-        line2Size.width,
-        lineHeight,
-      ),
+      brush: PdfBrushes.black,
+      bounds: Rect.fromLTWH(x + 4, y, available, height),
+      format: format,
     );
   }
 

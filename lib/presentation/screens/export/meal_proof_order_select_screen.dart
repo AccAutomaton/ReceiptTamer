@@ -11,6 +11,7 @@ import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
+import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
@@ -246,11 +247,12 @@ class _MealProofOrderSelectScreenState
       logService.e(LogConfig.moduleFile, '用餐证明PDF导出失败', e, stackTrace);
       if (mounted) {
         setState(() => _isExporting = false);
-        AppNotice.error(
-          context,
-          '导出失败: $e',
-          duration: const Duration(seconds: 4),
-        );
+        AppNotice.error(context, switch (e) {
+          InvalidProrationException() ||
+          MealProofAttachmentUnavailableException() => e.toString(),
+          StateError() => '订单或发票关联已变化，请返回后重新选择',
+          _ => '用餐证明导出失败，请重试',
+        }, duration: const Duration(seconds: 4));
       }
     }
   }

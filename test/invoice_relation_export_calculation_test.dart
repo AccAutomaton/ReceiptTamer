@@ -52,6 +52,101 @@ void main() {
     },
   );
 
+  test('cent remainders use the same order IDs regardless of export order', () {
+    const rows = [
+      Order(id: 3, amount: 1),
+      Order(id: 2, amount: 1),
+      Order(id: 1, amount: 1),
+    ];
+    for (final orders in [rows, rows.reversed.toList()]) {
+      for (final (total, expected) in [
+        (2.99, {1: 1.0, 2: 1.0, 3: .99}),
+        (1.0, {1: .34, 2: .33, 3: .33}),
+        (.01, {1: .01, 2: .0, 3: .0}),
+        (3.01, {1: 1.01, 2: 1.0, 3: 1.0}),
+      ]) {
+        final result = InvoiceProrationUtil.calculate(
+          invoice: Invoice(id: 2, totalAmount: total),
+          orders: orders,
+        );
+        expect(result.orderAmounts.map((row) => row.order), orders);
+        expect({
+          for (final row in result.orderAmounts)
+            row.order.id: row.proratedInvoiceAmount,
+        }, expected);
+      }
+    }
+  });
+
+  test(
+    'fractional cents go to the biggest remainder even for large totals',
+    () {
+      for (final (amount, total, expected) in [
+        (1.0, 1.00, [.33, .67]),
+        (40000000.0, 99999999.98, [33333333.33, 66666666.65]),
+      ]) {
+        final result = InvoiceProrationUtil.calculate(
+          invoice: Invoice(totalAmount: total),
+          orders: [
+            Order(id: 1, amount: amount),
+            Order(id: 2, amount: 2 * amount),
+          ],
+        );
+        expect(
+          result.orderAmounts.map((row) => row.proratedInvoiceAmount),
+          expected,
+        );
+      }
+    },
+  );
+
+  test(
+    'a partial proof and daily details share the full invoice cent split',
+    () async {
+      const invoice = Invoice(id: 22, totalAmount: 43.20);
+      const rows = {
+        1: Order(
+          id: 1,
+          amount: 23.4,
+          orderDate: '2026-12-16',
+          mealTime: 'lunch',
+        ),
+        2: Order(
+          id: 2,
+          amount: 22.5,
+          orderDate: '2026-12-18',
+          mealTime: 'dinner',
+        ),
+      };
+      final partial =
+          await MealProofExportService.prepareMealProofItemsFromOrders(
+            orders: [rows[2]!],
+            getInvoiceIdsForOrder: (_) async => [22],
+            getInvoiceById: (_) async => invoice,
+            getOrderIdsForInvoice: (_) async => [2, 1],
+            getOrderById: (id) async => rows[id],
+          );
+      final details = await MealDetailsExportService.prepareDailyMealDetails(
+        invoices: const [invoice],
+        getOrderIdsForInvoice: (_) async => [1, 2],
+        getOrderById: (id) async => rows[id],
+      );
+      expect(partial.single.invoiceAmountDisplay, '21.18/43.20元');
+      expect(details.first.lunchInvoice, 22.02);
+      expect(details.last.dinnerInvoice, partial.single.proratedInvoiceAmount);
+    },
+  );
+
+  test('a positive invoice without a paid base cannot be allocated', () {
+    expect(
+      () => InvoiceProrationUtil.calculate(
+        invoice: firstInvoice,
+        orders: const [Order(id: 1, amount: 0), Order(id: 2, amount: 0)],
+      ),
+      throwsA(isA<InvalidProrationException>()),
+    );
+  });
+
   test('one order continues to show only the invoice total', () async {
     final result = InvoiceProrationUtil.calculate(
       invoice: secondInvoice,

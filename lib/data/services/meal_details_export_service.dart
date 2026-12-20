@@ -121,8 +121,7 @@ class MealDetailsExportService {
         );
 
         // Add amounts to appropriate meal time
-        dailyAmounts[orderDate]![mealTime]!.paid += paidAmount;
-        dailyAmounts[orderDate]![mealTime]!.invoice += invoiceAmount;
+        dailyAmounts[orderDate]![mealTime]!.add(paidAmount, invoiceAmount);
       }
     }
 
@@ -312,6 +311,12 @@ class MealDetailsExportService {
 
 /// Helper class to store paid and invoice amounts for a meal
 class _MealAmount {
-  double paid = 0.0;
-  double invoice = 0.0;
+  int _paidCents = 0;
+  int _invoiceCents = 0;
+  double get paid => _paidCents / 100;
+  double get invoice => _invoiceCents / 100;
+  void add(double paid, double invoice) {
+    _paidCents += (paid * 100).round();
+    _invoiceCents += (invoice * 100).round();
+  }
 }

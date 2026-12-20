@@ -11,6 +11,7 @@ import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/file_service.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
+import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
@@ -637,6 +638,7 @@ class _ExportOptionsScreenState extends ConsumerState<ExportOptionsScreen> {
         error,
         stackTrace,
       );
+      if (error is InvalidProrationException) return failure(error.toString());
       if (error is MealProofAttachmentUnavailableException) {
         return failure(
           '${error.orders.length} 笔订单截图缺失或损坏，请在详情中补充',

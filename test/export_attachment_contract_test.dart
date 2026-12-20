@@ -127,6 +127,45 @@ void main() {
     },
   );
 
+  test(
+    'meal proof PDF distinguishes paid amount, allocation and full invoice even at large amounts',
+    () async {
+      final path = '${tempDir.path}/meal.png';
+      final pdf = '${tempDir.path}/proof.pdf';
+      await File(
+        path,
+      ).writeAsBytes(img.encodePng(img.Image(width: 160, height: 90)));
+      await MealProofExportService.generatePdf(
+        items: [
+          for (final split in [true, false])
+            MealProofItem(
+              order: Order(
+                id: split ? 1 : 2,
+                amount: 99999999.99,
+                imagePath: path,
+                orderDate: '2026-07-16',
+                mealTime: 'dinner',
+              ),
+              invoice: const Invoice(totalAmount: 99999999.98),
+              proratedInvoiceAmount: split ? 99999999.97 : 99999999.98,
+              totalInvoiceAmount: 99999999.98,
+              isProRated: split,
+            ),
+        ],
+        outputPath: pdf,
+        getImagePath: (path) => path,
+      );
+      final document = PdfDocument(inputBytes: await File(pdf).readAsBytes());
+      final text = PdfTextExtractor(
+        document,
+      ).extractText().replaceAll(RegExp(r'\s+'), '');
+      document.dispose();
+      expect(text, contains('实付99999999.99元'));
+      expect(text, contains('分摊99999999.97/99999999.98元'));
+      expect(text, contains('发票金额99999999.98元'));
+    },
+  );
+
   test('generated invoice PDF contains remark and order-time stamps', () async {
     final sourcePath = '${tempDir.path}${Platform.pathSeparator}invoice.png';
     final outputPath = '${tempDir.path}${Platform.pathSeparator}invoice.pdf';
