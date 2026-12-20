@@ -310,7 +310,11 @@ class HarnessSession extends ChangeNotifier {
     if (!file.supported) throw const JournalConflict('请选择图片或 PDF');
     final copy = File(p.join(folder.path, '$id$ext'));
     staging.add(copy);
-    await File(file.path).copy(copy.path);
+    try {
+      await File(file.path).copy(copy.path);
+    } on FileSystemException {
+      throw JournalConflict('无法读取 ${file.name}，请重新选择');
+    }
     final d = await _reader.read(AssistantAttachment(copy.path));
     if (d.hash.isEmpty ||
         d.originalReadable == false ||

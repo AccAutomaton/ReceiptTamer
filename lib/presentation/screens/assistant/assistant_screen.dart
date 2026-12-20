@@ -144,14 +144,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final chosen =
           await (widget.pickFiles?.call() ?? pickAssistantAttachments(context));
       if (!mounted || generation != LedgerCoordinator.generation) return;
+      if (chosen.isEmpty) return;
       final paths = _files.map((f) => f.path).toSet();
-      _session.showLatest();
-      setState(() {
-        _files.addAll(chosen.where((f) => f.supported && paths.add(f.path)));
-      });
-      _bottom();
+      final hashes = _files
+          .map((f) => f.expectedHash)
+          .whereType<String>()
+          .toSet();
+      final added = <AssistantAttachment>[];
+      var duplicates = 0;
+      for (final file in chosen) {
+        if (!file.supported) continue;
+        final hash = file.expectedHash;
+        if (!paths.add(file.path) || hash != null && !hashes.add(hash)) {
+          duplicates++;
+          continue;
+        }
+        added.add(file);
+      }
+      if (added.isNotEmpty) {
+        _session.showLatest();
+        setState(() => _files.addAll(added));
+        _bottom();
+      }
       if (chosen.any((f) => !f.supported)) {
         AppNotice.warning(context, '请选择 JPG、PNG、WebP 或 PDF');
+      } else if (duplicates > 0) {
+        AppNotice.info(context, '已跳过 $duplicates 份重复附件');
       }
     } catch (_) {
       if (mounted) AppNotice.warning(context, '无法打开选择器，请重试');
@@ -428,12 +446,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       ),
                     if (latest && _session.issue != null)
                       Text(_session.issue!, style: small),
-                    if (latest && _files.isNotEmpty)
-                      AssistantAttachments(
-                        items: _files,
-                        onOpen: _open,
-                        onRemove: (f) => setState(() => _files.remove(f)),
-                      ),
                   ],
                 );
               }
@@ -564,6 +576,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final lineStyle = Theme.of(
       context,
     ).textTheme.bodyLarge!.copyWith(height: 1.25);
+    final attachments = _files.isEmpty
+        ? null
+        : AssistantAttachments(
+            items: _files,
+            compact: compact,
+            onOpen: _open,
+            onRemove: (file) => setState(() => _files.remove(file)),
+            onClear: () => setState(_files.clear),
+          );
     final shortHint =
         compact ||
         MediaQuery.textScalerOf(context).scale(17) * 10 >
@@ -601,84 +622,95 @@ class _AssistantScreenState extends State<AssistantScreen> {
         fillColor: AppEntityTokens.fillFor(context).withValues(alpha: .84),
         borderRadius: BorderRadius.circular(32),
         padding: const EdgeInsets.all(6),
-        child: Row(
-          crossAxisAlignment: compact
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.end,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            HyperIconAction(
-              tooltip: '添加图片或 PDF',
-              onPressed: _free ? _pick : null,
-              tone: HyperToolTone.tonal,
-              icon: const HyperIcon(Icons.add_rounded, size: 24),
-            ),
-            Expanded(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: compact ? lineHeight : double.infinity,
+            if (attachments != null && !compact) attachments,
+            Row(
+              crossAxisAlignment: compact
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.end,
+              children: [
+                HyperIconAction(
+                  tooltip: '添加图片或 PDF',
+                  onPressed: _free ? _pick : null,
+                  tone: HyperToolTone.tonal,
+                  icon: const HyperIcon(Icons.add_rounded, size: 24),
                 ),
-                child: TextField(
-                  key: const ValueKey('assistant_input'),
-                  controller: _draft,
-                  focusNode: _inputFocus,
-                  minLines: 1,
-                  // maxLines: 1 installs a formatter that strips pasted line breaks.
-                  maxLines: compact ? null : 4,
-                  style: compact ? lineStyle : null,
-                  strutStyle: compact
-                      ? StrutStyle.fromTextStyle(
-                          lineStyle,
-                          forceStrutHeight: true,
-                        )
-                      : null,
-                  textAlignVertical: TextAlignVertical.center,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  readOnly: busy,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    hintText: shortHint
-                        ? '发消息'
-                        : _files.isEmpty
-                        ? '发消息'
-                        : '直接发送或补充要求',
-                    isDense: true,
-                    hintMaxLines: 1,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: compact ? 8 : 10,
-                      vertical: compact ? 0 : 12,
+                if (attachments != null && compact) attachments,
+                Expanded(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: compact ? lineHeight : double.infinity,
                     ),
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
+                    child: TextField(
+                      key: const ValueKey('assistant_input'),
+                      controller: _draft,
+                      focusNode: _inputFocus,
+                      minLines: 1,
+                      // maxLines: 1 installs a formatter that strips pasted line breaks.
+                      maxLines: compact
+                          ? null
+                          : attachments == null
+                          ? 4
+                          : 3,
+                      style: compact ? lineStyle : null,
+                      strutStyle: compact
+                          ? StrutStyle.fromTextStyle(
+                              lineStyle,
+                              forceStrutHeight: true,
+                            )
+                          : null,
+                      textAlignVertical: TextAlignVertical.center,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      readOnly: busy,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        hintText: shortHint
+                            ? '发消息'
+                            : _files.isEmpty
+                            ? '发消息'
+                            : '直接发送或补充要求',
+                        isDense: true,
+                        hintMaxLines: 1,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: compact ? 8 : 10,
+                          vertical: compact ? 0 : 12,
+                        ),
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            ValueListenableBuilder(
-              valueListenable: _draft,
-              builder: (_, value, _) {
-                final text = value.text.trim();
-                final enabled = text.isNotEmpty || _files.isNotEmpty;
-                final (label, icon) = busy
-                    ? ('停止', Icons.stop_rounded)
-                    : ('发送', Icons.arrow_upward_rounded);
-                return HyperIconAction(
-                  tone: HyperToolTone.filled,
-                  tooltip: label,
-                  onPressed: busy
-                      ? _session.stop
-                      : (enabled && _free ? () => _send() : null),
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.onPrimary,
-                  disabledBackgroundColor: AppEntityTokens.subtleFillFor(
-                    context,
-                  ),
-                  icon: HyperIcon(icon),
-                );
-              },
+                ValueListenableBuilder(
+                  valueListenable: _draft,
+                  builder: (_, value, _) {
+                    final text = value.text.trim();
+                    final enabled = text.isNotEmpty || _files.isNotEmpty;
+                    final (label, icon) = busy
+                        ? ('停止', Icons.stop_rounded)
+                        : ('发送', Icons.arrow_upward_rounded);
+                    return HyperIconAction(
+                      tone: HyperToolTone.filled,
+                      tooltip: label,
+                      onPressed: busy
+                          ? _session.stop
+                          : (enabled && _free ? () => _send() : null),
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      disabledBackgroundColor: AppEntityTokens.subtleFillFor(
+                        context,
+                      ),
+                      icon: HyperIcon(icon),
+                    );
+                  },
+                ),
+              ],
             ),
           ],
         ),
@@ -720,8 +752,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       listenable: _session,
                       builder: (_, _) {
                         final height = constraints.maxHeight - inset;
-                        final hasFeed =
-                            _session.entries.isNotEmpty || _files.isNotEmpty;
+                        final hasFeed = _session.entries.isNotEmpty;
                         final inline =
                             constraints.maxWidth >= 500 &&
                             MediaQuery.sizeOf(context).height < 480;

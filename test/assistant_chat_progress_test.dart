@@ -58,12 +58,17 @@ void main() {
     expect(find.byTooltip('进度通知设置'), findsNothing);
     expect(find.text('进度通知'), findsNothing);
     expect(calls, isEmpty);
+    await tester.tap(find.text('附件 · 2 份'));
+    await tester.pumpAndSettle();
     expect(find.text('附件 1 · order.png'), findsOneWidget);
     expect(find.text('附件 2 · order.png'), findsOneWidget);
-    await tester.tap(find.byTooltip('移除附件 1 · order.png'));
+    await tester.tap(find.byTooltip('移除附件 1 · order.png').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('order.png'), findsOneWidget);
-    expect(find.byTooltip('移除order.png'), findsOneWidget);
+    await tester.tap(find.byTooltip('移除order.png').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('清空附件'), findsNothing);
+    expect(find.byTooltip('移除order.png'), findsNothing);
   });
 
   testWidgets('进页面和起草不弹权限，仅首次发送申请一次，拒绝后两次对话均完成', (tester) async {

@@ -10,6 +10,7 @@ import '../../utils/copy_text.dart';
 import '../../widgets/common/app_card.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/merchant_name.dart';
+import 'assistant_attachments.dart';
 import 'assistant_markdown.dart';
 
 class ChatDivider extends StatelessWidget {
@@ -89,25 +90,47 @@ class ChatMessage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              for (final f in files)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: AppCard(
-                    onTap: () => onFile(f),
-                    margin: EdgeInsets.zero,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        HyperIcon(
-                          f['pdf'] == true
-                              ? Icons.picture_as_pdf_outlined
-                              : Icons.photo_outlined,
-                          color: colors.primary,
+              if (files.isNotEmpty)
+                AppCard(
+                  margin: const EdgeInsets.only(top: 5),
+                  onTap: () {
+                    if (files.length == 1) {
+                      onFile(files.single);
+                      return;
+                    }
+                    showAttachmentList(context, [
+                      for (final file in files)
+                        (
+                          name: file['name'] as String,
+                          pdf: file['pdf'] == true,
+                          path: null,
+                          open: () => onFile(file),
+                          remove: null,
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(child: Text(f['name'])),
-                      ],
-                    ),
+                    ]);
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HyperIcon(
+                        files.length > 1
+                            ? Icons.attach_file_rounded
+                            : files.single['pdf'] == true
+                            ? Icons.picture_as_pdf_outlined
+                            : Icons.photo_outlined,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          files.length > 1
+                              ? '附件 · ${files.length} 份'
+                              : files.single['name'],
+                        ),
+                      ),
+                      if (files.length > 1)
+                        const HyperIcon(Icons.chevron_right_rounded, size: 18),
+                    ],
                   ),
                 ),
               if (entry.body.isNotEmpty)

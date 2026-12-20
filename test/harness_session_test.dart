@@ -186,6 +186,22 @@ void main() {
     expect(context, contains('test.png'));
     expect(context, isNot(contains('帮我整理一下')));
   });
+  test('混合选择中原件已失效时指出文件名，整条消息留在草稿且清理临时副本', () async {
+    final valid = await File(
+      '${root.path}/photo.png',
+    ).writeAsBytes([137, 80, 78, 71, 1]);
+    final sent = await session.send('整理', [
+      AssistantAttachment(valid.path),
+      AssistantAttachment('${root.path}/lost.pdf'),
+    ]);
+    expect(sent, isFalse);
+    expect(session.issue, contains('lost.pdf'));
+    expect(session.entries, isEmpty);
+    expect(model.prompts, isEmpty);
+    expect((await ChatHistory(journal).attachmentFolder()).listSync(), isEmpty);
+    expect(valid.existsSync(), isTrue);
+  });
+
   test('回滚仅移除被截断消息的私有附件，还原后清理旧账本副本，保留相册原件', () async {
     final f = await File(
       '${root.path}/input.png',

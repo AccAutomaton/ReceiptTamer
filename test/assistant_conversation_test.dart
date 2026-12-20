@@ -24,7 +24,7 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     double scale = 1,
-    bool fakeFiles = false,
+    Future<List<AssistantAttachment>> Function()? pickFiles,
     MemoryChat? history,
     DateTime Function() clock = DateTime.now,
   }) async {
@@ -48,13 +48,7 @@ void main() {
           history: history ?? MemoryChat(),
           clock: clock,
           tasks: tasks,
-          pickFiles: fakeFiles
-              ? () async => const [
-                  AssistantAttachment('/cache/private.pdf'),
-                  AssistantAttachment('/cache/order.PNG'),
-                  AssistantAttachment('/cache/private.pdf'),
-                ]
-              : null,
+          pickFiles: pickFiles,
         ),
       ),
     );
@@ -333,13 +327,110 @@ void main() {
   });
 
   testWidgets('加号可同时选择 PDF 与图片且附件按路径去重', (tester) async {
-    await open(tester, fakeFiles: true);
+    await open(
+      tester,
+      pickFiles: () async => const [
+        AssistantAttachment('/cache/private.pdf'),
+        AssistantAttachment('/cache/order.PNG'),
+        AssistantAttachment('/cache/private.pdf'),
+      ],
+    );
     await tester.tap(find.byTooltip('添加图片或 PDF'));
     await tester.pumpAndSettle();
     expect(find.text('附件 · 2 份'), findsOneWidget);
     await tester.tap(find.byTooltip('移除order.PNG'));
     await tester.pumpAndSettle();
     expect(find.text('附件 · 1 份'), findsOneWidget);
+  });
+
+  testWidgets('跨选择器同一原件只保留一份，同名不同内容同时保留', (tester) async {
+    final selections = [
+      [const AssistantAttachment('/gallery/35.jpg').recorded('original')],
+      [
+        const AssistantAttachment('/files/order.jpg').recorded('original'),
+        const AssistantAttachment('/other/35.jpg').recorded('another'),
+      ],
+    ];
+    await open(tester, pickFiles: () async => selections.removeAt(0));
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('添加图片或 PDF'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('已跳过 1 份重复附件'), findsOneWidget);
+    expect(find.text('附件 · 2 份'), findsOneWidget);
+    expect(find.byTooltip('移除附件 1 · 35.jpg'), findsOneWidget);
+    expect(find.byTooltip('移除附件 2 · 35.jpg'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('分批追加混合附件不撑高输入区，取消保留草稿，清空仅移除待发送附件', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    addTearDown(tester.view.reset);
+    final batches = [
+      const [AssistantAttachment('/cache/首张.png')],
+      [
+        const AssistantAttachment('/cache/首张.png'),
+        for (var i = 1; i < 152; i++)
+          AssistantAttachment('/cache/第$i份.${i.isEven ? 'jpg' : 'pdf'}'),
+      ],
+      <AssistantAttachment>[],
+    ];
+    await open(tester, pickFiles: () async => batches.removeAt(0));
+    await tester.enterText(input, '一起整理');
+    Future<void> add() async {
+      await tester.tap(find.byTooltip('添加图片或 PDF'));
+      await tester.pumpAndSettle();
+    }
+
+    await add();
+    final first = tester.getRect(find.text('附件 · 1 份'));
+    await add();
+    final total = find.text('附件 · 152 份');
+    expect(tester.getCenter(total).dy, first.center.dy);
+    expect(find.byTooltip('移除第151份.pdf'), findsNothing);
+    expect(find.byTooltip('发送').hitTestable(), findsOneWidget);
+    await add();
+    await tester.drag(find.byTooltip('移除首张.png'), const Offset(-360, 0));
+    await tester.pumpAndSettle();
+    expect(total.hitTestable(), findsOneWidget);
+    await tester.tap(total);
+    await tester.pumpAndSettle();
+    expect(find.text('第1份.pdf'), findsOneWidget);
+    expect(find.text('第151份.pdf'), findsNothing);
+    await tester.tap(find.byTooltip('移除第1份.pdf').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('第1份.pdf'), findsNothing);
+    expect(find.text('第2份.jpg'), findsOneWidget);
+    await tester.tap(find.text('清空附件'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('附件 · '), findsNothing);
+    expect(find.text('一起整理'), findsOneWidget);
+    expect(chat.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('历史消息的多份原件折叠为一行，可展开查看且不能移除', (tester) async {
+    final history = MemoryChat([
+      ChatEntry(1, DateTime.now(), 'user', '整理这批', {
+        'files': [
+          {'name': '图片.jpg', 'pdf': false},
+          {'name': '发票.pdf', 'pdf': true},
+        ],
+      }),
+    ]);
+    await open(tester, history: history);
+    expect(find.text('发票.pdf'), findsNothing);
+    await tester.tap(find.text('附件 · 2 份'));
+    await tester.pumpAndSettle();
+    expect(find.text('图片.jpg'), findsOneWidget);
+    expect(find.text('发票.pdf'), findsOneWidget);
+    expect(find.text('清空附件'), findsNothing);
+    expect(find.byTooltip('移除发票.pdf'), findsNothing);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('发票.pdf'), findsNothing);
   });
 
   testWidgets('紧凑屏大字和键盘弹出时保留输入及发送入口', (tester) async {
@@ -365,7 +456,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetViewInsets);
-    await open(tester, scale: 1.85);
+    await open(
+      tester,
+      scale: 1.85,
+      pickFiles: () async => const [
+        AssistantAttachment('/cache/票据.pdf'),
+        AssistantAttachment('/cache/订单.jpg'),
+      ],
+    );
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('附件 · 2 份').hitTestable(), findsOneWidget);
     final field = tester.widget<TextField>(input);
     final controller = field.controller!;
     expect(tester.getCenter(input).dy, lessThan(90));
