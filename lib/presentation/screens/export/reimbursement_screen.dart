@@ -12,6 +12,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_flow.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 
 import '../../../core/theme/app_design_tokens.dart';
 import '../../../core/utils/date_formatter.dart';
@@ -1085,9 +1086,8 @@ class _SelectionIndicator extends StatelessWidget {
     // The row owns the tap, long press and accessibility actions.
     return ExcludeSemantics(
       child: IgnorePointer(
-        child: MiuixCheckbox(
+        child: HyperCheckMark(
           value: selected,
-          enabled: enabled,
           onChanged: enabled ? (_) {} : null,
         ),
       ),
