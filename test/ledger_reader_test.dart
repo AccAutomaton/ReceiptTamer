@@ -50,6 +50,22 @@ void main() {
     ),
   );
   Future<LedgerAnswer> ask(String text) async => (await reader.ask(text))!;
+  test('识别待发送指令不会更改上一页的引用和选中范围', () async {
+    await order('保存', 22);
+    await ask('本月未关联订单');
+    for (final text in ['第一张关联订单', '「保存」的订单', '待关联订单', '只看第一家']) {
+      expect(LedgerReader.recognizes(text), isTrue, reason: text);
+    }
+    expect(LedgerReader.recognizes('关联订单'), isFalse);
+    expect(LedgerReader.recognizes('只看'), isFalse);
+    expect((await ask('只看第一家')).text, contains('保存'));
+    expect((await ask('只看本月未关联订单')).text, contains('保存'));
+    final all = (await ask('未关联订单')).text;
+    for (final text in ['先看看还有几笔待关联订单', '还有多少未关联订单']) {
+      expect((await ask(text)).text, all, reason: text);
+    }
+  });
+
   Future<Map<String, dynamic>> call(
     String tool, [
     Map<String, dynamic> args = const {},

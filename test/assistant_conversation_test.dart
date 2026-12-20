@@ -101,6 +101,40 @@ void main() {
     expect(chat.requests, isEmpty);
   });
 
+  testWidgets('文件处理动作跟随指令，查账追问保留附件且不启动识别', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('添加图片或 PDF'));
+    await tester.pumpAndSettle();
+    for (final (message, action) in [
+      ('只看', '只识别不保存'),
+      ('先不存', '只识别不保存'),
+      ('不要入库', '只识别不保存'),
+      ('只检查重复', '仅检查重复'),
+      ('只查重', '仅检查重复'),
+      ('仅存票', '识别并预览附件'),
+      ('关联订单', '识别并预览附件'),
+      ('还有多少未关联订单', '发送文字'),
+      ('本月未关联订单', '发送文字'),
+      ('只看第一家', '发送文字'),
+      ('「保存」的订单', '发送文字'),
+      ('第一张关联订单', '发送文字'),
+    ]) {
+      await tester.enterText(input, message);
+      await tester.pump();
+      expect(
+        find.byTooltip(action).hitTestable(),
+        findsOneWidget,
+        reason: message,
+      );
+    }
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机查询'), findsOneWidget);
+    expect(find.text('private.pdf'), findsOneWidget);
+    expect(find.text('order.PNG'), findsOneWidget);
+    expect(chat.requests, isEmpty);
+  });
+
   testWidgets('未配置时先确认再离开，取消后保留草稿和文件且可继续本机查账', (tester) async {
     chat.connection = null;
     await open(tester);

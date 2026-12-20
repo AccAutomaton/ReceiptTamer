@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -225,43 +226,60 @@ class LedgerReader {
 
   Future<LedgerAnswer?> _ask(String text) async {
     beginTurn();
+    final read = _parse(text);
+    return read == null ? null : await read(this);
+  }
+
+  /// Only parse the request. Selection, paging and database access must wait
+  /// until the user sends the message.
+  static bool recognizes(String text) => _parse(text) != null;
+
+  static FutureOr<LedgerAnswer> Function(LedgerReader)? _parse(String text) {
     final input = text
         .trim()
         .replaceFirst(RegExp(r'[。？?！!]+$'), '')
         .replaceFirst(
-          RegExp(r'^(?:请)?(?:帮我)?(?:查询|查找|查一下|查查|查看|看看|统计|列出|查)?'),
+          RegExp(r'^(?:请)?(?:帮我)?(?:查询|查找|查一下|查查|查看|先看看?|只看|看看|统计|列出|查)?'),
           '',
         )
         .trim();
     final compact = input.replaceAll(RegExp(r'\s+'), '');
     if (compact == '上一页') {
-      final page = _last;
-      if (page == null || page.offset == 0) {
-        return const LedgerAnswer('没有上一页了。');
-      }
-      return _present(_Page._at(page, page.offset - _Page._size));
+      return (reader) {
+        final page = reader._last;
+        if (page == null || page.offset == 0) {
+          return const LedgerAnswer('没有上一页了。');
+        }
+        return reader._present(_Page._at(page, page.offset - _Page._size));
+      };
     }
     if (compact == '下一页') {
-      final next = _last?.next;
-      return next == null ? const LedgerAnswer('没有下一页了。') : _present(next);
+      return (reader) {
+        final next = reader._last?.next;
+        return next == null
+            ? const LedgerAnswer('没有下一页了。')
+            : reader._present(next);
+      };
     }
     if (RegExp(r'^(?:刷新|重新查询|现在还有(?:几笔|几张|多少))$').hasMatch(compact)) {
-      final query = _last?.query;
-      return query == null ? _missing : _search(query);
+      return (reader) {
+        final query = reader._last?.query;
+        return query == null ? _missing : reader._search(query);
+      };
     }
     final follow = RegExp(
       r'^(?:只看|打开|看)?第([一二三四五六七八九十]|\d{1,2})(家|笔|张)(?:店铺?|订单|发票)?(?:的)?(关联(?:了哪些|的)?(?:订单|发票)?|销售(?:方)?历史)?$',
     ).firstMatch(compact);
-    if (follow != null) return _follow(follow);
+    if (follow != null) return (reader) => reader._follow(follow);
     final history = RegExp(
       r'^销售方[「“"](.{1,100})[」”"]的?(?:关联)?历史$',
     ).firstMatch(input);
-    if (history != null) return _history(history[1]!);
+    if (history != null) return (reader) => reader._history(history[1]!);
     final byNumber = RegExp(
       r'^(订单|发票)(?:号|号码|编号)[：:]?([a-zA-Z0-9_-]{1,80})$',
     ).firstMatch(compact);
     if (byNumber != null) {
-      return _search(
+      return (reader) => reader._search(
         _Query(
           byNumber[1] == '订单' ? _Kind.orders : _Kind.invoices,
           number: byNumber[2],
@@ -270,7 +288,7 @@ class LedgerReader {
     }
     final byName = RegExp(r'^[「“"](.{1,100})[」”"]的?(订单|发票)$').firstMatch(input);
     if (byName != null) {
-      return _search(
+      return (reader) => reader._search(
         _Query(
           byName[2] == '订单' ? _Kind.orders : _Kind.invoices,
           party: byName[1]!.trim(),
@@ -294,15 +312,15 @@ class LedgerReader {
     if (RegExp(
       r'^(?:(?:订单的?)?(?:总共|一共|合计)?(?:实付(?:了|金额|总额)?|花了)(?:是多少|多少|多少钱|是多少钱)|(?:订单的?)?实付(?:总额|金额)|有?(?:几|多少)笔订单)$',
     ).hasMatch(subject)) {
-      return _search(_Query(_Kind.orders, period: period));
+      return (reader) => reader._search(_Query(_Kind.orders, period: period));
     }
     if (RegExp(
       r'^(?:开票(?:金额|总额)(?:是?多少(?:钱)?)?|开了多少钱的发票|有?(?:几|多少)张发票)$',
     ).hasMatch(subject)) {
-      return _search(_Query(_Kind.invoices, period: period));
+      return (reader) => reader._search(_Query(_Kind.invoices, period: period));
     }
     final query = RegExp(
-      r'^的?(未关联|待关联|已关联|未开票)?的?(订单|发票)?的?(?:有哪些|有多少(?:笔|张)?|有几(?:笔|张)|总额|金额|合计|(?:一共|共|合计|总额是?|金额是?)?多少(?:钱)?|有吗)?$',
+      r'^(?:还?有(?:几|多少)(?:笔|张)?)?的?(未关联|待关联|已关联|未开票)?的?(订单|发票)?的?(?:有哪些|有多少(?:笔|张)?|有几(?:笔|张)|总额|金额|合计|(?:一共|共|合计|总额是?|金额是?)?多少(?:钱)?|有吗)?$',
     ).firstMatch(subject);
     if (query == null || query[1] == null && query[2] == null) return null;
     final linked = switch (query[1]) {
@@ -315,6 +333,7 @@ class LedgerReader {
         : linked == false
         ? _Kind.shops
         : _Kind.orders;
-    return _search(_Query(kind, linked: linked, period: period));
+    return (reader) =>
+        reader._search(_Query(kind, linked: linked, period: period));
   }
 }

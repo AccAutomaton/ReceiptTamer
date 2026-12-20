@@ -13,6 +13,7 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.da
 
 import '../../../application/assistant/assistant_attachment.dart';
 import '../../../application/assistant/intake.dart';
+import '../../../application/assistant/intake_request.dart';
 import '../../../application/assistant/journal.dart';
 import '../../../application/assistant/pair_review.dart';
 import '../../../application/assistant/pairing.dart';
@@ -217,18 +218,14 @@ class _ReviewDeskState extends State<ReviewDesk> {
   final journal = AssistantJournal();
   LedgerSnapshot? snapshot;
   bool committing = false;
-  bool get onlyInvoices => RegExp('只存票|先存票|仅存票|只保存发票').hasMatch(widget.request);
-  bool get previewOnly =>
-      duplicatesOnly ||
-      RegExp(
-        '只看|只预览|预览|先看看|先看|别保存|不要保存|不入库|先不存|只识别|仅识别|不要入库|不保存',
-      ).hasMatch(widget.request);
+  IntakeRequest get instruction => IntakeRequest(widget.request);
+  bool get onlyInvoices => instruction.onlyInvoices;
+  bool get previewOnly => instruction.previewOnly;
+  bool get duplicatesOnly => instruction.duplicatesOnly;
   int get ready =>
       drafts.where((d) => d.canSave && (!onlyInvoices || d.isInvoice)).length;
 
   String? warning;
-
-  bool get duplicatesOnly => RegExp('只查重|仅查重|仅检查重复').hasMatch(widget.request);
 
   Future<void> _manual(AssistantAttachment file) async {
     if (!await openAssistantAttachment(context, file) || !mounted) return;

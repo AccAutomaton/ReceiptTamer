@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/application/assistant/assistant_session.dart';
+import 'package:receipt_tamer/application/assistant/intake_request.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
@@ -461,11 +462,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       return;
     }
     final files = List<AssistantAttachment>.unmodifiable(_files);
-    if (_files.isNotEmpty &&
-        (text.isEmpty ||
-            RegExp(
-              '查重|检查重复|识别|预览|入库|保存|存票|配对|匹配|整理附件|先看看|关联订单',
-            ).hasMatch(text))) {
+    if (files.isNotEmpty && IntakeRequest(text).processesFiles) {
       await _review(text, files);
       return;
     }
@@ -737,6 +734,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
+  String? _fileAction(String text) {
+    final request = IntakeRequest(text);
+    if (_files.isEmpty || !request.processesFiles) return null;
+    if (request.duplicatesOnly) return '仅检查重复';
+    if (request.previewOnly) return '只识别不保存';
+    if (_tasks.autoSave && permitsAutoSave(text)) return '识别并自动保存清晰单据';
+    return '识别并预览附件';
+  }
+
   Widget _composer(bool compact) {
     final busy = _session.pending != null;
     final colors = Theme.of(context).colorScheme;
@@ -841,15 +847,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ValueListenableBuilder(
               valueListenable: _draft,
               builder: (_, value, _) {
-                final hasText = value.text.trim().isNotEmpty;
-                final enabled = hasText || _files.isNotEmpty;
-                final (label, icon) = switch ((busy, hasText, enabled)) {
-                  (true, _, _) => ('停止等待', Icons.stop_rounded),
-                  (_, false, true) => (
-                    _tasks.autoSave ? '识别并自动保存清晰单据' : '识别并预览附件',
+                final text = value.text.trim();
+                final enabled = text.isNotEmpty || _files.isNotEmpty;
+                final (label, icon) = switch (busy ? null : _fileAction(text)) {
+                  _ when busy => ('停止等待', Icons.stop_rounded),
+                  final String action => (
+                    action,
                     Icons.document_scanner_outlined,
                   ),
-                  _ => ('发送文字', Icons.send_rounded),
+                  null => ('发送文字', Icons.send_rounded),
                 };
                 return HyperIconAction(
                   tone: HyperToolTone.filled,
