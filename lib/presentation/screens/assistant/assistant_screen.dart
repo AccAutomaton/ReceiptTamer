@@ -79,6 +79,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   bool _picking = false;
   bool _asking = false;
   String? _selectedId;
+  int _noticeRevision = 0;
   bool _scheduled = false;
 
   @override
@@ -109,7 +110,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final found =
           _tasks.pending.any((e) => e.id == id) ||
           _tasks.links.any((e) => e.id == id);
-      setState(() => _selectedId = found ? id : null);
+      setState(() {
+        _selectedId = found ? id : null;
+        _noticeRevision++;
+      });
       _toLatest();
       if (found) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -185,7 +189,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
           );
       if (mounted) unawaited(_tasks.refreshLinks());
       if (mounted && result != null) {
-        _toLatest();
+        _toLatest(
+          revealAnswer:
+              _files.isEmpty && _session.turns.lastOrNull?.batch != null,
+        );
         AppNotice.info(context, result);
       }
     } finally {
@@ -373,7 +380,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   if (remaining > 0) '另有 $remaining 份留在待办。',
                 ].join(),
               );
-              if (!committed) AppNotice.info(context, '单据已保存，可在操作历史查看。');
+              if (!committed) {
+                AppNotice.info(context, '单据已保存，可在操作历史查看。');
+              } else if (!_asking &&
+                  _files.isEmpty &&
+                  _scroll.hasClients &&
+                  _scroll.offset <= 0) {
+                _toLatest(revealAnswer: true);
+              }
             },
             branch: branch,
             turn: turn,
@@ -406,7 +420,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       );
       if (!mounted || generation != LedgerCoordinator.generation) return;
       if (committed) _selectedId = null;
-      _toLatest();
+      _toLatest(revealAnswer: committed);
       unawaited(_tasks.refresh());
     } finally {
       _asking = false;
@@ -567,11 +581,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest(revealAnswer: received);
   }
 
-  String _billTotal(LinkBatch batch) {
-    final cents = batch.invoices.values.fold<int>(
-      0,
-      (s, i) => s + (i.totalAmount * 100).round(),
-    );
+  String _billTotal(Iterable<LinkBatch> batches) {
+    final cents = batches
+        .expand((b) => b.invoices.values)
+        .fold<int>(0, (s, i) => s + (i.totalAmount * 100).round());
     return '¥${(cents / 100).toStringAsFixed(2)}';
   }
 
@@ -584,29 +597,45 @@ class _AssistantScreenState extends State<AssistantScreen> {
       )
       .join('、');
 
+  Widget _reminders(List<LinkBatch> batches) {
+    final focus = batches.where((b) => b.id == _selectedId).firstOrNull;
+    Widget item(LinkBatch batch) => HyperPreference(
+      key: batch.id == _selectedId ? _taskAnchor : ValueKey(batch.id),
+      selected: _selectedId == batch.id,
+      leading: const HyperIcon(Icons.link_rounded),
+      title: Text(
+        '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal([batch])}',
+      ),
+      detail: Text(
+        _billNames(batch),
+        maxLines: batches.length == 1 ? 2 : null,
+        overflow: batches.length == 1 ? TextOverflow.ellipsis : null,
+      ),
+      trailing: const HyperIcon(Icons.chevron_right_rounded),
+      onTap: () => _review('核对已保存发票的关联', const [], links: batch),
+    );
+    final n = batches.fold<int>(0, (n, b) => n + b.invoices.length);
+    return AppCard(
+      margin: const EdgeInsets.only(top: 12),
+      padding: EdgeInsets.zero,
+      child: batches.length == 1
+          ? item(batches.single)
+          : HyperDisclosure(
+              // A second tap on the same notification must reopen a collapsed list.
+              key: ValueKey(focus == null ? null : _noticeRevision),
+              initiallyExpanded: focus != null,
+              title: Text('待关联发票 · $n 张'),
+              detail: Text('${batches.length} 批 · ${_billTotal(batches)}'),
+              childrenPadding: EdgeInsets.zero,
+              children: [for (final b in batches) item(b)],
+            ),
+    );
+  }
+
   Widget _taskCards() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final batch in _tasks.links)
-        AppCard(
-          key: batch.id == _selectedId ? _taskAnchor : ValueKey(batch.id),
-          margin: const EdgeInsets.only(top: 12),
-          padding: EdgeInsets.zero,
-          child: HyperPreference(
-            selected: _selectedId == batch.id,
-            leading: const HyperIcon(Icons.link_rounded),
-            title: Text(
-              '核对关联 · ${batch.invoices.length} 张发票 · ${_billTotal(batch)}',
-            ),
-            detail: Text(
-              _billNames(batch),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: const HyperIcon(Icons.chevron_right_rounded),
-            onTap: () => _review('核对已保存发票的关联', const [], links: batch),
-          ),
-        ),
+      if (_tasks.links.isNotEmpty) _reminders(_tasks.links),
       if (_tasks.pending.isNotEmpty)
         TaskPanel(
           key:
@@ -648,32 +677,36 @@ class _AssistantScreenState extends State<AssistantScreen> {
         },
       );
     }
+    Widget exchange(int i) {
+      final turn = turns[i];
+      return AssistantExchange(
+        turn: turn,
+        ordinal: i + 1,
+        onBefore: () => _rewind(keep: i),
+        answerKey: i + 1 == turns.length ? _answerStart : null,
+        wide: wide,
+        onAfter: i + 1 == turns.length ? null : () => _rewind(keep: i + 1),
+        onReceipt: () => _rewind(batch: turn.batch),
+        onFollow: _follow,
+        onOpen: _openLink,
+      );
+    }
+
     return ListView.builder(
       key: _viewport,
       controller: _scroll,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.only(top: 30, bottom: bottomClearance),
-      itemCount: turns.length + 1,
+      itemCount: turns.isEmpty ? 1 : turns.length,
       itemBuilder: (context, index) {
-        if (index > 0) {
-          final i = turns.length - index;
-          final turn = turns[i];
-          return AssistantExchange(
-            turn: turn,
-            ordinal: i + 1,
-            onBefore: () => _rewind(keep: i),
-            answerKey: index == 1 ? _answerStart : null,
-            wide: wide,
-            onAfter: i + 1 == turns.length ? null : () => _rewind(keep: i + 1),
-            onReceipt: () => _rewind(batch: turn.batch),
-            onFollow: _follow,
-            onOpen: _openLink,
-          );
-        }
+        if (index > 0) return exchange(turns.length - 1 - index);
+        // Keep the newest answer measurable even when tasks and attachments
+        // alone exceed the viewport and its lazy-list cache.
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (turns.isNotEmpty) exchange(turns.length - 1),
             if (hasTasks) _taskCards(),
             if (_files.isNotEmpty)
               AssistantAttachments(

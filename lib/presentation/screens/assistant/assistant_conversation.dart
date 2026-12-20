@@ -261,21 +261,24 @@ class AssistantExchange extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '查询原文',
+                      turn.batch == null ? '查询原文' : '原始回执',
                       style: Theme.of(sheet).textTheme.titleLarge,
                     ),
                   ),
                   HyperIconAction(
                     tooltip: '复制全部',
                     icon: const HyperIcon(Icons.copy_rounded),
-                    onPressed: () =>
-                        copyText(sheet, turn.visibleAnswer, '查询结果'),
+                    onPressed: () => copyText(
+                      sheet,
+                      turn.answer,
+                      turn.batch == null ? '查询结果' : '原始回执',
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               SelectableText(
-                turn.visibleAnswer,
+                turn.answer,
                 style: Theme.of(sheet).textTheme.bodyLarge,
               ),
               const SizedBox(height: 16),
@@ -394,13 +397,25 @@ class AssistantExchange extends StatelessWidget {
                   ),
             ),
           if (turn.batch != null)
-            HyperAction(
-              tone: HyperTone.text,
-              onPressed: onReceipt,
-              icon: const HyperIcon(Icons.history_rounded, size: 18),
-              child: Text(
-                turn.status == null ? '查看本批与撤销' : '${turn.status} · 查看本批',
-              ),
+            Wrap(
+              children: [
+                HyperAction(
+                  tone: HyperTone.text,
+                  onPressed: onReceipt,
+                  icon: const HyperIcon(Icons.history_rounded, size: 18),
+                  child: Text(switch (turn.status) {
+                    '已撤销' => '查看本批与重做',
+                    '部分已撤销' => '查看本批',
+                    _ => '查看本批与撤销',
+                  }),
+                ),
+                if (turn.visibleAnswer != turn.answer)
+                  HyperAction(
+                    tone: HyperTone.text,
+                    onPressed: () => _original(context),
+                    child: const Text('原始回执'),
+                  ),
+              ],
             ),
           if (turn.listing == null)
             for (final link in turn.links)

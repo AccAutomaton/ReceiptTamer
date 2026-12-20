@@ -224,6 +224,40 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('多批发票可展开逐项核对，通知定位到具体批次，长待办不遮挡新答复', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 648);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (var i = 1; i <= 6; i++) {
+      hub.links.add(
+        LinkBatch('test', 'batch-$i', [
+          Invoice(id: i, sellerName: '销售方$i', totalAmount: 10.01),
+        ]),
+      );
+    }
+    hub.pending.add(_Task('review', 'waiting'));
+    await open(tester, scale: 1.85);
+    expect(find.text('6 批 · ¥60.06'), findsOneWidget);
+    await tap(tester, '待关联发票 · 6 张');
+    expect(find.text('#6 销售方6'), findsOneWidget);
+    await tap(tester, '待关联发票 · 6 张');
+    hub.open('batch-4');
+    await tester.pumpAndSettle();
+    expect(find.text('#4 销售方4').hitTestable(), findsOneWidget);
+    await tap(tester, '待关联发票 · 6 张');
+    hub.open('batch-4');
+    await tester.pumpAndSettle();
+    expect(find.text('#4 销售方4').hitTestable(), findsOneWidget);
+    final input = find.byKey(const ValueKey('assistant_input'));
+    await tester.enterText(input, '打开第二笔');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('发送文字'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机查询').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('本次先核对与明确指令优先，查重和查账均不展示自动保存', (tester) async {
     hub.autoSave = true;
     await open(tester);
