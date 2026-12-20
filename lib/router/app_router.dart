@@ -41,12 +41,28 @@ import '../data/services/share_handler_service.dart';
 import '../core/services/log_service.dart';
 import '../core/services/log_config.dart';
 
+int? _documentId(String? raw) {
+  final id = int.tryParse(raw ?? '', radix: 10);
+  return id != null && id > 0 ? id : null;
+}
+
+// Never drop just the unreadable part of an association or export selection.
+List<int>? _documentIds(String? raw) {
+  if (raw == null) return const [];
+  final ids = <int>{};
+  for (final value in raw.split(',')) {
+    final id = _documentId(value);
+    if (id == null) return null;
+    ids.add(id);
+  }
+  return ids.toList(growable: false);
+}
+
 /// Provider for the app router
 final routerProvider = Provider<GoRouter>((ref) {
   logService.d(LogConfig.moduleApp, 'Router 初始化');
   return GoRouter(
     observers: [AppNoticeObserver()],
-    debugLogDiagnostics: true,
     initialLocation: '/',
     routes: [
       // Main shell with cached bottom navigation branches.
@@ -71,8 +87,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                     MainDestination.orders => const OrdersScreen(),
                     MainDestination.assistant => const AssistantScreen(),
                     MainDestination.invoices => InvoicesScreen(
-                      filterOrderId: int.tryParse(
-                        state.uri.queryParameters['orderId'] ?? '',
+                      filterOrderId: _documentId(
+                        state.uri.queryParameters['orderId'],
                       ),
                     ),
                     MainDestination.export => const ReimbursementScreen(),
@@ -112,21 +128,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'order_selector',
         builder: (context, state) {
           // Parse selected order IDs from query parameters
-          final selectedIdsStr = state.uri.queryParameters['selectedIds'];
-          final excludeInvoiceId =
-              state.uri.queryParameters['excludeInvoiceId'] != null
-              ? int.tryParse(state.uri.queryParameters['excludeInvoiceId']!)
-              : null;
-
-          List<int> selectedIds = [];
-          if (selectedIdsStr != null && selectedIdsStr.isNotEmpty) {
-            selectedIds = selectedIdsStr
-                .split(',')
-                .map((id) => int.tryParse(id))
-                .whereType<int>()
-                .toList();
+          final params = state.uri.queryParameters;
+          final selectedIds = _documentIds(params['selectedIds']);
+          final excludeInvoiceId = _documentId(params['excludeInvoiceId']);
+          if (selectedIds == null) return const _ErrorScreen(message: '订单链接无效');
+          if (params.containsKey('excludeInvoiceId') &&
+              excludeInvoiceId == null) {
+            return const _ErrorScreen(message: '发票链接无效');
           }
-
           final extra = state.extra;
           return OrderSelectorScreen(
             draft: extra is OrderTransferDraft ? extra : null,
@@ -140,11 +149,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/invoices/select',
         name: 'invoice_selector',
         builder: (context, state) {
-          final orderId = state.uri.queryParameters['orderId'] != null
-              ? int.tryParse(state.uri.queryParameters['orderId']!)
-              : null;
+          final orderId = _documentId(state.uri.queryParameters['orderId']);
           if (orderId == null) {
-            return const _ErrorScreen(message: 'Invalid order ID');
+            return const _ErrorScreen(message: '订单链接无效');
           }
           return InvoiceSelectorScreen(orderId: orderId);
         },
@@ -153,9 +160,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/orders/:id',
         name: 'order_detail',
         builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final id = _documentId(state.pathParameters['id']);
           if (id == null) {
-            return const _ErrorScreen(message: 'Invalid order ID');
+            return const _ErrorScreen(message: '订单链接无效');
           }
           return OrderDetailScreen(orderId: id);
         },
@@ -164,9 +171,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/orders/:id/edit',
         name: 'order_edit',
         builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final id = _documentId(state.pathParameters['id']);
           if (id == null) {
-            return const _ErrorScreen(message: 'Invalid order ID');
+            return const _ErrorScreen(message: '订单链接无效');
           }
           return OrderEditScreen(orderId: id);
         },
@@ -175,17 +182,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/invoices/new',
         name: 'invoice_new',
         builder: (context, state) {
-          final orderId = state.uri.queryParameters['orderId'] != null
-              ? int.tryParse(state.uri.queryParameters['orderId']!)
-              : null;
-          final orderIdsStr = state.uri.queryParameters['orderIds'] ?? '';
-          final orderIds = orderIdsStr.isEmpty
-              ? <int>[]
-              : orderIdsStr
-                    .split(',')
-                    .map((id) => int.tryParse(id))
-                    .whereType<int>()
-                    .toList();
+          final params = state.uri.queryParameters;
+          final orderId = _documentId(params['orderId']);
+          final orderIds = _documentIds(params['orderIds']);
+          if (orderIds == null ||
+              params.containsKey('orderId') && orderId == null) {
+            return const _ErrorScreen(message: '订单链接无效');
+          }
           final attachment = state.extra;
           final sharedPath = attachment is SharedMediaItem
               ? attachment.path
@@ -209,9 +212,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/invoices/:id',
         name: 'invoice_detail',
         builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final id = _documentId(state.pathParameters['id']);
           if (id == null) {
-            return const _ErrorScreen(message: 'Invalid invoice ID');
+            return const _ErrorScreen(message: '发票链接无效');
           }
           return InvoiceDetailScreen(invoiceId: id);
         },
@@ -220,9 +223,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/invoices/:id/edit',
         name: 'invoice_edit',
         builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
+          final id = _documentId(state.pathParameters['id']);
           if (id == null) {
-            return const _ErrorScreen(message: 'Invalid invoice ID');
+            return const _ErrorScreen(message: '发票链接无效');
           }
           return InvoiceEditScreen(invoiceId: id);
         },
@@ -246,24 +249,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/export/options',
         name: 'export_options',
         builder: (context, state) {
-          final invoiceIdsStr = state.uri.queryParameters['invoiceIds'] ?? '';
-          final orderIdsStr = state.uri.queryParameters['orderIds'] ?? '';
-
-          final invoiceIds = invoiceIdsStr.isEmpty
-              ? <int>[]
-              : invoiceIdsStr
-                    .split(',')
-                    .map((id) => int.tryParse(id))
-                    .whereType<int>()
-                    .toList();
-          final orderIds = orderIdsStr.isEmpty
-              ? <int>[]
-              : orderIdsStr
-                    .split(',')
-                    .map((id) => int.tryParse(id))
-                    .whereType<int>()
-                    .toList();
-
+          final params = state.uri.queryParameters;
+          final invoiceIds = _documentIds(params['invoiceIds']);
+          final orderIds = _documentIds(params['orderIds']);
+          if (invoiceIds == null || orderIds == null) {
+            return const _ErrorScreen(message: '报销选择无效');
+          }
           return ExportOptionsScreen(
             invoiceIds: invoiceIds,
             orderIds: orderIds,
@@ -360,14 +351,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
     errorBuilder: (context, state) {
-      final error = state.error ?? StateError('页面未找到');
-      logService.e(
-        LogConfig.moduleApp,
-        '路由错误: $error',
-        error,
-        StackTrace.current,
-      );
-      return _ErrorScreen(message: state.error?.toString() ?? '页面未找到');
+      // GoException.toString() contains the entire URI, including parameters.
+      logService.w(LogConfig.moduleApp, '页面匹配失败 (${state.error.runtimeType})');
+      return const _ErrorScreen(message: '页面未找到');
     },
   );
 });
