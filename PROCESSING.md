@@ -519,6 +519,8 @@ AI 识别按用户设置路由：
 
 ### Android ABI 与 AVD 运行说明
 
+- Android 8 及以上仅关闭 Flutter 宿主视图的默认焦点外框，避免键盘 Tab 触发整屏描边。保留控件级的焦点、输入和无障碍操作。
+
 - MNN LLM native runtime 当前仅随 `arm64-v8a` 打包。
 - 普通 `flutter run` 或 Android Studio 在 x86_64 AVD 上可能传入 `android-x64`；这种情况下构建只打印警告，不中止，应用应能启动，但运行时会按 `applicationInfo.nativeLibraryDir` 判断当前安装 ABI 并跳过 MNN 加载。
 - 如需在 x86_64 AVD 上通过 ARM64 translation 测试 MNN，需要先执行 `flutter build apk --debug --target-platform android-arm64`，再使用 `adb install -r build/app/outputs/flutter-apk/app-debug.apk` 安装，并用 `adb shell am start -n com.acautomaton.receipt.tamer/.MainActivity` 启动，必要时再 `flutter attach`。

@@ -155,6 +155,12 @@ class MainActivity : FlutterActivity() {
         val share = intent?.takeIf { ReceiptShareInbox.accepts(it) }
         if (share != null) setIntent(android.content.Intent(android.content.Intent.ACTION_MAIN))
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Flutter paints the focused control. Android's default highlight
+            // on the host view would outline the entire window after Tab.
+            findViewById<android.view.View>(FlutterActivity.FLUTTER_VIEW_ID)
+                ?.setDefaultFocusHighlightEnabled(false)
+        }
         if (share != null && savedInstanceState == null &&
             share.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             inbox?.accept(share)
