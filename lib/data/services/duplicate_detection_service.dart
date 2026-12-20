@@ -62,7 +62,7 @@ class DuplicateCheckReport {
 /// Performs explainable, on-demand duplicate checks without changing the
 /// database or backup format.
 class DuplicateDetectionService {
-  final Map<String, Future<String?>> _hashCache = {};
+  final Map<String, Future<String>> _hashCache = {};
 
   Future<DuplicateCheckReport> checkOrder({
     required String attachmentPath,
@@ -141,7 +141,10 @@ class DuplicateDetectionService {
     final candidateHash = await _hashFile(candidate.attachmentPath);
     if (candidateHash != null) {
       for (final record in attachmentCandidates) {
-        final existingHash = await _hashFile(record.attachmentPath);
+        final existingHash = await _hashFile(
+          record.attachmentPath,
+          size: candidateHash.$1,
+        );
         if (existingHash == candidateHash) {
           identicalAttachments.add(
             DuplicateMatch(
@@ -154,10 +157,10 @@ class DuplicateDetectionService {
     }
 
     final sameReferences = <DuplicateMatch>[];
-    final normalizedReference = _normalizeText(candidate.referenceNumber);
+    final normalizedReference = normalizeText(candidate.referenceNumber);
     if (normalizedReference.isNotEmpty) {
       for (final record in sameTypeCandidates) {
-        if (_normalizeText(record.referenceNumber) == normalizedReference) {
+        if (normalizeText(record.referenceNumber) == normalizedReference) {
           sameReferences.add(
             DuplicateMatch(rule: DuplicateRule.sameReference, record: record),
           );
@@ -166,15 +169,15 @@ class DuplicateDetectionService {
     }
 
     final suspectedFields = <DuplicateMatch>[];
-    final normalizedMerchant = _normalizeText(candidate.merchant);
-    final normalizedDate = _normalizeDate(candidate.date);
+    final normalizedMerchant = normalizeText(candidate.merchant);
+    final normalizedDate = normalizeDate(candidate.date);
     if (normalizedMerchant.isNotEmpty &&
         normalizedDate.isNotEmpty &&
         candidate.amount > 0) {
       for (final record in sameTypeCandidates) {
-        if (_normalizeText(record.merchant) == normalizedMerchant &&
-            _normalizeDate(record.date) == normalizedDate &&
-            (record.amount - candidate.amount).abs() < 0.005) {
+        if (normalizeText(record.merchant) == normalizedMerchant &&
+            normalizeDate(record.date) == normalizedDate &&
+            sameAmount(record.amount, candidate.amount)) {
           suspectedFields.add(
             DuplicateMatch(rule: DuplicateRule.suspectedFields, record: record),
           );
@@ -190,7 +193,7 @@ class DuplicateDetectionService {
     );
   }
 
-  Future<String?> _hashFile(String path) async {
+  Future<(int, String)?> _hashFile(String path, {int? size}) async {
     final normalizedPath = path.trim();
     if (normalizedPath.isEmpty) return null;
 
@@ -198,14 +201,17 @@ class DuplicateDetectionService {
     try {
       final file = File(normalizedPath);
       final stat = await file.stat();
-      if (stat.type != FileSystemEntityType.file) return null;
+      if (stat.type != FileSystemEntityType.file ||
+          size != null && size != stat.size) {
+        return null;
+      }
       cacheKey =
           '$normalizedPath|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
       final hashFuture = _hashCache.putIfAbsent(
         cacheKey,
         () async => (await sha256.bind(file.openRead()).first).toString(),
       );
-      return await hashFuture;
+      return (stat.size, await hashFuture);
     } on FileSystemException {
       if (cacheKey != null) {
         _hashCache.remove(cacheKey);
@@ -238,10 +244,12 @@ class DuplicateDetectionService {
     );
   }
 
-  String _normalizeText(String value) =>
+  static bool sameAmount(double a, double b) => (a - b).abs() < 0.005;
+
+  static String normalizeText(String value) =>
       value.replaceAll(RegExp(r'\s+'), '').toLowerCase();
 
-  String _normalizeDate(String? value) {
+  static String normalizeDate(String? value) {
     final trimmed = value?.trim() ?? '';
     final parsed = DateTime.tryParse(trimmed);
     if (parsed != null) {

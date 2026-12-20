@@ -12,22 +12,28 @@ Future<void> _replay(
   }
   final snapshot = await LedgerSnapshot.read(db);
   items.sort((a, b) => redo ? a.seq.compareTo(b.seq) : b.seq.compareTo(a.seq));
+  for (final entry in items) {
+    if (entry.ledger != snapshot.ledger ||
+        entry.active == redo ||
+        now.difference(entry.time) > _lifetime) {
+      throw _stale;
+    }
+  }
+  final documents = items.where((e) => !e._link).toList();
+  for (final entry in documents) {
+    final active = entry._row['image_path'] as String;
+    if (_target(root, entry.op, active).path != active) throw _stale;
+  }
+  if (redo && documents.isNotEmpty) await _checkReinsert(db, documents);
+
   final files = <String>{};
   try {
-    for (final entry in items) {
-      if (entry.ledger != snapshot.ledger ||
-          entry.active == redo ||
-          now.difference(entry.time) > _lifetime) {
-        throw _stale;
-      }
-      if (entry._link) continue;
+    for (final entry in documents) {
       final active = entry._row['image_path'] as String;
-      if (_target(root, entry.op, active).path != active) throw _stale;
       final source = File(entry.path!);
       final destination = redo
           ? File(active)
           : _retained(root, entry.op, active);
-      if (redo) await _checkReinsert(db, entry);
       files.add(entry.op);
       await _copyChecked(root, entry.op, source, destination, entry.hash!);
     }
@@ -142,30 +148,65 @@ Future<void> _replay(
   }
 }
 
-/// Another record may have been added while this receipt was undone.
-Future<void> _checkReinsert(DatabaseExecutor db, JournalEntry entry) async {
+/// A replay may combine receipts which never coexisted. Compare their
+/// normalized fields to one another as well as to the current ledger.
+/// Only files matching a candidate size need to be read, at most once.
+Future<void> _checkReinsert(
+  DatabaseExecutor db,
+  List<JournalEntry> documents,
+) async {
+  final references = <(bool, String)>{};
+  final amounts = <(bool, String, String), List<double>>{};
+  final digests = <String>{};
+  final sizes = <int>{};
+
+  void checkFields(bool invoice, Map<String, Object?> row, {bool add = false}) {
+    String text(String key) =>
+        DuplicateDetectionService.normalizeText(row[key] as String? ?? '');
+    final ref = text(invoice ? 'invoice_number' : 'order_number');
+    if (ref.isNotEmpty) {
+      if (references.contains((invoice, ref))) throw _duplicates;
+      if (add) references.add((invoice, ref));
+    }
+    final party = text(invoice ? 'seller_name' : 'shop_name');
+    final date = DuplicateDetectionService.normalizeDate(
+      row[invoice ? 'invoice_date' : 'order_date'] as String?,
+    );
+    final amount =
+        (row[invoice ? 'total_amount' : 'amount'] as num?)?.toDouble() ?? 0.0;
+    if (party.isEmpty || date.isEmpty || amount <= 0) return;
+    final key = (invoice, party, date);
+    if (amounts[key]?.any(
+          (v) => DuplicateDetectionService.sameAmount(v, amount),
+        ) ==
+        true) {
+      throw _duplicates;
+    }
+    if (add) (amounts[key] ??= []).add(amount);
+  }
+
+  for (final entry in documents) {
+    if (!digests.add(entry.hash!)) throw _duplicates;
+    checkFields(entry._invoice, entry._row, add: true);
+    final source = await File(entry.path!).stat();
+    if (source.type != FileSystemEntityType.file) throw _changed;
+    sizes.add(source.size);
+  }
+  final paths = <String>{};
   for (final invoice in [false, true]) {
     final rows = await db.query(invoice ? 'invoices' : 'orders');
-    final number = invoice ? 'invoice_number' : 'order_number';
-    final name = invoice ? 'seller_name' : 'shop_name';
-    final date = invoice ? 'invoice_date' : 'order_date';
-    final amount = invoice ? 'total_amount' : 'amount';
     for (final row in rows) {
-      if (invoice == entry._invoice) {
-        final ref = (entry._row[number] as String?)?.trim() ?? '';
-        if (ref.isNotEmpty && ref == row[number]) throw _duplicates;
-        if (entry._row[name] != '' &&
-            entry._row[name] == row[name] &&
-            entry._row[date] == row[date] &&
-            entry._row[amount] == row[amount]) {
-          throw _duplicates;
-        }
-      }
-      final source = File(row['image_path'] as String);
-      if (await source.exists() &&
-          await intakeDigest(source.path) == entry.hash) {
-        throw _duplicates;
-      }
+      checkFields(invoice, row);
+      final path = (row['image_path'] as String).trim();
+      if (path.isNotEmpty) paths.add(path);
+    }
+  }
+  for (final path in paths) {
+    final source = await File(path).stat();
+    if (source.type == FileSystemEntityType.file &&
+        sizes.contains(source.size) &&
+        digests.contains(await intakeDigest(path))) {
+      throw _duplicates;
     }
   }
 }

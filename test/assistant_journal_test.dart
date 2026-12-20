@@ -204,6 +204,58 @@ void main() {
     expect(await count('orders'), 2);
     expect(await journal.history(), isEmpty);
   });
+  test('重做与普通查重使用同一单号和日期规范，替代单据不会被覆盖', () async {
+    await journal.commit(plan);
+    await journal.change(await journal.history(), redo: false);
+    final prior = await journal.history();
+    final id = await db.insert('orders', {
+      'image_path': 'alternative',
+      'order_number': '00 01 ',
+      'created_at': 'a',
+      'updated_at': 'b',
+    });
+    await expectLater(journal.change(prior, redo: true), conflict);
+    await db.update(
+      'orders',
+      {
+        'order_number': 'other',
+        'shop_name': '门 店',
+        'order_date': '2026-12-11 00:30:00',
+        'amount': 26.80,
+      },
+      where: 'id=?',
+      whereArgs: [id],
+    );
+    await expectLater(journal.change(prior, redo: true), conflict);
+    expect(await count('orders'), 1);
+    expect(await count('invoices'), 0);
+    expect((await journal.history()).every((e) => !e.active), isTrue);
+  });
+
+  test('两个已撤销批次重用同一原件时不能被一起重做，仍可单独恢复', () async {
+    for (final bill in [false, true]) {
+      final row = bill
+          ? drafts.last.copyWith(
+              path: drafts.first.path,
+              hash: drafts.first.hash,
+            )
+          : drafts.first;
+      await journal.commit(await prepare([row], withLinks: false));
+      await journal.change(
+        (await journal.history()).where((e) => e.active).toList(),
+        redo: false,
+      );
+    }
+    final all = await journal.history();
+    await expectLater(journal.change(all, redo: true), conflict);
+    expect(await count('orders'), 0);
+    expect(await count('invoices'), 0);
+    await journal.change([all.first], redo: true);
+    await expectLater(journal.change([all.last], redo: true), conflict);
+    expect(await count('orders'), 0);
+    expect(await count('invoices'), 1);
+  });
+
   test('同一原件不能重复入库，原件丢失不得重做，过期仅回收失效历史', () async {
     await journal.commit(plan);
     final again = await prepare(drafts);
