@@ -90,6 +90,39 @@ void main() {
     await db.close();
     await root.delete(recursive: true);
   });
+  test('查账包含截止日的纯日期和带时间记录，排除相邻日期', () async {
+    for (final bill in [true, false]) {
+      for (final date in [
+        '2024-02-28T23:59:59.999',
+        '2024-02-29',
+        '2024-02-29T00:00:00.000',
+        '2024-02-29 23:59:59',
+        '2024-03-01',
+      ]) {
+        await db.insert(bill ? 'invoices' : 'orders', {
+          'image_path': 'test.jpg',
+          'created_at': date,
+          'updated_at': date,
+          bill ? 'invoice_date' : 'order_date': date,
+          bill ? 'total_amount' : 'amount': 12.34,
+        });
+      }
+      model.tool(
+        bill ? 'invoices_search' : 'orders_search',
+        (_) => {'start_date': '2024-02-29', 'end_date': '2024-02-29'},
+      );
+    }
+    await session.send('查 2 月 29 日当天的订单和发票', []);
+    final results = session.entries
+        .where((e) => e.isTool)
+        .map((e) => e.data['result']);
+    expect(results, hasLength(2));
+    for (final result in results) {
+      expect(result['count'], 3);
+      expect(result['total_cents'], 3702);
+    }
+  });
+
   test('普通自然语言和原图走同一次工具循环，逐步展示，隔轮可改账和回滚', () async {
     final f = await File(
       '${root.path}/test.png',

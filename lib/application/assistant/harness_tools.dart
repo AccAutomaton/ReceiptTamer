@@ -317,18 +317,25 @@ class HarnessTools {
       ('number', 't.$number=?'),
       ('name', 'instr(t.$name,?)>0'),
       ('start_date', 't.$day>=?'),
-      ('end_date', 't.$day<=?'),
       ('min_cents', 'round(t.$amount*100)>=?'),
       ('max_cents', 'round(t.$amount*100)<=?'),
     ]) {
       if (args[key] != null) {
         clauses.add(sql);
         values.add(
-          key.endsWith('_date')
+          key == 'start_date'
               ? DateFormatter.formatStorage(_date(args[key]))
               : args[key],
         );
       }
+    }
+    // Older receipts store timestamps alongside plain YYYY-MM-DD values.
+    if (args['end_date'] != null) {
+      final end = _date(args['end_date']);
+      clauses.add('t.$day<?');
+      values.add(
+        DateFormatter.formatStorage(DateTime(end.year, end.month, end.day + 1)),
+      );
     }
     if (args['linked'] != null) {
       clauses.add(

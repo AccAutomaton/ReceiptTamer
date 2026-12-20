@@ -465,7 +465,7 @@ tools/
 - 聊天列表首屏从 SQLite 读取最新 30 条。向上接近最早一条时，以最小消息 ID 为界再取 30 条，保留原阅读位置。按日期查看时使用独立的分页位置，日历只查询有记录的本地日期。「回到最新」恢复原消息流。
 - 发送时独立读取上次清除或压缩后的有效上下文。回滚范围包含所选操作及其后所有消息和账本写入，不受已加载页数影响。附件清理核对整个账本的文件引用，工具仍可按 ID 读取压缩前、上次清除后的附件。
 - 聊天记录按账本保存在本机。点击清除上下文图标并确认后加入「已手动清除上下文」分隔符，保留旧消息和单据。若最新消息已是该标记，清除按钮不再响应，直到有新消息出现。旧版同日连续的手动清除标记合并显示，原始记录保留。有效上下文达到 16 轮或约 24,000 字符时，在下一次发送前生成历史摘要并显示「上下文已自动压缩」。超过四轮时保留最近四轮原文。摘要请求计入用量，摘要失败时使用本机摘录。
-- 查账调用 `orders_search`、`invoices_search` 和 `seller_history`。查询返回商家、单号、金额、日期和关联等实际数据。新增和编辑用 `read_attachment`、`add_order`、`add_invoice` 和 `edit_record`，关联用 `link_orders` 和 `unlink_orders`。匹配考虑历史销售方、店铺、先后日期、已关联情况和配送费。模型可将同店多笔订单关联到同一张发票，遇到歧义直接在聊天中问用户。
+- 查账调用 `orders_search`、`invoices_search` 和 `seller_history`。日期范围包含起止两天，兼容纯日期和带时间的历史记录。查询返回商家、单号、金额、日期和关联等实际数据。新增和编辑用 `read_attachment`、`add_order`、`add_invoice` 和 `edit_record`，关联用 `link_orders` 和 `unlink_orders`。匹配考虑历史销售方、店铺、先后日期、已关联情况和配送费。模型可将同店多笔订单关联到同一张发票，遇到歧义直接在聊天中问用户。
 - 普通回复支持 Markdown、横向表格与复制。工具结果以本机单据和变更卡展示，支持展开参数与结果。`show_widget` 使用 [OpenAI ChatKit Widgets](https://github.com/openai/chatkit-js/blob/main/packages/chatkit/types/widgets.d.ts) 的 JSON 格式。Flutter 原生渲染 Card、ListView、ListViewItem、Row、Col、Title、Text、Caption 与 Divider。展示组件不会直接写账。
 
 ### 消息与工具回滚
