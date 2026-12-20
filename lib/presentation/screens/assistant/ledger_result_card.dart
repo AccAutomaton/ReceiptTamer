@@ -14,12 +14,14 @@ class LedgerResultCard extends StatelessWidget {
   const LedgerResultCard({
     super.key,
     required this.listing,
+    this.wide = false,
     required this.onOpen,
     required this.onFollow,
     required this.onOriginal,
   });
 
   final LedgerListing listing;
+  final bool wide;
   final ValueChanged<LedgerLink> onOpen;
   final ValueChanged<LedgerStep> onFollow;
   final VoidCallback onOriginal;
@@ -29,6 +31,12 @@ class LedgerResultCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final count = '${listing.count} ${listing.invoice ? '张' : '笔'}';
     final shops = listing.shopCount;
+    final heading = Text(listing.title, style: text.titleMedium);
+    final countLabel = Text(
+      shops == 0 ? count : '$count · $shops 家 · 实付降序',
+      style: text.bodyMedium,
+    );
+    final total = _money(context, listing.cents, total: true);
     return AppCard(
       semanticContainer: false,
       padding: EdgeInsets.zero,
@@ -38,10 +46,20 @@ class LedgerResultCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 6, 0),
+            padding: EdgeInsets.fromLTRB(16, wide ? 2 : 8, 6, wide ? 2 : 0),
             child: Row(
               children: [
-                Expanded(child: Text(listing.title, style: text.titleMedium)),
+                Expanded(
+                  child: wide && listing.count > 1
+                      ? Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 12,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [heading, countLabel, total],
+                        )
+                      : heading,
+                ),
                 HyperIconAction(
                   tooltip: '查询原文与操作',
                   onPressed: onOriginal,
@@ -50,7 +68,7 @@ class LedgerResultCard extends StatelessWidget {
               ],
             ),
           ),
-          if (listing.count > 1)
+          if (!wide && listing.count > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Wrap(
@@ -58,13 +76,7 @@ class LedgerResultCard extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Text(
-                    shops == 0 ? count : '$count · $shops 家 · 实付降序',
-                    style: text.bodyMedium,
-                  ),
-                  _money(context, listing.cents, total: true),
-                ],
+                children: [countLabel, total],
               ),
             ),
           for (final (index, row) in listing.lines.indexed) ...[

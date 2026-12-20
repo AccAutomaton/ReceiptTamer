@@ -301,4 +301,49 @@ void main() {
       );
     });
   }
+
+  testWidgets('短横屏的三个快捷入口都能点，切换键盘和旋转不吞换行或草稿', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+    await open(tester, scale: 1.85);
+    final field = tester.widget<TextField>(input);
+    final controller = field.controller!;
+    expect(tester.getCenter(input).dy, lessThan(90));
+    for (final size in [const Size(548, 274), const Size(640, 320)]) {
+      tester.view.physicalSize = size;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetViewPadding);
+      await tester.pumpAndSettle();
+      for (final label in ['添加订单或发票', '写一段催票消息', '本月未关联订单']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(find.text(label)).dy,
+          lessThan(size.height - 84),
+        );
+      }
+    }
+    tester.view.resetPadding();
+    tester.view.resetViewPadding();
+    await tester.tap(input);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 238);
+    await tester.pumpAndSettle();
+    const first = '第一行\n第二行\n第三行';
+    await tester.enterText(input, first);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(input).dy, greaterThanOrEqualTo(0));
+    expect(tester.getBottomLeft(input).dy, lessThanOrEqualTo(82));
+    expect(controller.text, first);
+    expect(find.byTooltip('发送文字').hitTestable(), findsOneWidget);
+    tester.view.resetViewInsets();
+    tester.view.physicalSize = const Size(320, 640);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, first);
+    expect(tester.takeException(), isNull);
+    expect(chat.requests, isEmpty);
+  });
 }

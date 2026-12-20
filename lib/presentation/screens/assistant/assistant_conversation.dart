@@ -32,25 +32,6 @@ class AssistantWelcome extends StatelessWidget {
     final dark = AppPalette.isDark(context);
     final labelSize = MediaQuery.textScalerOf(context).scale(14);
 
-    Widget suggestion(
-      String label,
-      IconData icon,
-      Color color,
-      String prompt,
-    ) => HyperAction(
-      onPressed: () => onPrompt(prompt),
-      tone: HyperTone.secondary,
-      backgroundColor: dark
-          ? const Color(0xDB24242D)
-          : Colors.white.withValues(alpha: .88),
-      foregroundColor: colors.onSurface,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      minimumSize: const Size(48, 52),
-      radius: 26,
-      textStyle: theme.textTheme.bodyMedium,
-      icon: HyperIcon(icon, color: color, size: 21),
-      child: Text(label),
-    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final space = (constraints.maxHeight - bottomClearance).clamp(
@@ -60,6 +41,29 @@ class AssistantWelcome extends StatelessWidget {
         final tight = space < 420;
         final avatar = (space * .31).clamp(100.0, 196.0);
         final vertical = constraints.maxWidth < (labelSize * 7 + 56) * 2 + 10;
+
+        final landscape = constraints.maxWidth >= 500 && space < 300;
+        Widget fit(Widget child) =>
+            landscape ? FittedBox(fit: BoxFit.scaleDown, child: child) : child;
+        Widget suggestion(
+          String label,
+          IconData icon,
+          Color color,
+          String prompt,
+        ) => HyperAction(
+          onPressed: () => onPrompt(prompt),
+          tone: HyperTone.secondary,
+          backgroundColor: dark
+              ? const Color(0xDB24242D)
+              : Colors.white.withValues(alpha: .88),
+          foregroundColor: colors.onSurface,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          minimumSize: const Size(48, 52),
+          radius: 26,
+          textStyle: theme.textTheme.bodyMedium,
+          icon: HyperIcon(icon, color: color, size: 21),
+          child: fit(Text(label)),
+        );
         final write = suggestion(
           '写一段催票消息',
           Icons.edit_note_rounded,
@@ -72,6 +76,60 @@ class AssistantWelcome extends StatelessWidget {
           dark ? const Color(0xFF46DDC6) : const Color(0xFF008E7A),
           '本月未关联的有哪些',
         );
+
+        final greeting = Text(
+          '今天想做什么？',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w500,
+            fontSize: landscape ? 20 : 27,
+            letterSpacing: .1,
+          ),
+          textAlign: TextAlign.center,
+        );
+        final add = DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(32),
+            boxShadow: [
+              BoxShadow(
+                color: colors.primary.withValues(alpha: dark ? .08 : .16),
+                blurRadius: 20,
+                offset: const Offset(0, 7),
+                spreadRadius: -4,
+              ),
+            ],
+          ),
+          child: HyperAction(
+            onPressed: onPick,
+            radius: 32,
+            minimumSize: Size(48, landscape ? 52 : 61),
+            icon: const HyperIcon(Icons.note_add_outlined, size: 25),
+            textStyle: theme.textTheme.titleMedium?.copyWith(
+              fontSize: landscape ? 16 : 18,
+            ),
+            child: fit(const Text('添加订单或发票')),
+          ),
+        );
+        final privacy = Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            HyperIcon(
+              Icons.lock_outline_rounded,
+              size: 16,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: fit(
+                Text(
+                  '单据留本机，文字确认后发送',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
         return SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.only(bottom: bottomClearance),
@@ -80,89 +138,58 @@ class AssistantWelcome extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(height: tight ? 4 : 12),
-                AssistantAura(height: avatar),
-                const SizedBox(height: 12),
-                Text(
-                  '今天想做什么？',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 27,
-                    letterSpacing: .1,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: tight ? 20 : 36),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                if (landscape) ...[
+                  Row(
                     children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(32),
-                          boxShadow: [
-                            BoxShadow(
-                              color: colors.primary.withValues(
-                                alpha: dark ? .08 : .16,
-                              ),
-                              blurRadius: 20,
-                              offset: const Offset(0, 7),
-                              spreadRadius: -4,
-                            ),
-                          ],
-                        ),
-                        child: HyperAction(
-                          onPressed: onPick,
-                          radius: 32,
-                          minimumSize: const Size(48, 61),
-                          icon: const HyperIcon(
-                            Icons.note_add_outlined,
-                            size: 25,
-                          ),
-                          textStyle: theme.textTheme.titleMedium?.copyWith(
-                            fontSize: 18,
-                          ),
-                          child: const Text('添加订单或发票'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (vertical) ...[
-                        write,
-                        const SizedBox(height: 10),
-                        query,
-                      ] else
-                        Row(
-                          children: [
-                            Expanded(child: write),
-                            const SizedBox(width: 10),
-                            Expanded(child: query),
-                          ],
-                        ),
+                      AssistantAura(height: (space - 64).clamp(25.0, 50.0)),
+                      Expanded(child: fit(greeting)),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 2, child: privacy),
                     ],
                   ),
-                ),
-                SizedBox(height: tight ? 14 : 26),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    HyperIcon(
-                      Icons.lock_outline_rounded,
-                      size: 16,
-                      color: colors.onSurfaceVariant,
+                  SizedBox(height: space < 110 ? 4 : 8),
+                  Row(
+                    children: [
+                      Expanded(flex: 11, child: add),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 10, child: write),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 10, child: query),
+                    ],
+                  ),
+                ] else ...[
+                  SizedBox(height: tight ? 4 : 12),
+                  AssistantAura(height: avatar),
+                  const SizedBox(height: 12),
+                  greeting,
+                  SizedBox(height: tight ? 20 : 36),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        add,
+                        const SizedBox(height: 12),
+                        if (vertical) ...[
+                          write,
+                          const SizedBox(height: 10),
+                          query,
+                        ] else
+                          Row(
+                            children: [
+                              Expanded(child: write),
+                              const SizedBox(width: 10),
+                              Expanded(child: query),
+                            ],
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '单据留本机，文字确认后发送',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
+                  ),
+                  SizedBox(height: tight ? 14 : 26),
+
+                  privacy,
+                  const SizedBox(height: 14),
+                ],
               ],
             ),
           ),
@@ -182,10 +209,12 @@ class AssistantExchange extends StatelessWidget {
     required this.onFollow,
     required this.onOpen,
     this.answerKey,
+    this.wide = false,
   });
 
   final AssistantTurn turn;
   final Key? answerKey;
+  final bool wide;
   final VoidCallback onBefore;
   final VoidCallback? onAfter;
   final VoidCallback onReceipt;
@@ -297,7 +326,7 @@ class AssistantExchange extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Row(
-            key: answerKey,
+            key: wide && turn.listing != null ? null : answerKey,
             children: [
               const AssistantSymbol(size: 20),
               const SizedBox(width: 6),
@@ -322,6 +351,8 @@ class AssistantExchange extends StatelessWidget {
           // never trigger another request or navigate on the user's behalf.
           if (turn.listing case final listing?)
             LedgerResultCard(
+              key: wide ? answerKey : null,
+              wide: wide,
               listing: listing,
               onOpen: onOpen,
               onFollow: onFollow,

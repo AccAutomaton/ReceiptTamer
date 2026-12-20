@@ -22,6 +22,7 @@ import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layou
 import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
+import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
 import 'assistant_conversation.dart';
@@ -60,6 +61,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   final _answerStart = GlobalKey();
+  final _composerKey = GlobalKey();
   final _viewport = GlobalKey();
   int _scrollEpoch = 0;
   bool _revealAnswer = false;
@@ -214,8 +216,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final view = _viewport.currentContext?.findRenderObject();
     if (marker is! RenderBox || view is! RenderBox) return;
     final top = marker.localToGlobal(Offset.zero, ancestor: view).dy;
-    if (top < 28) {
-      _scroll.jumpTo((28 - top).clamp(0.0, _scroll.position.maxScrollExtent));
+    final inset = view.size.height < 300 ? 12.0 : 28.0;
+    if (top < inset) {
+      _scroll.jumpTo(
+        (inset - top).clamp(0.0, _scroll.position.maxScrollExtent),
+      );
     }
   }
 
@@ -515,7 +520,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _toLatest(revealAnswer: received);
   }
 
-  Widget _conversation(double bottomClearance) {
+  Widget _conversation(double bottomClearance, {bool wide = false}) {
     final turns = _session.turns;
     final pending = _session.pending != null;
     final problem = _session.problem;
@@ -556,6 +561,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             turn: turn,
             onBefore: () => _rewind(keep: i),
             answerKey: index == 1 ? _answerStart : null,
+            wide: wide,
             onAfter: i + 1 == turns.length ? null : () => _rewind(keep: i + 1),
             onReceipt: () => _rewind(batch: turn.batch),
             onFollow: _follow,
@@ -635,7 +641,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  Widget _header() {
+  Widget _header({bool compact = false}) {
     final scheme = Theme.of(context).colorScheme;
     final connected = _session.connectionId != null;
     final free = _session.pending == null;
@@ -651,9 +657,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
             onPressed: free ? () => _rewind() : null,
             icon: const HyperIcon(Icons.history_rounded),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: compact ? 6 : 10),
           Expanded(
             child: Center(
+              heightFactor: 1,
               child: Semantics(
                 label: caption,
                 value: connected ? '已连接' : '未连接',
@@ -666,8 +673,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   onPressed: _settings,
                   backgroundColor: surface,
                   foregroundColor: scheme.onSurface,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 9 : 18,
                     vertical: 10,
                   ),
                   radius: 24,
@@ -696,7 +703,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: compact ? 6 : 10),
           HyperIconAction(
             tooltip: '新对话',
             onPressed: free ? _reset : null,
@@ -710,7 +717,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _composer(bool compact) {
     final busy = _session.pending != null;
     final colors = Theme.of(context).colorScheme;
+    final lineStyle = Theme.of(
+      context,
+    ).textTheme.bodyLarge!.copyWith(height: 1.25);
+    final shortHint =
+        compact ||
+        MediaQuery.textScalerOf(context).scale(17) * 10 >
+            MediaQuery.sizeOf(context).width - 164;
+    final lineHeight =
+        (MediaQuery.textScalerOf(context).scale(lineStyle.fontSize!) * 1.25)
+            .ceilToDouble()
+            .clamp(20.0, 44.0);
     return ListenableBuilder(
+      key: _composerKey,
       listenable: _inputFocus,
       builder: (context, child) => AnimatedContainer(
         duration: AppMotion.adaptive(context, AppMotion.standard),
@@ -740,7 +759,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
         borderRadius: BorderRadius.circular(32),
         padding: const EdgeInsets.all(6),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: compact
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.end,
           children: [
             HyperIconAction(
               tooltip: '添加图片或 PDF',
@@ -749,28 +770,48 @@ class _AssistantScreenState extends State<AssistantScreen> {
               icon: const HyperIcon(Icons.add_rounded, size: 24),
             ),
             Expanded(
-              child: TextField(
-                key: const ValueKey('assistant_input'),
-                controller: _draft,
-                focusNode: _inputFocus,
-                minLines: 1,
-                maxLines: compact ? 1 : 4,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                readOnly: busy,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  hintText: _files.isEmpty ? '输入你的问题' : '可直接识别或输入问题',
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 12,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: compact ? lineHeight : double.infinity,
+                ),
+                child: TextField(
+                  key: const ValueKey('assistant_input'),
+                  controller: _draft,
+                  focusNode: _inputFocus,
+                  minLines: 1,
+                  // maxLines: 1 installs a formatter that strips pasted line breaks.
+                  maxLines: compact ? null : 4,
+                  style: compact ? lineStyle : null,
+                  strutStyle: compact
+                      ? StrutStyle.fromTextStyle(
+                          lineStyle,
+                          forceStrutHeight: true,
+                        )
+                      : null,
+                  textAlignVertical: TextAlignVertical.center,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  readOnly: busy,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    hintText: switch ((_files.isEmpty, shortHint)) {
+                      (true, true) => '输入问题',
+                      (true, false) => '输入你的问题',
+                      (false, true) => '识别或提问',
+                      (false, false) => '可直接识别或输入问题',
+                    },
+                    isDense: true,
+                    hintMaxLines: 1,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: compact ? 8 : 10,
+                      vertical: compact ? 0 : 12,
+                    ),
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
                   ),
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
                 ),
               ),
             ),
@@ -839,27 +880,71 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   child: LayoutBuilder(
                     builder: (context, constraints) => ListenableBuilder(
                       listenable: _updates,
-                      builder: (_, _) => Column(
-                        children: [
-                          if (constraints.maxHeight - inset > 178) _header(),
-                          Expanded(
-                            child: FloatingOverlayLayout(
-                              fadeTop:
-                                  _session.turns.isNotEmpty &&
-                                  constraints.maxHeight - inset > 220,
-                              wrapBottomInSurface: false,
-                              bottomSpacing: 12,
-                              navigationGap: gap,
-                              bottomMargin: EdgeInsets.only(bottom: inset),
-                              bottom: _composer(
-                                constraints.maxHeight - inset < 280,
-                              ),
-                              bodyBuilder: (_, padding) =>
-                                  _conversation(padding.bottom),
+                      builder: (_, _) {
+                        final height = constraints.maxHeight - inset;
+                        final inline =
+                            constraints.maxWidth >= 500 &&
+                            MediaQuery.sizeOf(context).height < 480;
+                        final tools = height > 178 || !ime;
+                        return Column(
+                          children: [
+                            if (inline)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight,
+                                ),
+                                child: Row(
+                                  children: [
+                                    if (tools) ...[
+                                      SizedBox(
+                                        width: constraints.maxWidth * .44,
+                                        child: _header(compact: true),
+                                      ),
+                                      const SizedBox(width: 12),
+                                    ],
+                                    Expanded(child: _composer(true)),
+                                  ],
+                                ),
+                              )
+                            else if (tools)
+                              _header(),
+                            Expanded(
+                              child: inline
+                                  ? Offstage(
+                                      offstage: ime && height < 120,
+                                      child: ScrollEdgeFog(
+                                        showBottom: false,
+                                        showTop: _session.turns.isNotEmpty,
+                                        fadeTopToTransparent: true,
+                                        topHeight: 12,
+                                        child: _conversation(
+                                          ime
+                                              ? 8
+                                              : GlassNavigationBar.scrollClearance(
+                                                  context,
+                                                ),
+                                          wide: true,
+                                        ),
+                                      ),
+                                    )
+                                  : FloatingOverlayLayout(
+                                      fadeTop:
+                                          _session.turns.isNotEmpty &&
+                                          height > 220,
+                                      wrapBottomInSurface: false,
+                                      bottomSpacing: 12,
+                                      navigationGap: gap,
+                                      bottomMargin: EdgeInsets.only(
+                                        bottom: inset,
+                                      ),
+                                      bottom: _composer(height < 280),
+                                      bodyBuilder: (_, padding) =>
+                                          _conversation(padding.bottom),
+                                    ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
