@@ -79,6 +79,57 @@ void main() {
     expect(dates.endDate, DateTime(2024, 3, 3));
   });
 
+  testWidgets('极矮横屏可跨六周月份选末日，旋转后仍停在当前月份', (tester) async {
+    final context = await _host(
+      tester,
+      textScale: 2,
+      size: const Size(480, 320),
+    );
+    final result = LedgerRangePicker.dates(
+      context,
+      initialStartDate: DateTime(2024, 8, 1),
+      initialEndDate: DateTime(2024, 8, 8),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1').hitTestable(), findsOneWidget);
+    expect(find.text('取消').hitTestable(), findsOneWidget);
+    await _tap(tester, find.text('31'));
+    await _tap(tester, find.byTooltip('下个月'));
+    await _tap(tester, find.text('30'));
+    expect(find.text('2024-09-30'), findsOneWidget);
+    expect(find.text('确定').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(320, 560);
+    await tester.pumpAndSettle();
+    expect(find.text('2024年09月'), findsOneWidget);
+    expect(find.text('31'), findsNothing);
+    await _tap(tester, find.text('确定'));
+    final dates = (await result)!;
+    expect(dates.startDate, DateTime(2024, 8, 31));
+    expect(dates.endDate, DateTime(2024, 9, 30));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('横屏月份选择不能确认倒序，取消不带出本次修改', (tester) async {
+    final context = await _host(
+      tester,
+      textScale: 2,
+      size: const Size(480, 320),
+    );
+    final answer = LedgerRangePicker.months(
+      context,
+      initialStartMonth: DateTime(2024),
+      initialEndMonth: DateTime(2024, 2),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('12月'));
+    expect(find.text('开始月份不能晚于结束月份'), findsOneWidget);
+    await _tap(tester, find.text('确定'));
+    expect(find.byType(LedgerRangePicker), findsOneWidget);
+    await _tap(tester, find.text('取消'));
+    expect(await answer, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('大字小屏可改动结束日期并只保留一天', (tester) async {
     final context = await _host(
       tester,

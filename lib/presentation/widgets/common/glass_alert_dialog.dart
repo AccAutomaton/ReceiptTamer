@@ -18,6 +18,7 @@ class GlassAlertDialog extends StatelessWidget {
     this.actionsPadding,
     this.insetPadding,
     this.shape,
+    this.maxWidth = 500,
     this.scrollable = false,
   });
 
@@ -29,6 +30,7 @@ class GlassAlertDialog extends StatelessWidget {
   final EdgeInsetsGeometry? actionsPadding;
   final EdgeInsets? insetPadding;
   final ShapeBorder? shape;
+  final double maxWidth;
   final bool scrollable;
 
   @override
@@ -97,7 +99,7 @@ class GlassAlertDialog extends StatelessWidget {
             vertical: shortScreen ? 6 : 12,
           ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: RepaintBoundary(
           child: GlassSurface(
             borderRadius: radius,

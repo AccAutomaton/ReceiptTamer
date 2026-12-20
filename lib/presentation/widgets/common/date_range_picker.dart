@@ -61,6 +61,7 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
   final _first = DateTime(2020);
   late final _last = _unit(DateTime.now());
   late final PageController _pages;
+  final _calendarKey = GlobalKey();
   late int _page;
   DateTime? _start;
   DateTime? _end;
@@ -174,31 +175,29 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
     final active = _editingStart == start;
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: active,
-        label: '$name，${value == null ? '未选择' : text}',
-        excludeSemantics: true,
+    return Semantics(
+      button: true,
+      selected: active,
+      label: '$name，${value == null ? '未选择' : text}',
+      excludeSemantics: true,
+      onTap: () => _focus(start),
+      child: HyperPress(
         onTap: () => _focus(start),
-        child: HyperPress(
-          onTap: () => _focus(start),
-          scale: .97,
-          borderRadius: BorderRadius.circular(18),
-          child: MiuixSurface(
-            cornerRadius: 18,
-            color: active ? primary.withValues(alpha: .12) : Colors.transparent,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              alignment: Alignment.center,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  text,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: active ? primary : theme.colorScheme.onSurface,
-                  ),
+        scale: .97,
+        borderRadius: BorderRadius.circular(18),
+        child: MiuixSurface(
+          cornerRadius: 18,
+          color: active ? primary.withValues(alpha: .12) : Colors.transparent,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                text,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: active ? primary : theme.colorScheme.onSurface,
                 ),
               ),
             ),
@@ -210,165 +209,267 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixDatePickerColors.defaultColors(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final pageLabel = _period(_page);
-    final columns = _monthly ? 3 : 7;
-    final rows = _monthly ? 4 : 6;
-    final height = math.max(_monthly ? 56.0 : 44.0, scaler.scale(16) * 1.6);
+    final size = MediaQuery.sizeOf(context);
+    final split = size.width >= 480 && size.height < 520;
+    final dense = split || size.height < 640;
+    final title = Text(_monthly ? '选择月份范围' : '选择日期范围');
+    final error = _reversed
+        ? Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                '开始月份不能晚于结束月份',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          )
+        : null;
+    final buttons = [
+      HyperAction(
+        tone: HyperTone.text,
+        onPressed: () => Navigator.pop(context),
+        padding: split ? const EdgeInsets.all(6) : null,
+        child: const Text('取消'),
+      ),
+      HyperAction(
+        onPressed: _complete && !_reversed ? _confirm : null,
+        padding: split ? const EdgeInsets.all(6) : null,
+        child: const Text('确定'),
+      ),
+    ];
+    if (split) {
+      return LayoutBuilder(
+        builder: (context, box) {
+          const inset = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+          const padding = EdgeInsets.all(8);
+          final height = (box.maxHeight - inset.vertical - padding.vertical)
+              .clamp(0.0, 440.0);
+          final width =
+              math.min(800.0, box.maxWidth - inset.horizontal) -
+              padding.horizontal;
+          return GlassAlertDialog(
+            maxWidth: 800,
+            insetPadding: inset,
+            contentPadding: padding,
+            content: SizedBox(
+              height: height,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: (width * .33).clamp(156.0, 250.0),
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.55,
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              primary: false,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Semantics(
+                                      header: true,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: DefaultTextStyle.merge(
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleLarge,
+                                          child: title,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  _endpoint(true),
+                                  _endpoint(false),
+                                  ?error,
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          HyperDialogActions(
+                            child: Row(
+                              children: [
+                                Expanded(child: buttons.first),
+                                const SizedBox(width: 6),
+                                Expanded(child: buttons.last),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: _calendar(context, dense: true, split: true)),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
     return GlassAlertDialog(
-      title: Text(_monthly ? '选择月份范围' : '选择日期范围'),
-      contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      title: title,
+      titlePadding: dense ? const EdgeInsets.fromLTRB(12, 10, 12, 0) : null,
+      contentPadding: EdgeInsets.fromLTRB(12, dense ? 6 : 12, 12, 0),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              _endpoint(true),
+              Expanded(child: _endpoint(true)),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6),
                 child: Text('—'),
               ),
-              _endpoint(false),
+              Expanded(child: _endpoint(false)),
             ],
           ),
-          if (_reversed)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  '开始月份不能晚于结束月份',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ),
-          const SizedBox(height: 10),
-          MiuixCard(
-            insideMargin: const EdgeInsets.all(8),
-            cornerRadius: 24,
+          ?error,
+          SizedBox(height: dense ? 6 : 10),
+          _calendar(context, dense: dense),
+        ],
+      ),
+      actions: buttons,
+    );
+  }
+
+  Widget _calendar(
+    BuildContext context, {
+    required bool dense,
+    bool split = false,
+  }) {
+    final colors = MiuixDatePickerColors.defaultColors(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final pageLabel = _period(_page);
+    final columns = _monthly ? 3 : 7;
+    final rowHeight = dense
+        ? (_monthly ? 50.0 : 40.0)
+        : math.max(_monthly ? 56.0 : 44.0, scaler.scale(16) * 1.6);
+    final pages = LayoutBuilder(
+      key: _calendarKey,
+      builder: (context, box) => PageView.builder(
+        controller: _pages,
+        itemCount: _index(_last) + 1,
+        onPageChanged: (v) => setState(() => _page = v),
+        itemBuilder: (context, page) {
+          final first = _period(page);
+          final days = DateUtils.getDaysInMonth(first.year, first.month);
+          final rows = _monthly ? 4 : (first.weekday - 1 + days + 6) ~/ 7;
+          final height = (box.maxHeight / rows).clamp(
+            split ? (_monthly ? 36.0 : 26.0) : rowHeight,
+            rowHeight,
+          );
+          return SingleChildScrollView(
+            primary: false,
             child: Column(
               children: [
-                Row(
-                  children: [
-                    HyperIconAction(
-                      tooltip: _monthly ? '上一年' : '上个月',
-                      onPressed: _page > 0 ? () => _move(_page - 1) : null,
-                      icon: const HyperIcon(Icons.chevron_left),
-                    ),
-                    Expanded(
-                      child: HyperPress(
-                        scale: .95,
-                        onTap: _jump,
-                        child: SizedBox(
-                          height: 48,
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _monthly
-                                        ? '${pageLabel.year}年'
-                                        : DateFormatter.formatYearMonth(
-                                            pageLabel,
-                                          ),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                  const HyperIcon(
-                                    Icons.keyboard_arrow_down,
-                                    size: 20,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    HyperIconAction(
-                      tooltip: _monthly ? '下一年' : '下个月',
-                      onPressed: _page < _index(_last)
-                          ? () => _move(_page + 1)
-                          : null,
-                      icon: const HyperIcon(Icons.chevron_right),
-                    ),
-                  ],
-                ),
-                if (!_monthly)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                for (var r = 0; r < rows; r++)
+                  SizedBox(
+                    height: height,
                     child: Row(
                       children: [
-                        for (var i = 0; i < 7; i++)
+                        for (var c = 0; c < columns; c++)
                           Expanded(
-                            child: Center(
-                              child: Text(
-                                '一二三四五六日'[i],
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: i > 4
-                                      ? colors.weekendWeekdayColor
-                                      : colors.weekdayColor,
-                                ),
-                              ),
-                            ),
+                            child: _cell(first, r * columns + c, colors),
                           ),
                       ],
                     ),
                   ),
-                SizedBox(
-                  height: height * rows,
-                  child: PageView.builder(
-                    controller: _pages,
-                    itemCount: _index(_last) + 1,
-                    onPageChanged: (v) => setState(() => _page = v),
-                    itemBuilder: (context, page) {
-                      final first = _period(page);
-                      return Column(
-                        children: [
-                          for (var r = 0; r < rows; r++)
-                            SizedBox(
-                              height: height,
-                              child: Row(
-                                children: [
-                                  for (var c = 0; c < columns; c++)
-                                    Expanded(
-                                      child: _cell(
-                                        first,
-                                        r * columns + c,
-                                        colors,
-                                      ),
-                                    ),
-                                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: dense ? 1.45 : double.infinity,
+      child: MiuixCard(
+        insideMargin: EdgeInsets.all(dense ? 4 : 8),
+        cornerRadius: 24,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                HyperIconAction(
+                  tooltip: _monthly ? '上一年' : '上个月',
+                  onPressed: _page > 0 ? () => _move(_page - 1) : null,
+                  icon: const HyperIcon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: HyperPress(
+                    scale: .95,
+                    onTap: _jump,
+                    child: SizedBox(
+                      height: 48,
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _monthly
+                                    ? '${pageLabel.year}年'
+                                    : DateFormatter.formatYearMonth(pageLabel),
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
-                            ),
-                        ],
-                      );
-                    },
+                              const HyperIcon(
+                                Icons.keyboard_arrow_down,
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
+                ),
+                HyperIconAction(
+                  tooltip: _monthly ? '下一年' : '下个月',
+                  onPressed: _page < _index(_last)
+                      ? () => _move(_page + 1)
+                      : null,
+                  icon: const HyperIcon(Icons.chevron_right),
                 ),
               ],
             ),
-          ),
-        ],
+            if (!_monthly)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: dense ? 2 : 8),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < 7; i++)
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            '一二三四五六日'[i],
+                            style: TextStyle(
+                              fontSize: dense ? 12 : 13,
+                              color: i > 4
+                                  ? colors.weekendWeekdayColor
+                                  : colors.weekdayColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (split)
+              Expanded(child: pages)
+            else
+              SizedBox(height: rowHeight * (_monthly ? 4 : 6), child: pages),
+          ],
+        ),
       ),
-      actions: [
-        HyperAction(
-          tone: HyperTone.text,
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        HyperAction(
-          onPressed: _complete && !_reversed ? _confirm : null,
-          child: const Text('确定'),
-        ),
-      ],
     );
   }
 
@@ -399,6 +500,14 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
         : DateFormatter.formatDisplayWithWeekday(unit);
     const radius = MiuixDatePickerDefaults.cellCornerRadius;
     final select = enabled ? () => _pick(unit) : null;
+    const cap = Radius.circular(24);
+    final beginsRow = _monthly
+        ? index % 3 == 0
+        : index % 7 == 0 || unit.day == 1;
+    final endsRow = _monthly
+        ? index % 3 == 2
+        : index % 7 == 6 ||
+              unit.day == DateUtils.getDaysInMonth(unit.year, unit.month);
     return Semantics(
       label: label,
       selected: endpoint || within,
@@ -406,28 +515,37 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
       enabled: enabled,
       onTap: select,
       excludeSemantics: true,
-      child: HyperPress(
-        onTap: select,
-        scale: .91,
-        borderRadius: BorderRadius.circular(radius),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (within && _start != _end)
-              Positioned.fill(
-                top: 5,
-                bottom: 5,
-                child: FractionallySizedBox(
-                  widthFactor: endpoint ? 0.5 : 1,
-                  alignment: unit == _start
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: ColoredBox(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (within &&
+              _start != _end &&
+              !(unit == _start && endsRow) &&
+              !(unit == _end && beginsRow))
+            Positioned.fill(
+              top: 3,
+              bottom: 3,
+              child: FractionallySizedBox(
+                widthFactor: endpoint ? 0.5 : 1,
+                alignment: unit == _start
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
                     color: colors.selectedDayColor.withValues(alpha: .11),
+                    borderRadius: BorderRadius.horizontal(
+                      left: beginsRow ? cap : Radius.zero,
+                      right: endsRow ? cap : Radius.zero,
+                    ),
                   ),
                 ),
               ),
-            Padding(
+            ),
+          HyperPress(
+            onTap: select,
+            scale: .91,
+            borderRadius: BorderRadius.circular(radius),
+            child: Padding(
               padding: const EdgeInsets.all(2),
               child: MiuixSurface(
                 cornerRadius: radius,
@@ -436,24 +554,28 @@ class _LedgerRangePickerState extends State<LedgerRangePicker> {
                     ? Border.all(color: colors.todayBorderColor)
                     : null,
                 child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      _monthly ? '${unit.month}月' : '${unit.day}',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: endpoint
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: ink,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _monthly ? '${unit.month}月' : '${unit.day}',
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 1.15,
+                          fontWeight: endpoint
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: ink,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
