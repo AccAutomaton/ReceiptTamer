@@ -561,4 +561,76 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('等用户确认'), findsNothing);
   });
+
+  for (final legacy in [true, false]) {
+    testWidgets('${legacy ? "旧回执补读单笔" : "合开回执快照"}展示真实开票方与各店名，可打开原单据', (
+      tester,
+    ) async {
+      var reads = 0;
+      final entry = ChatEntry(8, DateTime(2026), 'tool', '已关联', {
+        'tool': 'link_orders',
+        'result': {
+          'invoice_id': 62,
+          'invoice_cents': 4080,
+          'order_ids': legacy ? [164] : [164, 165],
+          'names': legacy ? ['南街店'] : ['南街店', '北街店'],
+          'paid_cents': legacy ? 4080 : 4380,
+          if (!legacy) ...{
+            'seller_name': '禾田餐饮有限公司',
+            'order_cents': [2130, 2250],
+          },
+        },
+      }, 'receipt');
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(
+              body: ChatMessage(
+                entry: entry,
+                onFile: (_) {},
+                onRollback: () {},
+                invoiceSeller: (id) async {
+                  reads++;
+                  expect(id, 62);
+                  return '禾田餐饮有限公司';
+                },
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/:type/:id',
+            builder: (_, s) => Scaffold(body: Text(s.uri.path)),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: router, theme: AppTheme.lightTheme),
+      );
+      await tester.pumpAndSettle();
+      expect(reads, 0);
+      final label = legacy ? '已关联 1 笔订单' : '已关联 2 笔订单';
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(reads, legacy ? 1 : 0);
+      expect(find.text('发票 #62'), findsOneWidget);
+      expect(find.text('禾田餐饮有限公司'), findsOneWidget);
+      expect(find.text('南街店'), findsWidgets);
+      if (!legacy) {
+        expect(find.text('北街店'), findsOneWidget);
+        expect(find.text('¥22.50'), findsOneWidget);
+      }
+      await tester.tap(find.text('发票 #62'));
+      await tester.pumpAndSettle();
+      expect(find.text('/invoices/62'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('订单 #164'));
+      await tester.pumpAndSettle();
+      expect(find.text('/orders/164'), findsOneWidget);
+    });
+  }
 }

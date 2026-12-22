@@ -93,6 +93,7 @@ class ChatToolCard extends StatelessWidget {
     );
     return AppCard(
       margin: EdgeInsets.zero,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -119,7 +120,11 @@ class ChatToolCard extends StatelessWidget {
           if (name != null && name!.isNotEmpty)
             MerchantName(
               name!,
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                height: 1.35,
+                letterSpacing: 0,
+                fontWeight: FontWeight.w500,
+              ),
               maxLines: 2,
             ),
           for (final detail in details) Text(detail, style: muted),
@@ -221,12 +226,19 @@ class ChatReceiptCard extends StatelessWidget {
 }
 
 class LedgerChangeMessage extends StatelessWidget {
-  const LedgerChangeMessage({super.key, required this.entry, this.onRollback});
+  const LedgerChangeMessage({
+    super.key,
+    required this.entry,
+    this.onRollback,
+    this.invoiceSeller,
+  });
   final ChatEntry entry;
+  final Future<String?> Function(int)? invoiceSeller;
   final VoidCallback? onRollback;
 
   Widget _relation(BuildContext context, ChatData result, List ids) {
     final invoice = result['invoice_id'];
+    final amounts = result['order_cents'] as List? ?? const [];
     final names = (result['names'] as List? ?? const [])
         .whereType<String>()
         .toList();
@@ -246,22 +258,40 @@ class LedgerChangeMessage extends StatelessWidget {
           if (result['paid_cents'] case num paid) '实付 ${chatAmount(paid)}',
         ].join(' · '),
       ],
-      onTap: () => showChatCards(
-        context,
-        title: '$action · ${ids.length} 笔订单',
-        count: ids.length + 1,
-        itemBuilder: (i, open) => ChatReceiptCard(
-          invoice: i == 0,
-          open: open,
-          record: i == 0
-              ? {'id': invoice, 'amount_cents': result['invoice_cents']}
-              : {
-                  'id': ids[i - 1],
-                  if (i <= names.length) 'name': names[i - 1],
-                  if (ids.length == 1) 'amount_cents': result['paid_cents'],
-                },
-        ),
-      ),
+      onTap: () async {
+        var seller = (result['seller_name'] as String?)?.trim();
+        if ((seller == null || seller.isEmpty) && invoice is int) {
+          try {
+            seller = (await invoiceSeller?.call(invoice))?.trim();
+          } catch (_) {
+            // The ledger may have been replaced since the card was drawn.
+          }
+        }
+        if (!context.mounted) return;
+        await showChatCards(
+          context,
+          title: '$action · ${ids.length} 笔订单',
+          count: ids.length + 1,
+          itemBuilder: (i, open) => ChatReceiptCard(
+            invoice: i == 0,
+            open: open,
+            record: i == 0
+                ? {
+                    'id': invoice,
+                    'amount_cents': result['invoice_cents'],
+                    'name': seller == null || seller.isEmpty ? '开票方未知' : seller,
+                  }
+                : {
+                    'id': ids[i - 1],
+                    if (i <= names.length) 'name': names[i - 1],
+                    if (i <= amounts.length)
+                      'amount_cents': amounts[i - 1]
+                    else if (ids.length == 1)
+                      'amount_cents': result['paid_cents'],
+                  },
+          ),
+        );
+      },
     );
   }
 

@@ -93,7 +93,9 @@ class _LedgerGrader extends CodeGrader {
       ),
       Assertion(
         description: '实付与票面分别保存',
-        passed: data['paid'] == 5980 && (!link || data['invoice'] == 5680),
+        passed:
+            data['paid'] == 5980 &&
+            (!link || data['invoice'] == 5680 && data['seller'] == '禾田餐饮'),
       ),
       Assertion(
         description: '只有已提交的关联可以回滚',
@@ -267,6 +269,7 @@ class _Run implements AgentHarnessSession {
           .join(','),
       'paid': receipts.first.data['result']['total_cents'],
       'invoice': writes.firstOrNull?.data['result']['invoice_cents'],
+      'seller': writes.firstOrNull?.data['result']['seller_name'],
     };
     if (writes.isNotEmpty) await history.rewind(writes.single, tail.id);
     data['restored'] =

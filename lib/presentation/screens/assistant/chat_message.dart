@@ -54,11 +54,13 @@ class ChatMessage extends StatelessWidget {
     required this.entry,
     this.bottomClearance = 0,
     this.onRollback,
+    this.invoiceSeller,
     this.onAllResults,
     required this.onFile,
     this.onRetry,
   });
   final ChatEntry entry;
+  final Future<String?> Function(int)? invoiceSeller;
   final double bottomClearance;
   final VoidCallback? onRollback, onRetry;
   final ValueChanged<ChatData> onFile;
@@ -74,7 +76,11 @@ class ChatMessage extends StatelessWidget {
     if (entry.boundary) return ChatDivider(entry.body);
     if (entry.isTool) {
       if (entry.hasLedgerChange) {
-        return LedgerChangeMessage(entry: entry, onRollback: onRollback);
+        return LedgerChangeMessage(
+          entry: entry,
+          onRollback: onRollback,
+          invoiceSeller: invoiceSeller,
+        );
       }
       if (entry.data['tool'] == 'show_widget' &&
           entry.data['result']?['displayed'] == true) {

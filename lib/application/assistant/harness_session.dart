@@ -111,6 +111,19 @@ class HarnessSession extends ChangeNotifier {
 
   Future<List<DateTime>> days() => _history.days();
 
+  /// Historical association receipts predate seller_name. Resolve only when
+  /// opened, without mutating the original receipt or contacting the model.
+  Future<String?> invoiceSeller(int id) => _history.run((db) async {
+    final rows = await db.query(
+      'invoices',
+      columns: ['seller_name'],
+      where: 'id=?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.firstOrNull?['seller_name'] as String?;
+  });
+
   /// Reuse the original filters without sending a turn or appending a tool call.
   Future<ChatData> allResults(ChatEntry entry) {
     final bill = switch (entry.data['tool']) {

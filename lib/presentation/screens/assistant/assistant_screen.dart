@@ -481,6 +481,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   else
                     ChatMessage(
                       entry: entry,
+                      invoiceSeller: _session.invoiceSeller,
                       bottomClearance: padding + 8,
                       onFile: _preview,
                       onAllResults: _session.allResults,

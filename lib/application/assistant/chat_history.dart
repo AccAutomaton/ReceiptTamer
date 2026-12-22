@@ -405,7 +405,9 @@ class ChatHistory {
           whereArgs: [invoice],
         );
         if (bills.isEmpty) throw const JournalConflict('发票不存在');
+        final bill = Invoice.fromJson(bills.single);
         final names = <String>[];
+        final amounts = <int>[];
         int cents = 0;
         for (final id in orders) {
           final matches = await tx.query(
@@ -416,7 +418,8 @@ class ChatHistory {
           if (matches.isEmpty) throw JournalConflict('订单 #$id 不存在');
           final order = Order.fromJson(matches.single);
           names.add(order.shopName);
-          cents += (order.amount * 100).round();
+          amounts.add((order.amount * 100).round());
+          cents += amounts.last;
           if (unlink) {
             if (await tx.delete(
                   _links,
@@ -442,9 +445,10 @@ class ChatHistory {
           'invoice_id': invoice,
           'order_ids': orders,
           'names': names,
+          'order_cents': amounts,
+          'seller_name': bill.sellerName,
           'paid_cents': cents,
-          'invoice_cents': (Invoice.fromJson(bills.single).totalAmount * 100)
-              .round(),
+          'invoice_cents': (bill.totalAmount * 100).round(),
         };
         return (
           '发票 #$invoice 已${unlink ? '解除关联' : '关联'} ${orders.length} 笔订单',
