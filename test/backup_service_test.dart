@@ -446,6 +446,10 @@ void main() {
         final restored = await liveDatabase.open();
         expect(await restored.getVersion(), AppConstants.databaseVersion);
         expect(await AssistantSchema.identity(restored), isNot(previous));
+        expect(
+          (await restored.query('assistant_runtime')).single['snapshot'],
+          isNull,
+        );
         expect(LedgerCoordinator.generation, generation + 1);
         expect(
           await restored.rawQuery(
@@ -518,6 +522,10 @@ void main() {
         );
         expect(failed.success, isFalse);
         expect(await AssistantSchema.identity(db), previous);
+        expect(
+          (await db.query('assistant_runtime')).single['snapshot'],
+          'SECRET_AGENT_STATE',
+        );
         expect(await _count(db, 'assistant_journal'), 1);
         expect(LedgerCoordinator.generation, generation);
         expect(await link.route(), '/orders/1');
@@ -528,6 +536,10 @@ void main() {
         );
         expect(result.success, isTrue, reason: result.errorMessage);
         expect(await AssistantSchema.identity(db), isNot(previous));
+        expect(
+          (await db.query('assistant_runtime')).single['snapshot'],
+          isNull,
+        );
         expect(await _count(db, 'assistant_journal'), 0);
         expect(await _count(db, 'assistant_versions'), 0);
         for (final table in [
@@ -1318,6 +1330,7 @@ Future<void> _writeStandaloneBackup(
 }
 
 Future<void> _addPrivateReceipt(Database db) async {
+  await db.update('assistant_runtime', {'snapshot': 'SECRET_AGENT_STATE'});
   await db.insert('assistant_save', {'id': 1});
   await db.insert('assistant_pending_links', {
     'batch': 'SECRET_PENDING',

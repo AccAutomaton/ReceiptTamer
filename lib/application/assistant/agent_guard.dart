@@ -49,7 +49,8 @@ bool _matches(Object? schema, Object? value) {
 }
 
 class _TurnGuard extends core.AgentHook {
-  _TurnGuard(this.owner, this.id, this.token, this.images);
+  _TurnGuard(this.owner, this.id, this.token, this.images, this.isCurrent);
+  final Future<bool> Function()? isCurrent;
   final ReceiptAgent owner;
   final String id;
   final CancelToken token;
@@ -82,6 +83,7 @@ class _TurnGuard extends core.AgentHook {
       executable: (Map<String, dynamic> args) {
         final next = _tail.then((_) async {
           if (token.isCancelled ||
+              await isCurrent?.call() == false ||
               (await owner._adapter.account()).connectionId != id ||
               token.isCancelled) {
             throw _cancelled;
@@ -102,8 +104,10 @@ class _TurnGuard extends core.AgentHook {
   }
 
   @override
-  core.ModelCallHookResult beforeModelCall(core.ModelCallHookContext context) {
-    if (token.isCancelled) {
+  Future<core.ModelCallHookResult> beforeModelCall(
+    core.ModelCallHookContext context,
+  ) async {
+    if (token.isCancelled || await isCurrent?.call() == false) {
       return const core.ModelCallHookResult.abort(error: _cancelled);
     }
     if (++_requests > owner.maxRequests) {
@@ -220,4 +224,16 @@ class _TurnGuard extends core.AgentHook {
     }
     return core.ToolResultHookResult.proceed(result: context.result);
   }
+
+  // The final reply must be committed to the timeline before its cursor can
+  // be saved. The SDK's finally callback also runs on failure and cancellation.
+  @override
+  core.StatePersistenceHookResult beforePersistState(
+    core.StatePersistenceHookContext context,
+  ) =>
+      token.isCancelled ||
+          context.runError != null ||
+          context.reason == 'finally'
+      ? const core.StatePersistenceHookResult.skip()
+      : const core.StatePersistenceHookResult.proceed();
 }

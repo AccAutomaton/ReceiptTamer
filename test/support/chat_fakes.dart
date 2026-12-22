@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:receipt_tamer/application/assistant/journal.dart';
@@ -6,6 +7,8 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 class MemoryChat extends ChatHistory {
   MemoryChat([this.seed = const []]) : super(AssistantJournal());
   final List<ChatEntry> seed;
+  @override
+  Future<ChatAgentStorage?> agentStorage() async => null;
   late final rows = [...seed];
   final reads = <({int? before, DateTime? day})>[];
   DateTime _day(ChatEntry row) =>
@@ -84,6 +87,19 @@ class ChatModel extends DeepSeekAdapter {
 
   final requests = <List<Map<String, Object?>>>[];
   final replies = <ChatData>[];
+  void batch(List<(String, ChatData)> calls) {
+    replies.add({
+      'tool_calls': [
+        for (final (i, (name, args)) in calls.indexed)
+          {
+            'type': 'function',
+            'id': 'call_${requests.length}_$i',
+            'function': {'name': name, 'arguments': jsonEncode(args)},
+          },
+      ],
+    });
+  }
+
   @override
   Future<DeepSeekAccount> account() async =>
       DeepSeekAccount(connectionId: connection, provider: provider);

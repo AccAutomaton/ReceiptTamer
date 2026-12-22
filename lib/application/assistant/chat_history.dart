@@ -57,8 +57,14 @@ class ChatHistory {
 
   static const pageSize = 30;
 
+  /// A transient presentation-only history may not have a persistent ledger.
+  Future<ChatAgentStorage?> agentStorage() => ChatAgentStorage.open(this);
+
   /// IDs keep the cursor stable when new messages arrive during scrolling.
   Future<List<ChatEntry>> load({int? before, DateTime? day}) => run((db) async {
+    if (before == null && day == null) {
+      await ChatAgentStorage.recover(this, db);
+    }
     final conditions = <String>[];
     final args = <int>[];
     if (before != null) {
@@ -106,23 +112,29 @@ class ChatHistory {
 
   /// A summary can leave recent turns whose IDs precede the summary row.
   Future<List<ChatEntry>> context() => run((db) async {
+    final floor = await ChatAgentStorage.floor(db);
     final boundaries = await db.query(
       _timeline,
-      where: "kind IN ('clear', 'summary')",
+      where: "kind='summary' AND id>?",
+      whereArgs: [floor],
       orderBy: 'id DESC',
       limit: 1,
     );
     final boundary = boundaries.isEmpty
         ? null
         : ChatEntry.fromRow(boundaries.single);
-    final summary = boundary?.kind == 'summary' ? boundary : null;
-    final through = summary == null
-        ? boundary?.id ?? 0
-        : summary.data['through'] as int;
+    final through = boundary?.data['through'];
+    final summary =
+        through is int &&
+            through >= floor &&
+            through < boundary!.id &&
+            boundary.data['summary'] is String
+        ? boundary
+        : null;
     final rows = await db.query(
       _timeline,
-      where: "id > ? AND kind NOT IN ('clear', 'summary', 'error')",
-      whereArgs: [through],
+      where: "id > ? AND kind NOT IN ('clear', 'summary')",
+      whereArgs: [summary == null ? floor : through],
       orderBy: 'id',
     );
     return [?summary, ...rows.map(ChatEntry.fromRow)];
@@ -134,11 +146,8 @@ class ChatHistory {
     final rows = await db.query(
       _timeline,
       columns: ['data'],
-      where:
-          '''kind = 'user' AND id > COALESCE(
-        (SELECT MAX(id) FROM $_timeline WHERE kind = 'clear'), 0
-      ) AND instr(data, ?) > 0''',
-      whereArgs: ['"file_id":"$id"'],
+      where: "kind = 'user' AND id > ? AND instr(data, ?) > 0",
+      whereArgs: [await ChatAgentStorage.floor(db), '"file_id":"$id"'],
       limit: 1,
     );
     if (rows.isEmpty) return null;
@@ -259,7 +268,14 @@ class ChatHistory {
     String kind,
     String body, [
     ChatData data = const {},
-  ]) => run((db) => _insert(db, kind, body, data));
+  ]) => run((db) async {
+    if (kind != 'clear') return _insert(db, kind, body, data);
+    return db.transaction((tx) async {
+      final marker = await _insert(tx, kind, body, data);
+      await ChatAgentStorage.invalidate(tx, floor: marker.id);
+      return marker;
+    });
+  });
 
   Future<ChatEntry> _receipt(
     Transaction tx,
@@ -535,10 +551,12 @@ class ChatHistory {
 
     final turn = changes.firstWhere((e) => e.batch == point.batch).turn;
     Future<void> truncate(Transaction tx) async {
+      final floor = await ChatAgentStorage.floor(tx);
       if (await tx.delete(_timeline, where: 'id>=?', whereArgs: [point.id]) !=
           tail.length) {
         throw _stale;
       }
+      await ChatAgentStorage.invalidate(tx, floor: floor);
       // Preserve the visible request and its attachments, but retire the
       // instruction atomically so a later question cannot replay this write.
       final rows = await tx.query(

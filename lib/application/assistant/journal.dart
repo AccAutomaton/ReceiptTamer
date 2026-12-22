@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -25,6 +26,7 @@ part 'journal_automation.dart';
 part 'journal_files.dart';
 part 'journal_replay.dart';
 part 'chat_history.dart';
+part 'agent_storage.dart';
 
 class JournalConflict implements Exception {
   const JournalConflict(this.message);

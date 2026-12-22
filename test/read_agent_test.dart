@@ -4,6 +4,9 @@ import 'dart:typed_data';
 
 import 'package:dart_agent_core/dart_agent_core.dart'
     show
+        UserMessage,
+        ModelMessage,
+        LLMMessage,
         AgentController,
         AfterCallLLMEvent,
         PlanChangedEvent,
@@ -64,6 +67,11 @@ void main() {
     {'role': 'assistant', 'content': '有两笔。'},
     {'role': 'user', 'content': '再按今日查询'},
   ];
+  List<LLMMessage> input() => [
+    UserMessage.text(messages[1]['content']!),
+    ModelMessage(model: 'deepseek-flash', textOutput: messages[2]['content']),
+    UserMessage.text(messages[3]['content']!),
+  ];
   late DeepSeekFixture fx;
   late String id;
   late Completer<void> stop;
@@ -74,7 +82,8 @@ void main() {
   Future<String> run({List<Tool>? tools}) =>
       ReceiptAgent(fx.adapter, maxRequests: 4, maxCalls: 6).run(
         connectionId: id,
-        messages: messages,
+        input: input(),
+        system: [messages.first['content']!],
         cancelSignal: stop.future,
         tools: tools ?? [tool],
       );
@@ -200,7 +209,8 @@ void main() {
     addTearDown(controller.close);
     Future<String> withPlan() => ReceiptAgent(fx.adapter).run(
       connectionId: id,
-      messages: messages,
+      input: input(),
+      system: [messages.first['content']!],
       cancelSignal: stop.future,
       tools: [tool],
       controller: controller,

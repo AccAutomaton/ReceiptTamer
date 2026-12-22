@@ -242,9 +242,7 @@ class _Run implements AgentHarnessSession {
     final reply = await ReceiptAgent(fx.adapter).run(
       connectionId: id,
       tools: tools.tools,
-      messages: [
-        {'role': 'user', 'content': task.description},
-      ],
+      input: [core.UserMessage.text(task.description)],
       controller: context.controller,
       decorateClient: (client) => record == null
           ? context.llmClient

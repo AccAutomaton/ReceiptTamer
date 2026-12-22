@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:logging/logging.dart' as logging;
-import 'package:uuid/uuid.dart';
 
 import '../../data/services/deepseek_adapter.dart';
 
@@ -25,7 +24,11 @@ class ReceiptAgent {
 
   Future<String> run({
     required String connectionId,
-    required List<Map<String, String>> messages,
+    required List<core.LLMMessage> input,
+    List<String> system = const [],
+    core.AgentState? state,
+    Future<void> Function(core.AgentState)? checkpoint,
+    Future<bool> Function()? isCurrent,
     required Future<void> cancelSignal,
     required List<core.Tool> tools,
     core.PlanMode? planMode,
@@ -34,8 +37,8 @@ class ReceiptAgent {
     core.LLMClient Function(core.LLMClient)? decorateClient,
   }) async {
     if (connectionId.isEmpty ||
-        messages.isEmpty ||
-        messages.last['role'] != 'user') {
+        input.isEmpty ||
+        input.last is! core.UserMessage) {
       throw _invalid;
     }
     final account = await _adapter.account();
@@ -43,23 +46,6 @@ class ReceiptAgent {
       throw const DeepSeekException('模型已切换，请重新发送。');
     }
     final model = account.provider.model;
-    final input = <core.LLMMessage>[];
-    final system = <String>[];
-    for (final message in messages) {
-      final text = message['content'];
-      if (text == null || text.trim().isEmpty) throw _invalid;
-      switch (message['role']) {
-        case 'system' when input.isEmpty:
-          system.add(text);
-        case 'user':
-          input.add(core.UserMessage.text(text));
-        case 'assistant':
-          input.add(core.ModelMessage(model: model, textOutput: text));
-        default:
-          throw _invalid;
-      }
-    }
-
     // dart_agent_core 3.0 logs raw model output and tool arguments at INFO.
     // Turn off the SDK's named loggers before constructing it, not the app's
     // root logger. Do not re-enable them while another run could be active.
@@ -80,14 +66,15 @@ class ReceiptAgent {
       account.provider,
       cancelSignal,
     );
-    final guard = _TurnGuard(this, connectionId, token, images);
-    final state = core.AgentState(sessionId: const Uuid().v4());
+    final guard = _TurnGuard(this, connectionId, token, images, isCurrent);
+    state ??= core.AgentState.empty();
     final agent = core.StatefulAgent(
       name: 'ReceiptTamer',
       client: decorateClient?.call(client) ?? client,
       controller: controller,
       state: state,
       systemPrompts: system,
+      autoSaveStateFunc: checkpoint,
       modelConfig: core.ModelConfig(model: model),
       withGeneralPrinciples: false,
       disableSubAgents: true,

@@ -1,0 +1,313 @@
+part of 'journal.dart';
+
+/// One replaceable native snapshot per ledger and context generation. The
+/// timeline + journal remain authoritative, including inside a tool batch.
+class ChatAgentStorage implements core.StateStorage {
+  ChatAgentStorage._(this.history, ChatData row)
+    : sessionId = '${row['ledger']}:${row['generation']}',
+      _ledger = row['ledger'],
+      _generation = row['generation'],
+      _revision = row['revision'],
+      _cursor = row['tail'],
+      _turn = row['turn_id'];
+
+  final ChatHistory history;
+  final String sessionId, _ledger;
+  final int _generation;
+  int _revision, _cursor, _turn;
+  static const _format = 'receipt/1 dart_agent_core/3.0.0';
+  static const _table = 'assistant_runtime';
+  static final _process = const Uuid().v4();
+  static const _matches = '''id=1 AND generation=? AND revision=? AND
+    (SELECT ledger FROM assistant_state)=?''';
+  List<Object> get _args => [_generation, _revision, _ledger];
+
+  static Future<ChatAgentStorage> open(ChatHistory history) =>
+      history.run((db) async {
+        final row = (await db.rawQuery('''SELECT ledger, generation, r.revision,
+      turn_id, COALESCE((SELECT MAX(id) FROM $_timeline),0) AS tail
+      FROM $_table r JOIN assistant_state s ON r.id=s.id''')).single;
+        return ChatAgentStorage._(history, row);
+      });
+
+  static Future<int> floor(DatabaseExecutor db) async => Sqflite.firstIntValue(
+    await db.rawQuery("""SELECT MAX(floor_id, COALESCE(
+      (SELECT MAX(id) FROM $_timeline WHERE kind='clear'),0)) FROM $_table"""),
+  )!;
+
+  static Future<void> invalidate(
+    DatabaseExecutor db, {
+    required int floor,
+  }) async {
+    await db.rawUpdate(
+      """UPDATE $_table SET generation=generation+1,
+      floor_id=MAX(floor_id,?), revision=revision+1, snapshot=NULL, format=NULL,
+      cursor=0, status='idle', owner=NULL, turn_id=0""",
+      [floor],
+    );
+  }
+
+  /// A different process can only report an interruption. A new model request
+  /// requires a new user message, even if the last saved batch was incomplete.
+  static Future<void> recover(ChatHistory history, Database db) async {
+    const orphan = "status='running' AND (owner IS NULL OR owner<>?)";
+    if ((await db.query(
+      _table,
+      columns: ['id'],
+      where: orphan,
+      whereArgs: [_process],
+    )).isEmpty) {
+      return;
+    }
+    await db.transaction((tx) async {
+      final changed = await tx.rawUpdate(
+        """UPDATE $_table SET status='interrupted',
+          revision=revision+1, owner=NULL WHERE $orphan""",
+        [_process],
+      );
+      if (changed == 1) {
+        await history._insert(tx, 'error', '上次处理已中断，已完成的操作已保留', const {});
+      }
+    });
+  }
+
+  @override
+  Future<bool> exist(String sessionId) async {
+    if (sessionId != this.sessionId) return false;
+    return history.run(
+      (db) async => (await db.query(
+        _table,
+        columns: ['id'],
+        where:
+            "$_matches AND format=? AND cursor=? AND snapshot IS NOT NULL AND status='complete'",
+        whereArgs: [..._args, _format, _cursor],
+      )).isNotEmpty,
+    );
+  }
+
+  @override
+  Future<void> delete(String sessionId) async {
+    if (sessionId != this.sessionId) return;
+    final count = await history.run(
+      (db) => db.rawUpdate(
+        'UPDATE $_table SET revision=revision+1, format=NULL, snapshot=NULL, cursor=0 WHERE $_matches',
+        _args,
+      ),
+    );
+    if (count == 1) _revision++;
+  }
+
+  @override
+  Future<core.AgentState> loadOrCreate(
+    String sessionId,
+    ChatData? initialMetadata,
+  ) async {
+    if (sessionId != this.sessionId) throw _stale;
+    final row = await history.run((db) async {
+      final rows = await db.query(
+        _table,
+        columns: ['snapshot', 'cursor', 'status', 'format'],
+        where: _matches,
+        whereArgs: _args,
+      );
+      if (rows.isEmpty) throw _stale;
+      return rows.single;
+    });
+    if (row['status'] == 'complete' &&
+        row['format'] == _format &&
+        row['cursor'] == _cursor &&
+        row['snapshot'] is String) {
+      try {
+        final restored = core.AgentState.fromJson(
+          jsonDecode(row['snapshot'] as String),
+        );
+        if (restored.sessionId == sessionId &&
+            !restored.isRunning &&
+            _validHistory(restored.history)) {
+          if (restored.metadata['model'] != initialMetadata?['model']) {
+            restored.plan = null;
+            restored.activeSkills = null;
+            restored.usages.clear();
+          }
+          restored.metadata.addAll(initialMetadata ?? {});
+          return restored;
+        }
+      } catch (_) {
+        // A corrupt or incompatible cache must not make ledger receipts unusable.
+      }
+    }
+    final state = core.AgentState(
+      sessionId: sessionId,
+      metadata: {...?initialMetadata},
+    );
+    final entries = await history.context();
+    for (final entry in entries) {
+      final message = entry.toModelInput(
+        initialMetadata?['model'] as String? ?? 'ReceiptTamer',
+      );
+      if (message != null) state.history.messages.add(message);
+    }
+    return state;
+  }
+
+  static bool _validHistory(core.AgentMessageHistory history) {
+    for (final group in [
+      history.messages,
+      for (final memory in history.episodicMemories) memory.messages,
+    ]) {
+      List<String>? pending;
+      for (final message in group) {
+        if (message is core.FunctionExecutionResultMessage) {
+          if (pending == null ||
+              pending.length != message.results.length ||
+              !message.results.indexed.every(
+                (pair) => pending![pair.$1] == pair.$2.id,
+              )) {
+            return false;
+          }
+          pending = null;
+        } else if (pending != null) {
+          return false;
+        } else if (message is core.ModelMessage &&
+            message.functionCalls.isNotEmpty) {
+          pending = message.functionCalls.map((call) => call.id).toList();
+        }
+      }
+      if (pending != null) return false;
+    }
+    return true;
+  }
+
+  /// Claim the turn and its text/files in the same transaction. Late owners
+  /// cannot advance either the message cursor or the snapshot revision.
+  Future<ChatEntry> append(
+    String kind,
+    String body,
+    ChatData data, {
+    String? status,
+  }) async {
+    final starting = kind == 'user';
+    final result = await history.run(
+      (db) => db.transaction((tx) async {
+        final rows = await tx.query(
+          _table,
+          columns: ['turn_id', 'status'],
+          where: '$_matches AND COALESCE((SELECT MAX(id) FROM $_timeline),0)=?',
+          whereArgs: [..._args, _cursor],
+        );
+        if (rows.isEmpty ||
+            (!starting &&
+                (rows.single['turn_id'] != _turn ||
+                    rows.single['status'] != 'running'))) {
+          throw _stale;
+        }
+        final entry = await history._insert(tx, kind, body, data);
+        await tx.update(_table, {
+          'revision': _revision + 1,
+          'turn_id': starting ? entry.id : _turn,
+          'owner': starting ? _process : null,
+          'status': status ?? (starting ? 'running' : 'complete'),
+        });
+        return entry;
+      }),
+    );
+    _revision++;
+    if (starting) _turn = result.id;
+    observe(result);
+    return result;
+  }
+
+  void observe(ChatEntry entry) {
+    if (entry.id > _cursor) _cursor = entry.id;
+  }
+
+  Future<bool> isCurrent() => history.run((db) async {
+    final rows = await db.query(
+      _table,
+      columns: ['id'],
+      where: "$_matches AND owner=? AND status='running' AND turn_id=?",
+      whereArgs: [..._args, _process, _turn],
+    );
+    return rows.isNotEmpty;
+  });
+
+  @override
+  Future<void> save(core.AgentState state) async {
+    if (state.sessionId != sessionId) throw _stale;
+    final snapshot = state.toJson()
+      ..['isRunning'] = false
+      ..['systemReminders'] = <String, String>{}
+      ..['systemPromptHistory'] = []
+      ..['toolsHistory'] = []
+      ..['currentLoopUsages'] = []
+      ..['lastError'] = null;
+    // The detailed cost log lives with the connection, not in chat state.
+    final usage = snapshot['usages'] as List;
+    if (usage.length > 32) {
+      snapshot['usages'] = usage.sublist(usage.length - 32);
+    }
+    final encoded = jsonEncode(snapshot);
+    final changed = await history.run(
+      (db) => db.update(
+        _table,
+        {
+          'snapshot': encoded,
+          'format': _format,
+          'cursor': _cursor,
+          'revision': _revision + 1,
+        },
+        where: """$_matches AND turn_id=? AND status IN ('running','complete')
+              AND COALESCE((SELECT MAX(id) FROM $_timeline),0)=?""",
+        whereArgs: [..._args, _turn, _cursor],
+      ),
+    );
+    if (changed != 1) throw _stale;
+    _revision++;
+  }
+
+  Future<void> checkpoint(core.AgentState state) async {
+    try {
+      await save(state);
+    } on JournalConflict {
+      rethrow;
+    } catch (_) {
+      // Keep the preceding cursor. On re-entry the timeline will win.
+    }
+  }
+}
+
+extension ChatModelInput on ChatEntry {
+  /// Legacy tool receipts have no provider call ID. Rebuild as facts instead
+  /// of fabricating a runnable call, including after a partial batch rewind.
+  core.LLMMessage? toModelInput(String model) {
+    final meta = {'entry': id};
+    String clip(String text, int max) =>
+        text.length <= max ? text : '${text.substring(0, max)}…';
+    if (kind == 'user' && data['rewound'] != true) {
+      final text = [
+        '[${DateFormatter.formatStorage(time)}] $body',
+        for (final file in files)
+          jsonEncode(
+            {...file, 'text': clip(file['text'] as String? ?? '', 6000)}
+              ..remove('hash'),
+          ),
+      ].join('\n');
+      return core.UserMessage.text(text, metadata: meta);
+    }
+    final text = switch (kind) {
+      'user' => [
+        '该轮已回滚并结束。保留的操作以工具记录为准，未经新指令不要重做。以下为历史附件索引。',
+        for (final file in files)
+          jsonEncode({'file_id': file['file_id'], 'name': file['name']}),
+      ].join('\n'),
+      'assistant' => body,
+      'summary' => '之前的对话摘要\n${data['summary']}',
+      'tool' => '历史操作记录 $body\n${clip(jsonEncode(data), 6500)}',
+      'error' => '上轮已结束，未完成的步骤需用户明确要求继续。已提交结果以账本为准。',
+      _ => null,
+    };
+    return text == null
+        ? null
+        : core.ModelMessage(model: model, textOutput: text, metadata: meta);
+  }
+}

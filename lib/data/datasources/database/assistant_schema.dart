@@ -30,6 +30,19 @@ abstract final class AssistantSchema {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS assistant_by_time ON assistant_timeline(at_ms)',
     );
+    // The clear watermark outlives a rewind that removes the visible marker.
+    // A snapshot is replaceable. Neither it nor this cursor belongs in a ZIP.
+    await db.execute(
+      '''CREATE TABLE IF NOT EXISTS assistant_runtime (
+      id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL DEFAULT 0,
+      floor_id INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0,
+      turn_id INTEGER NOT NULL DEFAULT 0, cursor INTEGER NOT NULL DEFAULT 0,
+      owner TEXT, status TEXT NOT NULL DEFAULT 'idle', format TEXT, snapshot TEXT)''',
+    );
+    await db.execute(
+      """INSERT OR IGNORE INTO assistant_runtime(id, floor_id)
+      SELECT 1, COALESCE(MAX(id), 0) FROM assistant_timeline WHERE kind='clear'""",
+    );
     await _learning(db);
     for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
       for (final action in ['INSERT', 'UPDATE', 'DELETE']) {
@@ -142,6 +155,8 @@ abstract final class AssistantSchema {
     await install(db);
     await clearLearning(db);
     await db.delete('assistant_timeline');
+    await db.delete('assistant_runtime');
+    await db.insert('assistant_runtime', {'id': 1});
     await db.delete('assistant_save');
     await db.delete('assistant_pending_links');
     await db.delete('assistant_replay_pending');
