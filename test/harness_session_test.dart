@@ -171,6 +171,36 @@ void main() {
     }
   });
 
+  test('查看全部沿用筛选并忽略分页，不再调用模型或改写原查询', () async {
+    for (var i = 0; i < 25; i++) {
+      await db.insert('orders', {
+        'shop_name': i == 0 ? '其他商家' : '小馆 $i',
+        'image_path': 'test.jpg',
+        'created_at': '2026-07-01',
+        'updated_at': '2026-07-01',
+        'order_date': '2026-07-01',
+        'amount': i.toDouble(),
+      });
+    }
+    model.tool(
+      'orders_search',
+      (_) => {'name': '小馆', 'offset': 1, 'max_cents': 2300},
+    );
+    await session.send('查小馆', []);
+    final query = session.entries.singleWhere((e) => e.isTool);
+    final turns = model.prompts.length, entries = session.entries.length;
+    final all = await session.allResults(query);
+    final rows = all['records'] as List;
+    expect(rows, hasLength(23));
+    expect(rows.first['name'], '小馆 23');
+    expect(rows.last['name'], '小馆 1');
+    expect(all, isNot(contains('next_offset')));
+    expect(query.data['result']['records'], hasLength(20));
+    expect(query.data['result']['next_offset'], 21);
+    expect(session.entries, hasLength(entries));
+    expect(model.prompts, hasLength(turns));
+  });
+
   test('普通自然语言和原图走同一次工具循环，逐步展示，隔轮可改账和回滚', () async {
     final f = await File(
       '${root.path}/test.png',

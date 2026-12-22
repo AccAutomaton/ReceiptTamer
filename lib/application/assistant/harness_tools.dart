@@ -279,7 +279,7 @@ class HarnessTools {
       case 'orders_search':
       case 'invoices_search':
         result = await history.run(
-          (db) => _find(db, tool == 'invoices_search', args),
+          (db) => findRecords(db, tool == 'invoices_search', args),
         );
         title =
             '$title · 共 ${result['count']} ${tool == 'invoices_search' ? '张' : '笔'}';
@@ -335,11 +335,17 @@ class HarnessTools {
     );
   }
 
-  DateTime _date(String text) =>
+  static DateTime _date(String text) =>
       IntakeParser.date(text) ??
       (throw const FormatException('日期请使用 YYYY-MM-DD'));
 
-  Future<ChatData> _find(Database db, bool bill, ChatData args) async {
+  /// Only the local results sheet can opt out of the model's 20-row page.
+  static Future<ChatData> findRecords(
+    Database db,
+    bool bill,
+    ChatData args, {
+    bool all = false,
+  }) async {
     final table = bill ? 'invoices' : 'orders',
         amount = bill ? 'total_amount' : 'amount',
         name = bill ? 'seller_name' : 'shop_name',
@@ -380,7 +386,7 @@ class HarnessTools {
     }
     final sql =
         'FROM $table t ${clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}'}';
-    final offset = args['offset'] as int? ?? 0;
+    final offset = all ? 0 : args['offset'] as int? ?? 0;
     return db.transaction((tx) async {
       final totals = (await tx.rawQuery(
         'SELECT COUNT(*) AS count,COALESCE(SUM(CAST(round(t.$amount*100) AS INTEGER)),0) AS total_cents $sql',
@@ -389,8 +395,8 @@ class HarnessTools {
       final rows = await tx.rawQuery(
         '''SELECT t.id,t.$name AS name,t.$number AS number,t.$day AS date,CAST(round(t.$amount*100) AS INTEGER) AS amount_cents,
       ${bill ? '' : 't.meal_time AS meal,(SELECT b.delivery FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS delivery_cents,(SELECT b.billable FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS billable_cents,'}
-      (SELECT group_concat(l.$related) FROM invoice_order_relations l WHERE l.$owner=t.id) AS related_ids $sql ORDER BY t.$day DESC,t.id DESC LIMIT 20 OFFSET ?''',
-        [...values, offset],
+      (SELECT group_concat(l.$related) FROM invoice_order_relations l WHERE l.$owner=t.id) AS related_ids $sql ORDER BY t.$day DESC,t.id DESC ${all ? '' : 'LIMIT 20 OFFSET ?'}''',
+        [...values, if (!all) offset],
       );
       return {
         ...totals,

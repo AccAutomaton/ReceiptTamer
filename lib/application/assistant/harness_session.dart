@@ -107,6 +107,18 @@ class HarnessSession extends ChangeNotifier {
 
   Future<List<DateTime>> days() => _history.days();
 
+  /// Reuse the original filters without sending a turn or appending a tool call.
+  Future<ChatData> allResults(ChatEntry entry) {
+    final bill = switch (entry.data['tool']) {
+      'orders_search' => false,
+      'invoices_search' => true,
+      _ => throw ArgumentError('只能展开订单或发票查询'),
+    };
+    return _history.run(
+      (db) => HarnessTools.findRecords(db, bill, entry.data['args'], all: true),
+    );
+  }
+
   Future<void> showDay(DateTime day) async {
     final request = ++_filterRequest;
     final rows = await _history.load(day: day);
