@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_markdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/chat_fakes.dart';
@@ -637,4 +640,58 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(chat.requests, isEmpty);
   });
+
+  for (final stop in [true, false]) {
+    testWidgets(stop ? '中途停止丢弃草稿和迟到片段，用户可继续' : '分片只更新一条回复，结束后保存并开放复制', (
+      tester,
+    ) async {
+      final history = MemoryChat();
+      final finish = Completer<ChatData>();
+      late void Function(ChatData) emit;
+      chat.stream = (write) {
+        emit = write;
+        write({'content': '这次'});
+        return finish.future;
+      };
+      await open(tester, history: history);
+      await tester.enterText(input, '请核对');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final reply = find.byType(AssistantMarkdown);
+      expect(tester.widget<AssistantMarkdown>(reply).source, '这次');
+      expect(find.byTooltip('复制回复'), findsNothing);
+      expect(history.rows.map((e) => e.kind), ['user']);
+      emit({'content': '共 **2 笔**。'});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.widget<AssistantMarkdown>(reply).source, '这次共 **2 笔**。');
+      if (stop) {
+        await tester.tap(find.byTooltip('停止'));
+        await tester.pumpAndSettle();
+        expect(reply, findsNothing);
+        expect(find.text('已停止'), findsOneWidget);
+        expect(find.text('继续'), findsOneWidget);
+        emit({'content': '迟到的片段'});
+      }
+      finish.complete({'finish_reason': 'stop'});
+      await tester.pumpAndSettle();
+      expect(history.rows.map((e) => e.kind), [
+        'user',
+        stop ? 'error' : 'assistant',
+      ]);
+      expect(find.byTooltip('停止'), findsNothing);
+      expect(chat.requests, hasLength(1));
+      if (stop) {
+        expect(reply, findsNothing);
+      } else {
+        expect(reply, findsOneWidget);
+        expect(tester.widget<AssistantMarkdown>(reply).source, '这次共 **2 笔**。');
+        expect(history.rows.last.body, '这次共 **2 笔**。');
+        expect(find.byTooltip('复制回复'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

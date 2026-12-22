@@ -207,7 +207,8 @@ dio.ResponseBody _sdkStream(Map<String, dynamic> body, _AgentSend send) {
           finish = response['finish_reason'] as String;
         }
         forward(delta, finish: finish, usage: response['usage']);
-        controller.add(utf8.encode('data: [DONE]\n\n'));
+        // The wire terminator has already been verified. Closing normally
+        // lets the SDK drain the finish chunk without cancelling its decoder.
       } catch (error) {
         controller.addError(
           error is DeepSeekException ? error : DeepSeekAdapter._invalid,

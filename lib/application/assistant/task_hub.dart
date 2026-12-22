@@ -21,6 +21,13 @@ class _Work {
   final result = Completer<AssistantTask>();
 }
 
+class _ChatWork {
+  _ChatWork(this.stop);
+  final VoidCallback stop;
+  int sequence = 1;
+  String phase = 'chat';
+}
+
 /// Owns execution outside routes. The notification is a view of this state;
 /// it never carries source files, account identifiers or booking authority.
 class TaskHub extends ChangeNotifier {
@@ -41,7 +48,7 @@ class TaskHub extends ChangeNotifier {
   final IntakeReader _reader;
   final ProgressBridge _bridge;
   final _queue = <_Work>[];
-  final _chats = <String, VoidCallback>{};
+  final _chats = <String, _ChatWork>{};
   final _tasks = <String, AssistantTask>{};
   List<LinkBatch> _links = const [];
   List<LinkBatch> get links => _links;
@@ -108,7 +115,7 @@ class TaskHub extends ChangeNotifier {
       work.stopped = true;
       notifyListeners();
     }
-    _chats[id]?.call();
+    _chats[id]?.stop();
   }
 
   @override
@@ -180,8 +187,8 @@ class TaskHub extends ChangeNotifier {
     for (final w in _queue) {
       w.stopped = true;
     }
-    for (final stop in [..._chats.values]) {
-      stop();
+    for (final work in [..._chats.values]) {
+      work.stop();
     }
     _tasks.clear();
     _autoSave = false;
@@ -271,7 +278,7 @@ class TaskHub extends ChangeNotifier {
 
   Future<String> startChat(VoidCallback stop) async {
     final id = const Uuid().v4();
-    _chats[id] = stop;
+    _chats[id] = _ChatWork(stop);
     await (_firstChatPermission ??= _prepareChatNotifications());
     if (enabled && _chats.containsKey(id)) {
       try {
@@ -293,14 +300,16 @@ class TaskHub extends ChangeNotifier {
 
   /// Use live progress only while the device is actually reading files.
   Future<void> attachmentProgress(String id, int done, int total) async {
-    if (!enabled || !_chats.containsKey(id) || total == 0) return;
+    final work = _chats[id];
+    if (!enabled || work == null || total == 0) return;
     final reading = done < total;
+    work.phase = reading ? 'reading' : 'chat';
     try {
       await _bridge.publish(
         id: id,
         generation: 1,
-        sequence: 2 + done,
-        phase: reading ? 'reading' : 'chat',
+        sequence: ++work.sequence,
+        phase: work.phase,
         done: reading ? done : 0,
         total: reading ? total : 0,
         fileWork: reading,
@@ -308,6 +317,27 @@ class TaskHub extends ChangeNotifier {
       );
     } catch (_) {
       // A rejected system notification must not interrupt the turn.
+    }
+  }
+
+  /// Only the generic activity crosses the system boundary. No plan labels,
+  /// file names, message text or tool arguments are part of this API.
+  Future<void> chatPhase(String id, {required bool checking}) async {
+    final work = _chats[id];
+    final phase = checking ? 'checking' : 'chat';
+    if (!enabled || work == null || work.phase == phase) return;
+    work.phase = phase;
+    try {
+      await _bridge.publish(
+        id: id,
+        generation: 1,
+        sequence: ++work.sequence,
+        phase: phase,
+        done: 0,
+        total: 0,
+      );
+    } catch (_) {
+      // Only the notification is optional.
     }
   }
 

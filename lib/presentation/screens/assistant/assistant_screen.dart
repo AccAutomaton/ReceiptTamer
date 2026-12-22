@@ -114,7 +114,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (latest.hasLedgerChange && _session.busy) {
         unawaited(refreshLedger(context));
       }
-      if (_session.busy && _day == null) _bottom();
+      if (_session.busy &&
+          _day == null &&
+          (latest.kind == 'user' ||
+              !_scroll.hasClients ||
+              _scroll.offset <= 12 &&
+                  !_scroll.position.isScrollingNotifier.value)) {
+        _bottom();
+      }
     }
   }
 
@@ -435,9 +442,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     if (latest && _welcomeBack && !_session.busy)
                       const ChatDivider('欢迎回来，有什么可以帮你的？'),
                     if (latest && _session.stage != null)
-                      ChatProgress(
-                        stage: _session.stage!,
-                        steps: _session.steps,
+                      ValueListenableBuilder<String>(
+                        valueListenable: _session.preview,
+                        builder: (context, text, child) => text.isEmpty
+                            ? child!
+                            : ChatReply(
+                                body: text,
+                                model:
+                                    _session.account?.provider.modelLabel ??
+                                    '助手',
+                              ),
+                        child: ChatProgress(
+                          stage: _session.stage!,
+                          steps: _session.steps,
+                        ),
                       ),
                     if (latest && _session.issue != null)
                       Text(_session.issue!, style: small),

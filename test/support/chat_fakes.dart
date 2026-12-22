@@ -90,6 +90,7 @@ class ChatModel extends DeepSeekAdapter {
   final summaries = <ChatData>[];
   String? summaryText = '已核对过前面的单据';
   final replies = <ChatData>[];
+  Future<ChatData> Function(void Function(ChatData))? stream;
   int _sequence = 0;
   void batch(List<(String, ChatData)> calls) {
     final sequence = _sequence++;
@@ -127,6 +128,7 @@ class ChatModel extends DeepSeekAdapter {
         item['function']['name'] as String,
     });
     requests.add(messages);
+    if (emit != null && stream != null) return stream!(emit);
     return fakeCompletion(
       replies.isEmpty ? {'content': '已完成'} : replies.removeAt(0),
     );

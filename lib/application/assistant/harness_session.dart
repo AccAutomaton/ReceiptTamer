@@ -59,6 +59,8 @@ class HarnessSession extends ChangeNotifier {
   int _filterRequest = 0;
   DeepSeekAccount? account;
   String? issue, stage;
+  final _preview = ValueNotifier('');
+  ValueListenable<String> get preview => _preview;
   List<core.PlanStep> steps = const [];
   bool loading = true, _disposed = false;
   bool get busy => _cancel != null;
@@ -197,6 +199,7 @@ class HarnessSession extends ChangeNotifier {
     if (signal != null && !signal.isCompleted) {
       signal.complete();
       stage = '正在停止';
+      _preview.value = '';
       _emit();
     }
   }
@@ -320,6 +323,38 @@ class HarnessSession extends ChangeNotifier {
       _emit();
     });
     String? notification;
+    void progress(String? value) {
+      if (cancelled() || _cancel != cancel) return;
+      stage = value ?? '思考中';
+      final task = notification;
+      if (task != null) {
+        unawaited(tasks?.chatPhase(task, checking: value != null));
+      }
+      _emit();
+    }
+
+    // Only the transient reply listens to deltas. Keep list rows and the
+    // composer stable even when the service sends a token every few ms.
+    final partial = StringBuffer();
+    Timer? frame;
+    void delta(String text) {
+      if (cancelled() || _cancel != cancel) return;
+      if (text.isEmpty) {
+        frame?.cancel();
+        frame = null;
+        partial.clear();
+        _preview.value = '';
+        return;
+      }
+      partial.write(text);
+      frame ??= Timer(const Duration(milliseconds: 60), () {
+        frame = null;
+        if (!cancelled() && _cancel == cancel) {
+          _preview.value = partial.toString();
+        }
+      });
+    }
+
     ChatAgentStorage? storage;
     final history = _history;
     Future<ChatEntry> append(
@@ -386,12 +421,7 @@ class HarnessSession extends ChangeNotifier {
         current.id,
         files,
         cancelled,
-        (value) {
-          if (!cancelled()) {
-            stage = value ?? '思考中';
-            _emit();
-          }
-        },
+        progress,
         (e) {
           store?.observe(e);
           if (epoch == _epoch) _add(e);
@@ -410,12 +440,8 @@ class HarnessSession extends ChangeNotifier {
         images: images,
         state: state,
         checkpoint: store?.checkpoint,
-        onCompressing: (active) {
-          if (!cancelled()) {
-            stage = active ? '正在压缩上下文' : '思考中';
-            _emit();
-          }
-        },
+        onDelta: delta,
+        onCompressing: (active) => progress(active ? '正在压缩上下文' : null),
         onCompressed: store == null
             ? null
             : (candidate, through) async {
@@ -448,7 +474,12 @@ class HarnessSession extends ChangeNotifier {
           'model': connection.provider.modelLabel,
         });
         success = true;
-        if (epoch == _epoch) _add(result);
+        if (epoch == _epoch) {
+          frame?.cancel();
+          _preview.value = '';
+          stage = null;
+          _add(result);
+        }
         await store?.checkpoint(state);
       }
     } catch (error) {
@@ -460,6 +491,8 @@ class HarnessSession extends ChangeNotifier {
         };
       }
     } finally {
+      frame?.cancel();
+      if (!_disposed && _cancel == cancel) _preview.value = '';
       controller.close();
       if (!sent) {
         for (final copy in staging) {
@@ -480,8 +513,11 @@ class HarnessSession extends ChangeNotifier {
             const {},
             status: cancel.isCompleted ? 'stopped' : 'failed',
           );
-          if (epoch == _epoch) _add(failure);
-          issue = null;
+          if (epoch == _epoch) {
+            stage = null;
+            issue = null;
+            _add(failure);
+          }
         } catch (_) {}
       }
       if (_cancel == cancel) {
@@ -509,6 +545,7 @@ class HarnessSession extends ChangeNotifier {
     _epoch++;
     _accounts++;
     stop();
+    _preview.dispose();
     adapter.removeListener(refresh);
     LedgerCoordinator.restored.removeListener(_restore);
     super.dispose();

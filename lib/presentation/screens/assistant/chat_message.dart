@@ -194,6 +194,30 @@ class ChatMessage extends StatelessWidget {
         ),
       );
     }
+    return ChatReply(
+      model: entry.data['model'] ?? '助手',
+      body: entry.body,
+      time: time,
+    );
+  }
+}
+
+/// A reply has one layout from its first visible chunk to its saved version.
+/// Only a completed reply has a timestamp and a copy action.
+class ChatReply extends StatelessWidget {
+  const ChatReply({
+    super.key,
+    required this.model,
+    required this.body,
+    this.time,
+  });
+  final String model, body;
+  final String? time;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -203,19 +227,24 @@ class ChatMessage extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${entry.data['model'] ?? '助手'} · $time',
-                style: small,
+                time == null ? model : '$model · $time',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
             ),
-            HyperIconAction(
-              tooltip: '复制回复',
-              icon: const HyperIcon(Icons.copy_outlined, size: 17),
-              foregroundColor: colors.onSurfaceVariant,
-              onPressed: () => copyText(context, entry.body, '回复'),
-            ),
+            if (time == null)
+              const SizedBox.square(dimension: 48)
+            else
+              HyperIconAction(
+                tooltip: '复制回复',
+                icon: const HyperIcon(Icons.copy_outlined, size: 17),
+                foregroundColor: colors.onSurfaceVariant,
+                onPressed: () => copyText(context, body, '回复'),
+              ),
           ],
         ),
-        AssistantMarkdown(entry.body),
+        AssistantMarkdown(body),
       ],
     );
   }

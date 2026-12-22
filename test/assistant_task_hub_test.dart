@@ -292,4 +292,25 @@ void main() {
     expect(stops, 1);
     expect(bridge.dismissed, [id]);
   });
+
+  test('工具与回复通知去重，附件阶段后序号继续递增，过期任务无法更新', () async {
+    final id = await hub.startChat(() {});
+    await hub.attachmentProgress(id, 0, 2);
+    await hub.attachmentProgress(id, 2, 2);
+    await hub.chatPhase(id, checking: true);
+    await hub.chatPhase(id, checking: true);
+    await hub.chatPhase(id, checking: false);
+    await hub.endChat(id, stopped: false, failed: false);
+    await hub.chatPhase(id, checking: true);
+    expect(bridge.sent.map((e) => e.$3), [1, 2, 3, 4, 5]);
+    expect(bridge.sent.map((e) => e.$4), [
+      'chat',
+      'reading',
+      'chat',
+      'checking',
+      'chat',
+    ]);
+    expect(bridge.sent.map((e) => e.$6), [false, true, false, false, false]);
+    expect(bridge.dismissed, [id]);
+  });
 }
