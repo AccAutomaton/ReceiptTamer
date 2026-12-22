@@ -387,8 +387,9 @@ class ChatHistory {
       Transaction,
       Future<void> Function(String, ChatData, List<String>),
     )
-    apply,
-  ) => run((db) async {
+    apply, {
+    ChatLedgerView? ledgerView,
+  }) => run((db) async {
     final batch = const Uuid().v4();
     final receipt = await db.transaction((tx) async {
       if (cancelled()) throw _stale;
@@ -398,6 +399,10 @@ class ChatHistory {
         ChatData payload,
         List<String> refs,
       ) async {
+        final stamp = await _versions(tx, refs);
+        // The existing undo stamp is read under the same transaction.
+        // A conflict rolls back every row in this tool call together.
+        ledgerView?.verify(stamp);
         await tx.insert(_table, {
           'op': const Uuid().v4(),
           'batch': batch,
@@ -405,7 +410,7 @@ class ChatHistory {
           'turn': turn,
           'kind': kind,
           'payload': jsonEncode(payload),
-          'stamp': jsonEncode(await _versions(tx, refs)),
+          'stamp': jsonEncode(stamp),
           'at_ms': journal._now().millisecondsSinceEpoch,
         });
       }
@@ -424,6 +429,7 @@ class ChatHistory {
     int turn,
     bool Function() cancelled, {
     required bool unlink,
+    ChatLedgerView? ledgerView,
   }) {
     final invoice = args['invoice_id'] as int;
     final orders = (args['order_ids'] as List).cast<int>();
@@ -492,6 +498,7 @@ class ChatHistory {
           result,
         );
       },
+      ledgerView: ledgerView,
     );
   }
 
@@ -499,8 +506,9 @@ class ChatHistory {
     ChatData args,
     ChatData fields,
     int turn,
-    bool Function() cancelled,
-  ) {
+    bool Function() cancelled, {
+    ChatLedgerView? ledgerView,
+  }) {
     final bill = args['kind'] == 'invoice', id = args['id'] as int;
     final table = bill ? 'invoices' : 'orders';
     return change('edit_record', args, turn, cancelled, (tx, record) async {
@@ -562,7 +570,7 @@ class ChatHistory {
           },
         },
       );
-    });
+    }, ledgerView: ledgerView);
   }
 
   /// Roll back *including* the selected call. Check the exact visible suffix,

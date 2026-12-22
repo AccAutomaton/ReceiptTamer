@@ -387,6 +387,7 @@ class HarnessSession extends ChangeNotifier {
           ? core.AgentState.empty()
           : await store.loadOrCreate(store.sessionId, {'model': model});
       if (store != null) await history.applyPreferences(state);
+      final ledgerView = store?.ledgerView(state);
       if (cancelled()) return false;
       final folder = await history.attachmentFolder();
       final images = connection.supportsImages ? RequestImages() : null;
@@ -436,11 +437,13 @@ class HarnessSession extends ChangeNotifier {
         cancelled,
         progress,
         (e) {
+          ledgerView?.observe(e);
           store?.observe(e);
           if (epoch == _epoch) _add(e);
         },
         images: images,
         reader: _reader,
+        ledgerView: ledgerView,
       );
       stage = '思考中';
       _emit();
@@ -481,6 +484,7 @@ ${images == null ? '当前模型只能看文字。' : '仅本次请求附上的�
 复杂批量任务可按需规划，用简短中文描述业务步骤，不在回复中复述计划或技能名称。简单查询直接处理。
 一张票可合开同店多笔订单，开票日期可能跨月。实付可能含配送费而大于票面。复杂关联可启用 invoice_matching。不能仅凭金额认定。能确认的先处理，信息不足或有歧义时在原对话列出门店、日期、实付合计和差额，等待用户选择。不要猜测缺失字段或抢占其他发票的订单。
 只执行最后一条用户消息的委托，之前的要求仅作背景。只查询时不得修改账本。多个同店同额候选缺乏区分依据时，先列出日期等线索请用户确认，不按先后顺序猜选。
+遇到手工变动，重新查询相关单据并说明差异，等用户确认，不在本轮重试这些单据的写入。
 先核实工具是否成功，再报告本次实际操作。数据卡和列表可用 show_widget，普通答复使用 Markdown。''',
         ],
       );

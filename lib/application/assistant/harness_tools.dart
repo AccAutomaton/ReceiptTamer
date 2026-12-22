@@ -75,10 +75,12 @@ class HarnessTools {
     this._logSink = defaultServiceLogSink,
     this.images,
     this.reader,
+    this.ledgerView,
   }) : _incoming = files.values.toList(growable: false);
   final ServiceLogSink _logSink;
   final RequestImages? images;
   final IntakeReader? reader;
+  final ChatLedgerView? ledgerView;
   final ChatHistory history;
   final int turn;
   final Map<String, AssistantFile> files;
@@ -343,6 +345,7 @@ class HarnessTools {
           turn,
           cancelled,
           unlink: tool == 'unlink_orders',
+          ledgerView: ledgerView,
         );
       case 'edit_record':
         final bill = args['kind'] == 'invoice';
@@ -365,6 +368,7 @@ class HarnessTools {
           },
           turn,
           cancelled,
+          ledgerView: ledgerView,
         );
       case 'orders_search':
       case 'invoices_search':

@@ -6,6 +6,7 @@ class ChatAgentStorage implements core.StateStorage {
   ChatAgentStorage._(this.history, ChatData row)
     : sessionId = '${row['ledger']}:${row['generation']}',
       _ledger = row['ledger'],
+      _ledgerRevision = row['ledger_revision'],
       _generation = row['generation'],
       _revision = row['revision'],
       _cursor = row['tail'],
@@ -13,7 +14,7 @@ class ChatAgentStorage implements core.StateStorage {
 
   final ChatHistory history;
   final String sessionId, _ledger;
-  final int _generation;
+  final int _generation, _ledgerRevision;
   int _revision, _cursor, _turn;
   bool _preferenceTurn = false;
   static const _format = 'receipt/1 dart_agent_core/3.0.0';
@@ -23,13 +24,19 @@ class ChatAgentStorage implements core.StateStorage {
     (SELECT ledger FROM assistant_state)=?''';
   List<Object> get _args => [_generation, _revision, _ledger];
 
-  static Future<ChatAgentStorage> open(ChatHistory history) =>
-      history.run((db) async {
-        final row = (await db.rawQuery('''SELECT ledger, generation, r.revision,
+  static Future<ChatAgentStorage> open(ChatHistory history) => history.run((
+    db,
+  ) async {
+    final row = (await db.rawQuery(
+      '''SELECT ledger, generation, r.revision, s.revision AS ledger_revision,
       turn_id, COALESCE((SELECT MAX(id) FROM $_timeline),0) AS tail
-      FROM $_table r JOIN assistant_state s ON r.id=s.id''')).single;
-        return ChatAgentStorage._(history, row);
-      });
+      FROM $_table r JOIN assistant_state s ON r.id=s.id''',
+    )).single;
+    return ChatAgentStorage._(history, row);
+  });
+
+  ChatLedgerView ledgerView(core.AgentState state) =>
+      ChatLedgerView._(_ledgerRevision, state);
 
   static Future<int> floor(DatabaseExecutor db) async => Sqflite.firstIntValue(
     await db.rawQuery("""SELECT MAX(floor_id, COALESCE(
@@ -401,6 +408,63 @@ class ChatAgentStorage implements core.StateStorage {
       rethrow;
     } catch (_) {
       // Keep the preceding cursor. On re-entry the timeline will win.
+    }
+  }
+}
+
+/// Per-record versions live only in this context's native state, never in
+/// model arguments. Preserve the previous evidence for the whole turn. If a
+/// user changed a candidate while deciding, a fresh read can inform their
+/// next decision but cannot silently authorize the changed amount this turn.
+class ChatLedgerView {
+  ChatLedgerView._(this._start, core.AgentState state) {
+    final saved = state.metadata[_key];
+    if (saved is Map) {
+      for (final entry in saved.entries) {
+        if (entry.key is String && entry.value is int) {
+          _prior[entry.key] = entry.value;
+        }
+      }
+    }
+    state.metadata[_key] = _latest = {..._prior};
+  }
+
+  static const _key = 'ledgerReads';
+  final int _start;
+  final _prior = <String, int>{};
+  late final Map<String, int> _latest;
+
+  void observe(ChatEntry entry) {
+    final result = entry.data['result'];
+    if (result is! ChatData || result['error'] != null) return;
+    // File status alone does not show the amount or the current parties.
+    if (entry.data['tool'] == 'list_attachments') return;
+    void remember(ChatData record) {
+      if (record['id'] case int id) {
+        if (record['kind'] == 'order') _latest['o$id'] = _start;
+        if (record['kind'] == 'invoice') _latest['i$id'] = _start;
+      }
+    }
+
+    remember(result);
+    for (final row
+        in (result['records'] as List? ?? const []).whereType<ChatData>()) {
+      remember(row);
+    }
+    if (result['invoice_id'] case int id) _latest['i$id'] = _start;
+    for (final id
+        in (result['order_ids'] as List? ?? const []).whereType<int>()) {
+      _latest['o$id'] = _start;
+    }
+  }
+
+  void verify(Map<String, int> manual) {
+    for (final entry in manual.entries) {
+      final key = entry.key;
+      if (entry.value > (_prior[key] ?? _start)) {
+        final kind = key.startsWith('i') ? '发票' : '订单';
+        throw JournalConflict('$kind #${key.substring(1)} 已有手工变动，请重新核对后确认');
+      }
     }
   }
 }

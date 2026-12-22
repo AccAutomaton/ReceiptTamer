@@ -512,4 +512,67 @@ void main() {
     expect(session.entries.last.kind, 'error');
     expect(await db.query('invoice_order_relations'), isEmpty);
   });
+
+  test('确认前手工改动订单，重启后同轮复查也不授权旧方案，整次关联保持原状', () async {
+    await seed();
+    model.batch([('orders_search', {}), ('invoices_search', {})]);
+    await session.send('两笔订单是否能合开？', []);
+    await db.update('orders', {'amount': 33.20}, where: 'id=2');
+    await restart();
+    const both = {
+      'invoice_id': 1,
+      'order_ids': [1, 2],
+    };
+    model.batch([
+      ('get_record', {'kind': 'order', 'id': 2}),
+      ('link_orders', both),
+    ]);
+    await session.send('确认刚才两笔', []);
+    final blocked = session.entries.lastWhere((e) => e.isTool);
+    expect(blocked.data['result']['error'], contains('订单 #2 已有手工变动'));
+    expect(blocked.hasLedgerChange, isFalse);
+    expect(await db.query('invoice_order_relations'), isEmpty);
+    expect(await db.query('assistant_journal'), isEmpty);
+    expect((await db.query('assistant_state')).single['applying'], 0);
+    expect(jsonEncode(model.requests), isNot(contains('ledgerReads')));
+
+    model.batch([('link_orders', both)]);
+    await session.send('第二笔已改为 33.20，仍一起关联', []);
+    final card = session.entries.singleWhere((e) => e.hasLedgerChange);
+    expect(card.data['result']['paid_cents'], 5970);
+    expect(await db.query('invoice_order_relations'), hasLength(2));
+    await session.rewind(card, session.entries.last.id);
+    expect((await db.query('orders', where: 'id=2')).single['amount'], 33.20);
+    expect(await db.query('invoice_order_relations'), isEmpty);
+  });
+
+  test('关联、解除与编辑只检查涉及的单据，已改动的销售方不能被旧上下文覆盖', () async {
+    await seed();
+    model.batch([('orders_search', {}), ('invoices_search', {})]);
+    await session.send('核对账目', []);
+    await db.update('orders', {'shop_name': '另一门店'}, where: 'id=2');
+    model.batch([('link_orders', first)]);
+    await session.send('只关联第一笔', []);
+    expect(await db.query('invoice_order_relations'), hasLength(1));
+    await db.update('invoices', {'seller_name': '手工修改后'}, where: 'id=1');
+    model.batch([
+      ('unlink_orders', first),
+      ('edit_record', {'kind': 'invoice', 'id': 1, 'name': '上一条建议'}),
+    ]);
+    await session.send('按之前的建议处理', []);
+    expect(await db.query('invoice_order_relations'), hasLength(1));
+    expect((await db.query('invoices')).single['seller_name'], '手工修改后');
+    final tools = session.entries.where((e) => e.isTool).toList();
+    for (final e in tools.reversed.take(2)) {
+      expect(e.hasLedgerChange, isFalse);
+      expect(e.data['result']['error'], contains('发票 #1 已有手工变动'));
+    }
+    await session.clearContext();
+    model.batch([
+      ('get_record', {'kind': 'invoice', 'id': 1}),
+      ('unlink_orders', first),
+    ]);
+    await session.send('检查现有发票并解除第一笔关联', []);
+    expect(await db.query('invoice_order_relations'), isEmpty);
+  });
 }
