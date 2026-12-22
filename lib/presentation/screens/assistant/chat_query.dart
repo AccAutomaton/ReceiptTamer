@@ -19,6 +19,8 @@ bool _isQuery(ChatEntry entry) =>
       'seller_history',
       'ledger_statistics',
       'get_record',
+      'find_duplicates',
+      'list_attachments',
       'retrieve_memory',
       'recall',
       'read_attachment',
@@ -130,12 +132,18 @@ class _ChatQueryState extends State<ChatQuery>
   bool get _invoice => _tool == 'invoices_search' || _args['kind'] == 'invoice';
   bool get _statistics => _tool == 'ledger_statistics';
   bool get _detail => _tool == 'get_record';
+  bool get _duplicates => _tool == 'find_duplicates';
+  bool get _attachments => _tool == 'list_attachments';
   bool get _shops => _tool == 'seller_history';
   bool get _memory => _tool == 'retrieve_memory';
   bool get _preferences => _tool == 'recall';
-  ChatData get _args => widget.entry.data['args'] ?? const <String, dynamic>{};
-  ChatData get _result =>
-      widget.entry.data['result'] ?? const <String, dynamic>{};
+  ChatData _object(String key) {
+    final value = widget.entry.data[key];
+    return value is ChatData ? value : const {};
+  }
+
+  ChatData get _args => _object('args');
+  ChatData get _result => _object('result');
 
   void _toggle() {
     _reveal.stop();
@@ -211,12 +219,18 @@ class _ChatQueryState extends State<ChatQuery>
     final failed = widget.entries.any(
       (e) => e.data['result']?['error'] != null,
     );
-    final color = failed
+    final review = widget.entries.any(
+      (e) =>
+          (e.data['result']?['review_count'] ?? 0) > 0 ||
+          (e.data['result']?['failed'] as List?)?.isNotEmpty == true,
+    );
+    final attention = (failed || review) && !(grouped && _expanded);
+    final color = failed && !grouped
         ? theme.colorScheme.error
         : theme.colorScheme.onSurfaceVariant;
     final shops = _result['shops'];
     final label = grouped
-        ? '执行了 ${widget.entries.length} 个查询操作'
+        ? '执行了 ${widget.entries.length} 个查询操作${attention ? ' · 需核对' : ''}'
         : _shops && shops is List
         ? '查询历史关联 · ${shops.length} 家店'
         : widget.entry.body;
@@ -236,11 +250,11 @@ class _ChatQueryState extends State<ChatQuery>
               child: Row(
                 children: [
                   HyperIcon(
-                    failed
+                    attention
                         ? Icons.error_outline_rounded
                         : grouped
                         ? Icons.manage_search_rounded
-                        : file
+                        : file || _attachments
                         ? Icons.description_outlined
                         : _memory
                         ? Icons.history_rounded
@@ -252,7 +266,11 @@ class _ChatQueryState extends State<ChatQuery>
                         ? Icons.bookmark_remove_outlined
                         : Icons.search_rounded,
                     size: 16,
-                    color: color,
+                    color: attention
+                        ? (failed
+                              ? theme.colorScheme.error
+                              : theme.colorScheme.tertiary)
+                        : color,
                   ),
                   const SizedBox(width: 7),
                   Flexible(
@@ -346,13 +364,18 @@ class _ChatQueryState extends State<ChatQuery>
                 ),
             ],
           ),
+        if (_result['failed'] case List failed when failed.isNotEmpty)
+          Text(
+            '未能核对 · ${failed.join('、')}',
+            style: theme.textTheme.bodyMedium?.copyWith(color: color),
+          ),
         if (_result['error'] case String message)
           Text(
             message,
             style: theme.textTheme.bodyMedium?.copyWith(color: color),
           )
         else if (file)
-          _attachment()
+          _attachment(_result)
         else if (!_statistics ||
             _args['group_by'] != null ||
             _result['count'] == 0)
@@ -363,6 +386,9 @@ class _ChatQueryState extends State<ChatQuery>
 
   String _filters() {
     final args = _args;
+    if (_attachments) {
+      return args['scope'] == 'available' ? '当前上下文的附件' : '最近一批附件';
+    }
     if (_preferences) {
       return args['key'] != null ? '主题　${args['key']}' : '当前偏好';
     }
@@ -377,6 +403,11 @@ class _ChatQueryState extends State<ChatQuery>
     final start = args['start_date'], end = args['end_date'];
     final min = args['min_cents'], max = args['max_cents'];
     final filters = [
+      if (_duplicates && _result['source'] is String)
+        _result['source'] as String,
+      if (_duplicates && args['date'] is String) chatDate(args['date']),
+      if (_duplicates && args['amount_cents'] is num)
+        chatAmount(args['amount_cents']),
       if (args['id'] case int id) '$type编号 #$id',
       if (args['name'] case String name) '${_invoice ? '销售方' : '商家'} $name',
       if (args['meal'] case String meal) chatMeal(meal),
@@ -407,6 +438,7 @@ class _ChatQueryState extends State<ChatQuery>
         },
       if (args['offset'] case int offset when offset > 0) '从第 ${offset + 1} 条起',
     ];
+    if (_duplicates && filters.isEmpty) return '本轮附件与账本';
     return filters.isEmpty ? '全部$type' : filters.join(' · ');
   }
 
@@ -443,25 +475,37 @@ class _ChatQueryState extends State<ChatQuery>
     );
   }
 
-  Widget _attachment() {
-    final file = _result;
+  Widget _attachment(ChatData file) {
     final pdf = file['pdf'] == true;
     final text = (file['text'] as String? ?? '').trim().replaceAll(
       RegExp(r'\s+'),
       ' ',
     );
+    final status = switch (file['status']) {
+      'unreadable' => '无法读取',
+      'rewound' => '已回滚',
+      'review' => '待核对',
+      'duplicate' => '原件重复',
+      'removed' => '单据已删除',
+      'recorded' =>
+        '已录入${file['kind'] == 'invoice' ? '发票' : '订单'} #${file['id']}${file['linked'] == true ? ' · 已关联' : ''}',
+      'read' => '已读取',
+      _ => null,
+    };
     return ChatToolCard(
       icon: HyperIcon(
         pdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined,
         size: 18,
         color: Theme.of(context).colorScheme.primary,
       ),
-      label: pdf ? 'PDF 文档' : '图片',
+      label: [pdf ? 'PDF 文档' : '图片', ?status].join(' · '),
       name: file['name'],
       details: [
+        if (file['issue'] case String issue) issue,
+        if (file['reason'] case String reason) '${file['source']} · $reason',
         if (text.isNotEmpty)
           text.length > 100 ? '${text.substring(0, 100)}…' : text
-        else
+        else if (!_attachments && !_duplicates)
           '未识别到文字',
         ...(file['warnings'] as List? ?? const []).whereType<String>(),
       ],
@@ -471,6 +515,9 @@ class _ChatQueryState extends State<ChatQuery>
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
     if (_statistics) return _statistic(row, sheet: open != null);
+    if (_attachments || _duplicates && row['file_id'] != null) {
+      return _attachment(row);
+    }
     if (_memory || _preferences) {
       return ChatToolCard(
         icon: HyperIcon(
@@ -515,10 +562,12 @@ class _ChatQueryState extends State<ChatQuery>
     final paged =
         !_shops && (count > rows.length || _result['next_offset'] != null);
     return [
-      if (rows.isEmpty)
+      if (rows.isEmpty && !_duplicates)
         Text(
           count > 0
               ? '本页没有记录'
+              : _attachments
+              ? '没有可用的附件'
               : _memory
               ? '没有更多聊天记录'
               : _preferences
@@ -530,7 +579,7 @@ class _ChatQueryState extends State<ChatQuery>
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-      for (final row in rows.take(2)) _card(row),
+      for (final row in _preview(rows)) _card(row),
       if (rows.length > 2 || paged && widget.onAllResults != null)
         HyperAction(
           tone: HyperTone.text,
@@ -538,6 +587,16 @@ class _ChatQueryState extends State<ChatQuery>
           child: Text(_reading ? '读取中…' : '查看全部'),
         ),
     ];
+  }
+
+  Iterable<ChatData> _preview(List<ChatData> rows) {
+    if (!_attachments || rows.length <= 2) return rows.take(2);
+    bool needsReview(ChatData r) =>
+        r['status'] == 'review' || r['status'] == 'unreadable';
+    return rows
+        .where(needsReview)
+        .followedBy(rows.where((r) => !needsReview(r)))
+        .take(2);
   }
 
   Future<void> _showAll(List<ChatData> rows, bool paged) async {
@@ -561,7 +620,11 @@ class _ChatQueryState extends State<ChatQuery>
       AppNotice.info(context, '当前账本中没有匹配的记录');
       return;
     }
-    final type = _statistics
+    final type = _attachments
+        ? '附件'
+        : _duplicates
+        ? '查重结果'
+        : _statistics
         ? (_invoice ? '发票统计' : '订单统计')
         : _detail
         ? '单据详情'
@@ -574,7 +637,11 @@ class _ChatQueryState extends State<ChatQuery>
         : _invoice
         ? '发票'
         : '订单';
-    final unit = _statistics
+    final unit = _attachments
+        ? '份'
+        : _duplicates
+        ? '条'
+        : _statistics
         ? '组'
         : _memory || _preferences || _detail
         ? '条'

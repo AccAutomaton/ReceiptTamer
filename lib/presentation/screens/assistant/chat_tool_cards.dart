@@ -218,6 +218,8 @@ class ChatReceiptCard extends StatelessWidget {
       name: record['name'],
       metadata: meta,
       details: [
+        if (record['reason'] case String reason)
+          [if (record['source'] case String file) file, reason].join(' · '),
         if (breakdown.isNotEmpty) breakdown.join(' · '),
         if (record['number'] case String number when number.isNotEmpty)
           '${invoice ? '发票号码' : '订单号'} $number',

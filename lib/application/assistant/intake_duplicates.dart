@@ -49,53 +49,11 @@ class IntakeDuplicates {
         );
         continue;
       }
-      final amount = (item.amountCents ?? 0) / 100;
-      final date = item.date?.toIso8601String();
-      final ledger = item.isInvoice
-          ? await _ledger.checkInvoice(
-              attachmentPath: item.path,
-              sellerName: item.name,
-              invoiceNumber: item.number,
-              invoiceDate: date,
-              amount: amount,
-              existingOrders: orders,
-              existingInvoices: invoices,
-            )
-          : await _ledger.checkOrder(
-              attachmentPath: item.path,
-              merchant: item.name,
-              orderNumber: item.number,
-              orderDate: date,
-              amount: amount,
-              existingOrders: orders,
-              existingInvoices: invoices,
-            );
-
-      // One actionable warning per record, strongest evidence first.
-      final seen = <(DuplicateRecordType, int?, String)>{};
-      final matches = <IntakeDuplicate>[];
-      for (final match in [
-        ...ledger.identicalAttachments,
-        ...ledger.sameReferences,
-        ...ledger.suspectedFields,
-      ]) {
-        final record = match.record;
-        if (!seen.add((record.type, record.id, record.attachmentPath))) {
-          continue;
-        }
-        final invoice = record.type == DuplicateRecordType.invoice;
-        final conflict =
-            item.amountCents != null &&
-            (record.amount * 100).round() != item.amountCents;
-        matches.add(
-          IntakeDuplicate(
-            rule: match.rule,
-            reason: _reason(match.rule, invoice != item.isInvoice, conflict),
-            ledgerId: record.id,
-            isInvoice: invoice,
-          ),
-        );
-      }
+      final matches = await ledgerMatches(
+        item,
+        orders: orders,
+        invoices: invoices,
+      );
       checked.add(
         item.copyWith(
           duplicates: [...matches, ...withinBatch(drafts, index)],
@@ -104,6 +62,63 @@ class IntakeDuplicates {
       );
     }
     return checked;
+  }
+
+  /// Also supports a field-only lookup without an attachment. Saving still
+  /// goes through check(), including a fresh digest and stale-file check.
+  Future<List<IntakeDuplicate>> ledgerMatches(
+    IntakeDraft item, {
+    required List<Order> orders,
+    required List<Invoice> invoices,
+  }) async {
+    final amount = (item.amountCents ?? 0) / 100;
+    final date = item.date?.toIso8601String();
+    final ledger = item.isInvoice
+        ? await _ledger.checkInvoice(
+            attachmentPath: item.path,
+            sellerName: item.name,
+            invoiceNumber: item.number,
+            invoiceDate: date,
+            amount: amount,
+            existingOrders: orders,
+            existingInvoices: invoices,
+          )
+        : await _ledger.checkOrder(
+            attachmentPath: item.path,
+            merchant: item.name,
+            orderNumber: item.number,
+            orderDate: date,
+            amount: amount,
+            existingOrders: orders,
+            existingInvoices: invoices,
+          );
+
+    // One actionable warning per record, strongest evidence first.
+    final seen = <(DuplicateRecordType, int?, String)>{};
+    final matches = <IntakeDuplicate>[];
+    for (final match in [
+      ...ledger.identicalAttachments,
+      ...ledger.sameReferences,
+      ...ledger.suspectedFields,
+    ]) {
+      final record = match.record;
+      if (!seen.add((record.type, record.id, record.attachmentPath))) {
+        continue;
+      }
+      final invoice = record.type == DuplicateRecordType.invoice;
+      final conflict =
+          item.amountCents != null &&
+          (record.amount * 100).round() != item.amountCents;
+      matches.add(
+        IntakeDuplicate(
+          rule: match.rule,
+          reason: _reason(match.rule, invoice != item.isInvoice, conflict),
+          ledgerId: record.id,
+          isInvoice: invoice,
+        ),
+      );
+    }
+    return matches;
   }
 
   static String _text(String s) =>

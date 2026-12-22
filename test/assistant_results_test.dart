@@ -714,4 +714,84 @@ void main() {
     expect(find.byTooltip('回滚到此处'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('查重展示证据、附件名和处理状态，查看全部仍可预览，不显示文件 ID', (tester) async {
+    final files = [
+      for (var i = 1; i <= 3; i++)
+        {
+          'file_id': 'identifier$i',
+          'name': '票据$i.pdf',
+          'pdf': true,
+          'ext': '.pdf',
+          'status': i == 1
+              ? 'recorded'
+              : i == 3
+              ? 'review'
+              : 'read',
+          if (i == 1) ...{'kind': 'invoice', 'id': 7},
+        },
+    ];
+    final entries = [
+      ChatEntry(1, DateTime(2026), 'tool', '检查重复 · 1 个匹配', {
+        'tool': 'find_duplicates',
+        'args': {},
+        'result': {
+          'count': 1,
+          'records': [
+            {
+              'source': '票据1.pdf',
+              'reason': '同号但金额不同',
+              'kind': 'invoice',
+              'id': 7,
+              'name': '销售方',
+              'amount_cents': 4500,
+            },
+          ],
+        },
+      }),
+      ChatEntry(2, DateTime(2026), 'tool', '查询附件 · 3 份', {
+        'tool': 'list_attachments',
+        'args': {},
+        'result': {'count': 3, 'review_count': 1, 'records': files},
+      }),
+    ];
+    String? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ChatQuery(
+                entries: groupChatQueries(entries).single,
+                bottomClearance: 0,
+                onFile: (file) => selected = file['file_id'],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('执行了 2 个查询操作 · 需核对');
+    await tap('检查重复 · 1 个匹配');
+    expect(find.text('发票 #7'), findsOneWidget);
+    expect(find.textContaining('票据1.pdf · 同号但金额不同'), findsOneWidget);
+    await tap('检查重复 · 1 个匹配');
+    await tap('查询附件 · 3 份');
+    expect(find.text('PDF 文档 · 已录入发票 #7'), findsOneWidget);
+    expect(find.text('PDF 文档 · 待核对'), findsOneWidget);
+    expect(find.text('票据2.pdf'), findsNothing);
+    await tap('查看全部');
+    expect(find.text('附件 · 3 份'), findsOneWidget);
+    expect(find.textContaining('identifier'), findsNothing);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+    await tap('票据2.pdf');
+    expect(selected, 'identifier2');
+  });
 }

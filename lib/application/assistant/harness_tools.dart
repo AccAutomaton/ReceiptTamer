@@ -5,12 +5,16 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/services/log_config.dart';
 import '../../core/services/log_service.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../data/models/invoice.dart';
+import '../../data/models/order.dart';
 import 'intake.dart';
+import 'intake_duplicates.dart';
 import 'intake_parser.dart';
 import 'journal.dart';
 
 part 'native_actions.dart';
 part 'ledger_query.dart';
+part 'attachment_queries.dart';
 
 typedef AssistantFile = ({String path, ChatData info});
 typedef ToolRun = Future<ChatData> Function(ChatData);
@@ -65,11 +69,12 @@ class HarnessTools {
     this.progress,
     this.onEntry, {
     this._logSink = defaultServiceLogSink,
-  });
+  }) : _incoming = files.values.toList(growable: false);
   final ServiceLogSink _logSink;
   final ChatHistory history;
   final int turn;
   final Map<String, AssistantFile> files;
+  final List<AssistantFile> _incoming;
   final bool Function() cancelled;
   final void Function(String?) progress;
   final void Function(ChatEntry) onEntry;
@@ -78,6 +83,8 @@ class HarnessTools {
     'orders_search': '查询订单',
     'invoices_search': '查询发票',
     'get_record': '查看单据',
+    'find_duplicates': '检查重复',
+    'list_attachments': '查询附件',
     'ledger_statistics': '统计账目',
     'seller_history': '查找销售方对应的店铺',
     'read_attachment': '读取附件',
@@ -117,6 +124,24 @@ class HarnessTools {
       '按发票销售方查历史关联的店铺、票数、订单数和实付，辅助判断单开和合开。',
       {'seller': _text},
       ['seller'],
+    ),
+    _tool(
+      'find_duplicates',
+      '只查重，不写入。空参数一次核对本轮全部附件和账本。指定 file_id 只核对一份，可补充识别字段。无附件时可指定 kind 和单号，或 kind、名称、日期、金额。返回同一原件、同号和疑似重复证据，疑似项须核实。offset 翻页。',
+      {'file_id': _text, 'kind': _kind, ..._common, 'offset': _money},
+      [],
+    ),
+    _tool(
+      'list_attachments',
+      '列出最近一批聊天附件的文件 ID 和处理状态。scope=available 含本次清除上下文之后所有批次，最新在前。offset 每页 20 份。',
+      {
+        'scope': {
+          'type': 'string',
+          'enum': ['latest', 'available'],
+        },
+        'offset': _money,
+      },
+      [],
     ),
     _tool(
       'read_attachment',
@@ -252,7 +277,10 @@ class HarnessTools {
       progress(null);
     }
     onEntry(entry);
-    return entry.data['result'] as ChatData;
+    final result = entry.data['result'] as ChatData;
+    return tool == 'list_attachments' || tool == 'find_duplicates'
+        ? _page(result, args)
+        : result;
   }
 
   Future<ChatEntry> _dispatch(String tool, ChatData args, String title) async {
@@ -338,6 +366,31 @@ class HarnessTools {
             '统计$type · $count · ¥${(result['total_cents'] / 100).toStringAsFixed(2)}',
           _ => '$title · 共 $count',
         };
+      case 'list_attachments':
+        final all = args['scope'] == 'available';
+        final rows = await history.attachmentIndex(all: all, turn: turn);
+        final counts = <String, int>{};
+        for (final row in rows) {
+          counts.update(row['status'], (n) => n + 1, ifAbsent: () => 1);
+        }
+        final review = (counts['review'] ?? 0) + (counts['unreadable'] ?? 0);
+        result = {
+          'count': rows.length,
+          'records': rows,
+          'counts': counts,
+          'linked': rows.where((r) => r['linked'] == true).length,
+          if (review > 0) 'review_count': review,
+        };
+        title = '查询附件 · ${rows.length} 份${review > 0 ? ' · $review 份待核对' : ''}';
+      case 'find_duplicates':
+        result = await _duplicates(args);
+        final failed = (result['failed'] as List?)?.length ?? 0;
+        title = [
+          '检查重复',
+          if (result['checked'] > 0)
+            result['count'] == 0 ? '未发现重复' : '${result['count']} 个匹配',
+          if (failed > 0) '$failed 份未核对',
+        ].join(' · ');
       case 'read_attachment':
         final file = await _file(args);
         result = {...file.info}..remove('hash');

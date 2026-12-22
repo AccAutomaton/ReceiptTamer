@@ -517,4 +517,104 @@ void main() {
       expect(result['records'].first['file_id'], clear ? isNull : ref);
     }
   });
+
+  test('只查重分别报告同一文件、同号金额冲突和疑似项，不泄漏路径或生成写账回执', () async {
+    final f = await File(
+      '${root.path}/one.png',
+    ).writeAsBytes([137, 80, 78, 71, 5, 6]);
+    await db.insert('orders', {
+      'image_path': f.path,
+      'order_number': 'AB 12',
+      'shop_name': '西街面馆',
+      'amount': 19.8,
+      'meal_time': 'lunch',
+      'created_at': '2026-07-22',
+      'updated_at': '2026-07-22',
+      'order_date': '2026-07-22T13:00:00',
+    });
+    model.tool('find_duplicates', (_) => {});
+    model.tool(
+      'find_duplicates',
+      (_) => {'kind': 'order', 'number': 'ab12', 'amount_cents': 2000},
+    );
+    model.tool(
+      'find_duplicates',
+      (_) => {
+        'kind': 'order',
+        'name': '西街面馆',
+        'date': '2026-07-22',
+        'amount_cents': 1980,
+      },
+    );
+    model.tool('find_duplicates', (_) => {'kind': 'invoice', 'number': 'AB12'});
+    model.tool('list_attachments', (_) => {});
+    await session.send('只查重，不入库', [AssistantAttachment(f.path)]);
+    final results = session.entries
+        .where((e) => e.isTool)
+        .map((e) => e.data['result'])
+        .toList();
+    expect(
+      results,
+      hasLength(5),
+      reason: session.entries.map((e) => e.body).join(' '),
+    );
+    expect(results.first['records'].single['reason'], '附件内容相同');
+    expect(results[1]['records'].single['reason'], '同号但金额不同');
+    expect(results[2]['records'].single['rule'], 'suspectedFields');
+    expect(results[3]['records'], isEmpty);
+    final index = results.last['records'].single;
+    expect(index['current'], isTrue);
+    expect(index['status'], 'duplicate');
+    expect(index['issue'], '附件内容相同');
+    expect(index['file_id'], session.entries.first.files.single['file_id']);
+    expect(jsonEncode(results), isNot(contains('hash')));
+    expect(jsonEncode(results), isNot(contains('image_path')));
+    expect(
+      jsonEncode(model.prompts),
+      isNot(contains(jsonEncode(root.path).replaceAll('"', ''))),
+    );
+    expect(await db.query('orders'), hasLength(1));
+    expect(await db.query('invoices'), isEmpty);
+    expect(session.entries.any((e) => e.hasLedgerChange), isFalse);
+  });
+
+  test('附件快照跨页可查，模型只接收本页，清除不会重新暴露旧文件', () async {
+    final files = <AssistantAttachment>[];
+    for (var i = 0; i < 23; i++) {
+      final file = await File('${root.path}/$i.pdf').writeAsBytes([i + 1]);
+      files.add(AssistantAttachment(file.path));
+    }
+    model.tool('list_attachments', (_) => {});
+    model.tool('list_attachments', (_) => {'offset': 20});
+    await session.send('本轮有几份附件', files);
+    final rows = session.entries.where((e) => e.isTool).toList();
+    expect(rows, hasLength(2));
+    final first = rows.first.data['result'];
+    expect(first['records'], hasLength(23));
+    final calls = model.prompts.last
+        .where((m) => m['role'] == 'tool')
+        .map((m) => jsonDecode(m['content'] as String))
+        .toList();
+    expect(calls.first['records'], hasLength(20));
+    expect(calls.first['next_offset'], 20);
+    expect(calls.last['records'], hasLength(3));
+    expect(calls.last['records'].first['name'], '20.pdf');
+    model.tool('list_attachments', (_) => {'scope': 'available'});
+    await session.send('上一条消息中的附件', []);
+    expect(
+      session.entries
+          .lastWhere((e) => e.isTool)
+          .data['result']['records']
+          .first['current'],
+      isFalse,
+    );
+    await session.clearContext();
+    model.tool('list_attachments', (_) => {'scope': 'available'});
+    await session.send('现在能访问几份', []);
+    expect(
+      session.entries.lastWhere((e) => e.isTool).data['result']['records'],
+      isEmpty,
+    );
+    expect(first['records'], hasLength(23));
+  });
 }
