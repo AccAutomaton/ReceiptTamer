@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import '../../core/services/log_config.dart';
+import '../../core/services/log_service.dart';
 import '../../core/utils/date_formatter.dart';
 import 'intake.dart';
 import 'intake_parser.dart';
@@ -20,6 +22,10 @@ const _meal = {
   'type': 'string',
   'enum': ['breakfast', 'lunch', 'dinner'],
 };
+const _linked = {
+  'type': 'string',
+  'enum': ['yes', 'no'],
+};
 const _common = {
   'name': _text,
   'date': _text,
@@ -35,10 +41,7 @@ const _search = {
   'min_cents': _money,
   'max_cents': _money,
   'offset': _money,
-  'linked': {
-    'type': 'string',
-    'enum': ['yes', 'no'],
-  },
+  'linked': _linked,
 };
 const _links = {
   'invoice_id': _positive,
@@ -52,8 +55,10 @@ class HarnessTools {
     this.files,
     this.cancelled,
     this.progress,
-    this.onEntry,
-  );
+    this.onEntry, {
+    this._logSink = defaultServiceLogSink,
+  });
+  final ServiceLogSink _logSink;
   final ChatHistory history;
   final int turn;
   final Map<String, AssistantFile> files;
@@ -147,9 +152,40 @@ class HarnessTools {
     call: (args) => execute(name, args),
   );
 
+  // Logs may be exported. Only expose bounded filters, never free-form
+  // strings, document identifiers, amounts, attachment data or widget JSON.
+  static final _logDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static const _enums = {'kind': _kind, 'meal': _meal, 'linked': _linked};
+  static Map<String, Object> _logArgs(ChatData args) {
+    final safe = <String, Object>{};
+    for (final MapEntry(:key, :value) in args.entries) {
+      switch (key) {
+        case 'start_date' || 'end_date' || 'date':
+          safe[key] = value is String && _logDate.hasMatch(value)
+              ? value
+              : '***';
+        case 'kind' || 'meal' || 'linked':
+          final choices = _enums[key]!['enum'] as List;
+          safe[key] = choices.contains(value) ? value : '***';
+        case 'offset' when value is int:
+          safe[key] = value;
+        case 'order_ids' when value is List:
+          safe['order_count'] = value.length;
+        default:
+          safe[key] = '***';
+      }
+    }
+    return safe;
+  }
+
   Future<ChatData> execute(String tool, ChatData args) async {
     if (cancelled()) throw const JournalConflict('已停止');
     final title = titles[tool]!;
+    _logSink(
+      'I',
+      LogConfig.moduleLlm,
+      '助手调用 $tool，参数 ${jsonEncode(_logArgs(args))}',
+    );
     progress(title);
     final ChatEntry entry;
     try {

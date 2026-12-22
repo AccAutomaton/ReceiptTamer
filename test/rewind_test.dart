@@ -10,7 +10,7 @@ import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.da
 import 'support/chat_fakes.dart';
 
 void main() {
-  testWidgets('仅已写入的工具消息能回滚，确认后保留先前的查询结果', (tester) async {
+  testWidgets('仅写账消息能查看单据和回滚，回滚后保留先前的单行查询记录', (tester) async {
     final model = ChatModel();
     addTearDown(model.dispose);
     final history = MemoryChat();
@@ -37,7 +37,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('合计 ¥35.20'), findsOneWidget);
+    expect(find.text('查询发票'), findsOneWidget);
+    expect(find.text('合计 ¥35.20'), findsNothing);
+    expect(find.text('查看单据'), findsOneWidget);
+    await tester.tap(find.text('已修改发票 #1'));
+    await tester.pumpAndSettle();
+    expect(find.text('详情'), findsNothing);
+    expect(find.textContaining('edit_record'), findsNothing);
     for (final button in ['取消', '确认回滚']) {
       expect(history.rows, hasLength(4));
       expect(find.text('回滚到此处'), findsOneWidget);
@@ -47,7 +53,8 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(history.rows.map((e) => e.kind), ['user', 'tool']);
-    expect(find.text('合计 ¥35.20'), findsOneWidget);
+    expect(find.text('查询发票'), findsOneWidget);
+    expect(history.rows.last.data['result']['total_cents'], 3520);
     expect(find.text('今天的发票'), findsOneWidget);
     expect(find.text('回滚到此处'), findsNothing);
     expect(model.requests, isEmpty);

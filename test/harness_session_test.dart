@@ -90,6 +90,54 @@ void main() {
     await db.close();
     await root.delete(recursive: true);
   });
+  test('仅在工具执行时记录一次脱敏参数，保留模型需要的原始结果', () async {
+    final logs = <String>[];
+    final history = ChatHistory(journal);
+    final tools = HarnessTools(
+      history,
+      1,
+      {},
+      () => false,
+      (_) {},
+      (_) {},
+      logSink: (level, module, message, [error, stack]) {
+        logs.add('$level $module $message');
+      },
+    );
+    final args = {
+      'start_date': '2026-07-01',
+      'linked': 'no',
+      'offset': 20,
+      'name': '未公开店名',
+      'number': '物流单号12345',
+      'min_cents': 3456,
+    };
+    final result = await tools.execute('orders_search', args);
+    expect(result['count'], 0);
+    await tools.execute('read_attachment', {'file_id': '私有附件标识'});
+    await tools.execute('show_widget', {'widget': '不可记录的模型原文'});
+    final entries = await history.load();
+    expect(entries.first.data['args'], args);
+    expect(entries.first.data['result'], result);
+    expect(logs, hasLength(3));
+    expect(logs.first, contains('I LLM 助手调用 orders_search'));
+    expect(logs.first, contains('"start_date":"2026-07-01"'));
+    expect(logs.first, contains('"offset":20'));
+    expect(logs.first, contains('"linked":"no"'));
+    expect(logs[1], contains('read_attachment'));
+    expect(logs.last, contains('show_widget'));
+    for (final secret in [
+      '未公开店名',
+      '物流单号12345',
+      '3456',
+      '私有附件标识',
+      '不可记录的模型原文',
+      'total_cents',
+    ]) {
+      expect(logs.join(), isNot(contains(secret)));
+    }
+  });
+
   test('查账包含截止日的纯日期和带时间记录，排除相邻日期', () async {
     for (final bill in [true, false]) {
       for (final date in [
