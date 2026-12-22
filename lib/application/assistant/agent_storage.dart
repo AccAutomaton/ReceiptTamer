@@ -77,7 +77,7 @@ class ChatAgentStorage implements core.StateStorage {
         [_process],
       );
       if (changed == 1) {
-        await history._insert(tx, 'error', '上次处理已中断，已完成的操作已保留', const {});
+        await history._insert(tx, 'error', '处理已中断，已保留完成的操作', const {});
       }
     });
   }

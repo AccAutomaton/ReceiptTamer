@@ -76,6 +76,30 @@ void main() {
     expect(undo, findsNothing);
     expect(model.requests, isEmpty);
   });
+  testWidgets('已回滚的请求保留原文和简短状态，仍然有效的写入卡片可以继续回滚', (tester) async {
+    final model = ChatModel();
+    addTearDown(model.dispose);
+    final now = DateTime.now();
+    final history = MemoryChat([
+      ChatEntry(1, now, 'user', '录入两笔订单', {'rewound': true}),
+      ChatEntry(2, now, 'tool', '已新增订单', {
+        'tool': 'add_order',
+        'result': {'id': 1, 'kind': 'order', 'name': '南街店'},
+      }, 'write-1'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: AssistantScreen(history: history, adapter: model),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('有操作已回滚'), findsOneWidget);
+    expect(find.text('录入两笔订单'), findsOneWidget);
+    expect(find.text('南街店'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsOneWidget);
+    expect(model.requests, isEmpty);
+  });
   testWidgets('还原后草稿及迟到的文件选择结果不能进入新账本', (tester) async {
     final selected = Completer<List<AssistantAttachment>>();
     final model = ChatModel();

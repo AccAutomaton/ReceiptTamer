@@ -212,7 +212,10 @@ class ChatMessage extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 4),
-              Text(time, style: small),
+              Text(
+                entry.data['rewound'] == true ? '有操作已回滚 · $time' : time,
+                style: small,
+              ),
             ],
           ),
         ),

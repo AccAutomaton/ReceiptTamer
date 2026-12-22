@@ -578,6 +578,10 @@ void main() {
           if (!legacy) ...{
             'seller_name': '禾田餐饮有限公司',
             'order_cents': [2130, 2250],
+            'order_times': {
+              '165': {'date': '2026-07-01', 'meal': 'lunch'},
+              '164': {'date': '2026-06-30', 'meal': 'dinner'},
+            },
           },
         },
       }, 'receipt');
@@ -611,17 +615,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(reads, 0);
       final label = legacy ? '已关联 1 笔订单' : '已关联 2 笔订单';
+      expect(find.text('票面 ¥40.80'), findsOneWidget);
+      expect(find.text(legacy ? '实付 ¥40.80' : '实付 ¥43.80'), findsOneWidget);
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(reads, legacy ? 1 : 0);
-      expect(find.text('发票 #62'), findsOneWidget);
+      final invoice = find.text('发票 #62').hitTestable();
+      expect(invoice, findsOneWidget);
       expect(find.text('禾田餐饮有限公司'), findsOneWidget);
       expect(find.text('南街店'), findsWidgets);
       if (!legacy) {
         expect(find.text('北街店'), findsOneWidget);
         expect(find.text('¥22.50'), findsOneWidget);
+        expect(find.text('2026年6月30日 · 晚餐'), findsOneWidget);
+        expect(find.text('2026年7月1日 · 午餐'), findsOneWidget);
       }
-      await tester.tap(find.text('发票 #62'));
+      await tester.tap(invoice);
       await tester.pumpAndSettle();
       expect(find.text('/invoices/62'), findsOneWidget);
       router.pop();

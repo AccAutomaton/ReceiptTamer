@@ -276,6 +276,7 @@ class LedgerChangeMessage extends StatelessWidget {
   Widget _relation(BuildContext context, ChatData result, List ids) {
     final invoice = result['invoice_id'];
     final amounts = result['order_cents'] as List? ?? const [];
+    final times = result['order_times'] as Map? ?? const {};
     final names = (result['names'] as List? ?? const [])
         .whereType<String>()
         .toList();
@@ -288,12 +289,10 @@ class LedgerChangeMessage extends StatelessWidget {
       ),
       label: '$action ${ids.length} 笔订单',
       name: names.toSet().join('、'),
-      details: [
-        [
-          '发票 #$invoice',
-          if (result['invoice_cents'] case num cents) '票面 ${chatAmount(cents)}',
-          if (result['paid_cents'] case num paid) '实付 ${chatAmount(paid)}',
-        ].join(' · '),
+      metadata: [
+        '发票 #$invoice',
+        if (result['invoice_cents'] case num cents) '票面 ${chatAmount(cents)}',
+        if (result['paid_cents'] case num paid) '实付 ${chatAmount(paid)}',
       ],
       onTap: () async {
         var seller = (result['seller_name'] as String?)?.trim();
@@ -319,6 +318,7 @@ class LedgerChangeMessage extends StatelessWidget {
                     'name': seller == null || seller.isEmpty ? '开票方未知' : seller,
                   }
                 : {
+                    if (times['${ids[i - 1]}'] case ChatData stamp) ...stamp,
                     'id': ids[i - 1],
                     if (i <= names.length) 'name': names[i - 1],
                     if (i <= amounts.length)

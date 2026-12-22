@@ -98,6 +98,14 @@ class _LedgerGrader extends CodeGrader {
             (!link || data['invoice'] == 5680 && data['seller'] == '禾田餐饮'),
       ),
       Assertion(
+        description: '合开保留每笔订单的日期和餐次',
+        passed:
+            !link ||
+            data['times']?['1']?['date'] == '2026-06-30' &&
+                data['times']?['2']?['date'] == '2026-07-01' &&
+                data['times']?['2']?['meal'] == 'lunch',
+      ),
+      Assertion(
         description: '只有已提交的关联可以回滚',
         passed: data['writes'] == (link ? 1 : 0) && data['restored'] == true,
       ),
@@ -139,6 +147,7 @@ class _LedgerEval implements EvalEnvironment, AgentHarnessFactory {
       await db.insert('orders', {
         ...base,
         'order_date': date,
+        'meal_time': 'lunch',
         'shop_name': '青禾',
         'amount': amount,
       });
@@ -270,6 +279,7 @@ class _Run implements AgentHarnessSession {
       'paid': receipts.first.data['result']['total_cents'],
       'invoice': writes.firstOrNull?.data['result']['invoice_cents'],
       'seller': writes.firstOrNull?.data['result']['seller_name'],
+      'times': writes.firstOrNull?.data['result']['order_times'],
     };
     if (writes.isNotEmpty) await history.rewind(writes.single, tail.id);
     data['restored'] =

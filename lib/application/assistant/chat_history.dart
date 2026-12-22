@@ -451,6 +451,7 @@ class ChatHistory {
         final bill = Invoice.fromJson(bills.single);
         final names = <String>[];
         final amounts = <int>[];
+        final times = <String, ChatData>{};
         int cents = 0;
         for (final id in orders) {
           final matches = await tx.query(
@@ -462,6 +463,13 @@ class ChatHistory {
           final order = Order.fromJson(matches.single);
           names.add(order.shopName);
           amounts.add((order.amount * 100).round());
+          if (orders.length > 1) {
+            final when = {
+              if (order.orderDate?.isNotEmpty == true) 'date': order.orderDate,
+              if (order.mealTime?.isNotEmpty == true) 'meal': order.mealTime,
+            };
+            if (when.isNotEmpty) times['$id'] = when;
+          }
           cents += amounts.last;
           if (unlink) {
             if (await tx.delete(
@@ -489,6 +497,7 @@ class ChatHistory {
           'order_ids': orders,
           'names': names,
           'order_cents': amounts,
+          if (times.isNotEmpty) 'order_times': times,
           'seller_name': bill.sellerName,
           'paid_cents': cents,
           'invoice_cents': (bill.totalAmount * 100).round(),
