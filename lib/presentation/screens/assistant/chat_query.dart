@@ -240,7 +240,6 @@ class _ChatQueryState extends State<ChatQuery>
                   ),
                   const SizedBox(width: 7),
                   Flexible(
-                    fit: grouped ? FlexFit.loose : FlexFit.tight,
                     child: Text(
                       label,
                       maxLines: 1,
@@ -250,7 +249,7 @@ class _ChatQueryState extends State<ChatQuery>
                   ),
                   if (query)
                     SizedBox(
-                      width: grouped ? 28 : 48,
+                      width: 28,
                       child: Center(
                         child: RotationTransition(
                           turns: _turns,

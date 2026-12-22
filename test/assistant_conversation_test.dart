@@ -338,7 +338,27 @@ void main() {
     );
     expect(find.text('查询历史关联 · 0 家店'), findsOneWidget);
     expect(find.text('禾记小馆'), findsNothing);
-    await tester.tap(first);
+    Finder rowOf(Finder label) =>
+        find.ancestor(of: label, matching: find.byType(Row)).first;
+    double arrowX(Finder label) => tester
+        .getCenter(
+          find.descendant(
+            of: rowOf(label),
+            matching: find.byType(RotationTransition),
+          ),
+        )
+        .dx;
+    final short = find.text('读取 1.pdf');
+    expect(arrowX(short), lessThan(arrowX(first)));
+    final groupGap = arrowX(group) - tester.getTopRight(group).dx;
+    for (final label in [first, short]) {
+      expect(
+        arrowX(label) - tester.getTopRight(label).dx,
+        closeTo(groupGap, .5),
+      );
+    }
+    // The empty area after the inline arrow remains part of the tap target.
+    await tester.tapAt(tester.getTopRight(rowOf(first)) + const Offset(-8, 15));
     await tester.pumpAndSettle();
     expect(find.text('商家 禾记'), findsOneWidget);
     expect(find.text('禾记小馆'), findsOneWidget);
