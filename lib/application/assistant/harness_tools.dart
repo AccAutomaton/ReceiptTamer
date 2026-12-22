@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'package:dart_agent_core/dart_agent_core.dart'
-    show Tool, ToolParameterMode;
+import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../../core/services/log_config.dart';
@@ -9,6 +8,8 @@ import '../../core/utils/date_formatter.dart';
 import 'intake.dart';
 import 'intake_parser.dart';
 import 'journal.dart';
+
+part 'native_actions.dart';
 
 typedef AssistantFile = ({String path, ChatData info});
 typedef ToolRun = Future<ChatData> Function(ChatData);
@@ -85,7 +86,7 @@ class HarnessTools {
     'show_widget': '展示结果',
   };
 
-  List<Tool> get tools => [
+  List<core.Tool> get tools => [
     for (final bill in [false, true])
       _tool(
         bill ? 'invoices_search' : 'orders_search',
@@ -141,13 +142,13 @@ class HarnessTools {
     ),
   ];
 
-  Tool _tool(
+  core.Tool _tool(
     String name,
     String description,
     ChatData properties,
     List<String> required,
-  ) => Tool(
-    parameterMode: ToolParameterMode.object,
+  ) => core.Tool(
+    parameterMode: core.ToolParameterMode.object,
     name: name,
     description: description,
     parameters: {

@@ -23,16 +23,6 @@ class _Model extends DeepSeekAdapter {
   Future<DeepSeekAccount> account() async =>
       const DeepSeekAccount(connectionId: 'test');
   @override
-  Future<String> summarize(
-    String id,
-    String text,
-    Future<void> cancelSignal,
-  ) async {
-    summaries++;
-    return '曾经处理过一张发票';
-  }
-
-  @override
   Future<ChatData> sendAgentRequest(
     String id,
     ChatData body,
@@ -40,6 +30,10 @@ class _Model extends DeepSeekAdapter {
     bool summary = false,
   }) async {
     final messages = (body['messages'] as List).cast<Map<String, Object?>>();
+    if (summary) {
+      summaries++;
+      return fakeCompletion({'content': '曾经处理过一张发票'});
+    }
     prompts.add(messages);
     return fakeCompletion(
       replies.isEmpty
@@ -235,6 +229,10 @@ void main() {
       'assistant',
     ], reason: session.entries.map((e) => e.body).join(' '));
     expect(jsonEncode(model.prompts.first), contains('data:image/png;base64'));
+    expect(
+      (await db.query('assistant_runtime')).single['snapshot'] as String,
+      isNot(contains('base64,')),
+    );
     expect(jsonEncode(model.prompts.last), contains('delivery_cents'));
     expect(
       (session.entries[3].data['result']['records'] as List)

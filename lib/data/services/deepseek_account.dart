@@ -149,6 +149,7 @@ class DeepSeekAccount {
     this.balances = const [],
     this.available = true,
     this.supportsImages = true,
+    this.contextTokens,
     this.refreshedAt,
     this.hasLegacy = false,
     this.canReuseLegacy = false,
@@ -162,6 +163,7 @@ class DeepSeekAccount {
   final List<DeepSeekBalance> balances;
   final bool available;
   final bool supportsImages;
+  final int? contextTokens;
   final DateTime? refreshedAt;
   final bool hasLegacy;
   final bool canReuseLegacy;
@@ -296,6 +298,7 @@ class _AccountStore {
     List<DeepSeekBalance> balances,
     bool available,
     bool supportsImages,
+    int? contextTokens,
     DateTime now,
   ) async {
     final previous = provider;
@@ -314,6 +317,7 @@ class _AccountStore {
       'balances': [for (final b in balances) b._encode()],
       'available': available,
       'supportsImages': supportsImages,
+      'contextTokens': contextTokens,
       'refreshedAt': now.millisecondsSinceEpoch,
     });
     // The active secret has a single owner after reuse. Keep unrelated stale
@@ -375,6 +379,7 @@ class _AccountStore {
       ),
       available: available,
       supportsImages: supportsImages,
+      contextTokens: _data['contextTokens'] as int?,
       balances: id == null || !selected.isDeepSeek
           ? const []
           : DeepSeekBalance._parse(_data['balances']),

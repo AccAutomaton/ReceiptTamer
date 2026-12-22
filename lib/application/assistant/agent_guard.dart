@@ -49,7 +49,15 @@ bool _matches(Object? schema, Object? value) {
 }
 
 class _TurnGuard extends core.AgentHook {
-  _TurnGuard(this.owner, this.id, this.token, this.images, this.isCurrent);
+  _TurnGuard(
+    this.owner,
+    this.id,
+    this.token,
+    this.images,
+    this.isCurrent,
+    this.capacity,
+  );
+  final int? capacity;
   final Future<bool> Function()? isCurrent;
   final ReceiptAgent owner;
   final String id;
@@ -113,7 +121,7 @@ class _TurnGuard extends core.AgentHook {
     if (++_requests > owner.maxRequests) {
       return const core.ModelCallHookResult.abort(error: _limit);
     }
-    final request = context.request;
+    final request = _ReceiptCompressor.requestView(context.request, capacity);
     final unique = <String>{};
     for (final tool in request.tools) {
       if (tool.name.isEmpty || !unique.add(tool.name)) {
@@ -151,6 +159,7 @@ class _TurnGuard extends core.AgentHook {
     core.ModelResponseHookContext context,
   ) {
     final response = context.response;
+    context.state.metadata['promptTokens'] = response.usage?.promptTokens ?? 0;
     final calls = response.functionCalls;
     if (token.isCancelled) {
       return const core.ModelResponseHookResult.abort(error: _cancelled);
@@ -197,6 +206,12 @@ class _TurnGuard extends core.AgentHook {
     }
     if (args is! Map<String, dynamic> ||
         !validToolArguments(tool!.parameters, args)) {
+      return _invalid;
+    }
+    if (call.name == 'retrieve_memory' &&
+        ((args['offset'] ?? 0) < 0 ||
+            (args['limit'] ?? 20) < 1 ||
+            (args['limit'] ?? 20) > 20)) {
       return _invalid;
     }
     if (_writes.contains(call.name)) {

@@ -86,6 +86,9 @@ class ChatModel extends DeepSeekAdapter {
   }
 
   final requests = <List<Map<String, Object?>>>[];
+  final offered = <Set<String>>[];
+  final summaries = <ChatData>[];
+  String? summaryText = '已核对过前面的单据';
   final replies = <ChatData>[];
   void batch(List<(String, ChatData)> calls) {
     replies.add({
@@ -111,6 +114,15 @@ class ChatModel extends DeepSeekAdapter {
     bool summary = false,
   }) async {
     final messages = (body['messages'] as List).cast<Map<String, Object?>>();
+    if (summary) {
+      summaries.add(body);
+      if (summaryText == null) throw const DeepSeekException('摘要请求失败');
+      return fakeCompletion({'content': summaryText});
+    }
+    offered.add({
+      for (final item in body['tools'] as List? ?? [])
+        item['function']['name'] as String,
+    });
     requests.add(messages);
     return fakeCompletion(
       replies.isEmpty ? {'content': '已完成'} : replies.removeAt(0),

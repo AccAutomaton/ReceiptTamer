@@ -435,4 +435,37 @@ void main() {
     expect(find.textContaining('show_widget'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('回忆聊天沿用查询折叠和两条预览，原生快照 ID 不展示', (tester) async {
+    final entry = ChatEntry(1, DateTime(2026), 'tool', '查找之前的对话 · 3 条', {
+      'tool': 'retrieve_memory',
+      'args': {'offset': 2, 'limit': 3, 'snapshot_id': 'episode_private'},
+      'result': {
+        'records': [
+          for (final i in [1, 2, 3]) {'label': '我', 'text': '单据线索 $i'},
+        ],
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChatMessage(entry: entry, onFile: (_) {}, onRollback: () {}),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('单据线索 1'), findsNothing);
+    await tester.tap(find.text(entry.body));
+    await tester.pumpAndSettle();
+    expect(find.text('单据线索 2'), findsOneWidget);
+    expect(find.text('单据线索 3'), findsNothing);
+    expect(find.textContaining('episode_private'), findsNothing);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('单据线索 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

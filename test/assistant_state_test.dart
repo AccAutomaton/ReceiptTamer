@@ -247,4 +247,102 @@ void main() {
     expect(jsonEncode(model.requests.last), isNot(contains('tool_calls')));
     expect((await db.query('invoice_order_relations')).single['order_id'], 1);
   });
+
+  Future<void> seedHistory() async {
+    for (int i = 0; i < 16; i++) {
+      await history.append('user', '历史凭证 $i');
+      await history.append('assistant', '已核实 $i');
+    }
+  }
+
+  test('原生压缩只覆盖旧轮次，重启后按页检索原文，清除后注销快照及检索能力', () async {
+    await seedHistory();
+    await session.send('新问题', []);
+    final marker = session.entries.singleWhere((e) => e.kind == 'summary');
+    expect(marker.data['through'], 24);
+    expect(jsonEncode(model.summaries.single), contains('销售方'));
+    expect(
+      jsonEncode(model.summaries.single),
+      isNot(contains('file_system_state')),
+    );
+    expect(jsonEncode(model.requests.single), contains('历史凭证 12'));
+    expect(jsonEncode(model.requests.single), isNot(contains('历史凭证 0')));
+    final snapshot = marker.data['episode'] as String;
+    expect(model.offered.single, contains('retrieve_memory'));
+    await restart();
+    model.batch([
+      ('retrieve_memory', {'snapshot_id': snapshot, 'offset': 2, 'limit': 3}),
+    ]);
+    await session.send('第二条具体说的什么', []);
+    final recalled = session.entries.lastWhere((e) => e.isTool);
+    expect(recalled.hasLedgerChange, isFalse);
+    expect(recalled.data['result']['records'], hasLength(3));
+    expect(jsonEncode(recalled.data), isNot(contains(snapshot)));
+    expect(model.requests.last.last['role'], 'tool');
+    expect(model.requests.last.last['content'], contains('历史凭证 1'));
+    expect(model.requests.last.last['content'], isNot(contains('历史凭证 0')));
+    await session.clearContext();
+    await restart();
+    model.batch([
+      ('retrieve_memory', {'snapshot_id': snapshot}),
+    ]);
+    await session.send('回忆', []);
+    expect(model.offered.last, isNot(contains('retrieve_memory')));
+    expect(jsonEncode(model.requests.last), isNot(contains('历史凭证')));
+    expect(session.entries.last.kind, 'error');
+    expect((await runtime())['snapshot'], isNull);
+    expect((await history.load()).any((e) => e.id == recalled.id), isTrue);
+  });
+
+  test('摘要失败保留原文和工具对，不重复扣算，不插入成功分隔线', () async {
+    await seedHistory();
+    model.summaryText = null;
+    model.batch([('orders_search', <String, dynamic>{})]);
+    await session.send('接着核对', []);
+    expect(model.summaries, hasLength(1));
+    expect(model.requests, hasLength(2));
+    expect(jsonEncode(model.requests.last), contains('历史凭证 0'));
+    expect(model.offered.last, isNot(contains('retrieve_memory')));
+    expect(session.entries.any((e) => e.boundary), isFalse);
+    expect(session.entries.last.kind, 'assistant');
+    final state = jsonDecode((await runtime())['snapshot']);
+    expect(state['history']['episodicMemories'], isEmpty);
+  });
+
+  test('保存摘要的事务失败时原文可继续使用，重启后也不出现虚假标记', () async {
+    await seedHistory();
+    await db.execute(
+      """CREATE TRIGGER block_episode BEFORE UPDATE OF snapshot ON assistant_runtime
+      WHEN NEW.status='running' BEGIN SELECT RAISE(ABORT,'busy'); END""",
+    );
+    await session.send('第十七轮', []);
+    expect(model.summaries, hasLength(1));
+    expect(jsonEncode(model.requests.last), contains('历史凭证 0'));
+    expect(session.entries.last.kind, 'assistant');
+    await restart();
+    expect(session.entries.any((e) => e.boundary), isFalse);
+    expect(
+      jsonDecode((await runtime())['snapshot'])['history']['episodicMemories'],
+      isEmpty,
+    );
+  });
+
+  test('超长上下文压缩失败时仅缩小请求视图，原生历史不截断、不拆散调用对', () async {
+    await history.append('user', '最早的问题');
+    await history.append('assistant', '大段历史资料' * 16000);
+    await history.append('user', '最近的问题');
+    await history.append('assistant', '最近的回复');
+    model.summaryText = null;
+    model.batch([('orders_search', <String, dynamic>{})]);
+    await session.send('查一下', []);
+    final prompt = jsonEncode(model.requests.last);
+    expect(prompt, isNot(contains('大段历史资料')));
+    expect(prompt, contains('最近的问题'));
+    expect(prompt, contains('查一下'));
+    expect(prompt, contains('tool_call_id'));
+    final snapshot = (await runtime())['snapshot'] as String;
+    expect(snapshot, contains('大段历史资料'));
+    expect(session.entries.any((e) => e.boundary), isFalse);
+    expect(model.summaries, hasLength(1));
+  });
 }

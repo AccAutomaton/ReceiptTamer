@@ -17,6 +17,7 @@ bool _isQuery(ChatEntry entry) =>
       'orders_search',
       'invoices_search',
       'seller_history',
+      'retrieve_memory',
       'read_attachment',
     }.contains(entry.data['tool']);
 
@@ -125,6 +126,7 @@ class _ChatQueryState extends State<ChatQuery>
   String get _tool => widget.entry.data['tool'] ?? '';
   bool get _invoice => _tool == 'invoices_search';
   bool get _shops => _tool == 'seller_history';
+  bool get _memory => _tool == 'retrieve_memory';
   ChatData get _args => widget.entry.data['args'] ?? const <String, dynamic>{};
   ChatData get _result =>
       widget.entry.data['result'] ?? const <String, dynamic>{};
@@ -343,6 +345,10 @@ class _ChatQueryState extends State<ChatQuery>
 
   String _filters() {
     final args = _args;
+    if (_memory) {
+      final start = (args['offset'] as int? ?? 0) + 1;
+      return '已压缩的对话 · 从第 $start 条起';
+    }
     if (_shops) {
       return args['seller'] is String ? '销售方　${args['seller']}' : '历史关联';
     }
@@ -400,6 +406,17 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
+    if (_memory) {
+      return ChatToolCard(
+        icon: HyperIcon(
+          Icons.history_rounded,
+          size: 18,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        label: row['label'],
+        name: row['text'],
+      );
+    }
     if (!_shops) {
       return ChatReceiptCard(record: row, invoice: _invoice, open: open);
     }
@@ -432,6 +449,8 @@ class _ChatQueryState extends State<ChatQuery>
         Text(
           count > 0
               ? '本页没有记录'
+              : _memory
+              ? '没有更多聊天记录'
               : _shops
               ? '暂无历史关联'
               : '未查到匹配的${_invoice ? '发票' : '订单'}',
@@ -470,12 +489,16 @@ class _ChatQueryState extends State<ChatQuery>
       AppNotice.info(context, '当前账本中没有匹配的记录');
       return;
     }
-    final type = _shops
+    final type = _memory
+        ? '聊天记录'
+        : _shops
         ? '历史关联'
         : _invoice
         ? '发票'
         : '订单';
-    final unit = _shops
+    final unit = _memory
+        ? '条'
+        : _shops
         ? '家店'
         : _invoice
         ? '张'

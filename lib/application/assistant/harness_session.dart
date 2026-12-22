@@ -237,65 +237,6 @@ class HarnessSession extends ChangeNotifier {
     }
   }
 
-  static String _clip(String text, int max) =>
-      text.length <= max ? text : '${text.substring(0, max)}…';
-  Future<void> _compressHistory(
-    String id,
-    Completer<void> cancel,
-    core.AgentState state,
-    ChatAgentStorage? storage,
-  ) async {
-    final epoch = _epoch;
-    final messages = state.history.messages;
-    if (messages.whereType<core.UserMessage>().length < 16 &&
-        jsonEncode(state.history.toJson()).length < 24000) {
-      return;
-    }
-    final current = await _history.context();
-    final turns = current.where((e) => e.kind == 'user').toList();
-    if (cancel.isCompleted || turns.isEmpty) return;
-    String content(ChatEntry e) =>
-        jsonEncode(e.toModelInput('ReceiptTamer')?.toJson());
-    final boundary = turns.length > 4
-        ? turns[turns.length - 4].id
-        : current.last.id + 1;
-    final source = current
-        .where((e) => e.kind == 'summary' || e.id < boundary)
-        .toList();
-    if (source.isEmpty) return;
-    stage = '正在压缩上下文';
-    _emit();
-    final text = source.map((e) => '${e.kind} ${content(e)}').join('\n');
-    String summary;
-    try {
-      summary = await adapter.summarize(id, text, cancel.future);
-      if (summary.trim().isEmpty) throw const FormatException();
-    } catch (_) {
-      if (cancel.isCompleted) return;
-      // A provider without summarization can continue with a factual digest.
-      summary = source.reversed
-          .take(24)
-          .toList()
-          .reversed
-          .map((e) => _clip(e.isTool ? e.body : content(e), 160))
-          .join('\n');
-    }
-    if (cancel.isCompleted) return;
-    final marker = await _history.append('summary', '上下文已自动压缩', {
-      'summary': summary,
-      'through': boundary - 1,
-    });
-    if (epoch == _epoch) _add(marker);
-    storage?.observe(marker);
-    state.history.messages = [
-      marker.toModelInput('ReceiptTamer')!,
-      for (final e in current.where(
-        (e) => e.kind != 'summary' && e.id >= boundary,
-      ))
-        ?e.toModelInput('ReceiptTamer'),
-    ];
-  }
-
   Future<AssistantFile> _prepare(
     AssistantAttachment file,
     Directory folder,
@@ -385,8 +326,6 @@ class HarnessSession extends ChangeNotifier {
           ? core.AgentState.empty()
           : await store.loadOrCreate(store.sessionId, {'model': model});
       if (cancelled()) return false;
-      await _compressHistory(id, cancel, state, store);
-      if (cancelled()) return false;
       final folder = await history.attachmentFolder();
       final images = <String>[], incoming = <ChatData>[];
       final files = <String, AssistantFile>{};
@@ -441,9 +380,28 @@ class HarnessSession extends ChangeNotifier {
         connectionId: id,
         cancelSignal: cancel.future,
         tools: tools.tools,
+        hooks: [NativeActions(tools)],
         images: images,
         state: state,
         checkpoint: store?.checkpoint,
+        onCompressing: (active) {
+          if (!cancelled()) {
+            stage = active ? '正在压缩上下文' : '思考中';
+            _emit();
+          }
+        },
+        onCompressed: store == null
+            ? null
+            : (candidate, through) async {
+                if (cancelled()) return false;
+                final marker = await store.commitCompression(
+                  candidate,
+                  through,
+                );
+                if (marker == null) return false;
+                if (epoch == _epoch) _add(marker);
+                return true;
+              },
         isCurrent: store?.isCurrent,
         input: [current.toModelInput(model)!],
         system: [

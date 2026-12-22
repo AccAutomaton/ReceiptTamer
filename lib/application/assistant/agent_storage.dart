@@ -113,9 +113,10 @@ class ChatAgentStorage implements core.StateStorage {
       if (rows.isEmpty) throw _stale;
       return rows.single;
     });
-    if (row['status'] == 'complete' &&
-        row['format'] == _format &&
-        row['cursor'] == _cursor &&
+    final cursor = row['cursor'] as int;
+    if (row['format'] == _format &&
+        cursor <= _cursor &&
+        cursor > 0 &&
         row['snapshot'] is String) {
       try {
         final restored = core.AgentState.fromJson(
@@ -124,7 +125,29 @@ class ChatAgentStorage implements core.StateStorage {
         if (restored.sessionId == sessionId &&
             !restored.isRunning &&
             _validHistory(restored.history)) {
+          if (cursor < _cursor) {
+            // A crash may leave a valid prefix + committed receipts, including
+            // tools from a batch that never returned a full model message.
+            final later = await history.run(
+              (db) => db.query(
+                _timeline,
+                where: 'id>? AND id<=?',
+                whereArgs: [cursor, _cursor],
+                orderBy: 'id',
+              ),
+            );
+            for (final row in later) {
+              final entry = ChatEntry.fromRow(row);
+              if (entry.boundary) throw const FormatException();
+              final message = entry.toModelInput(
+                initialMetadata?['model'] as String? ?? 'ReceiptTamer',
+              );
+              if (message != null) restored.history.messages.add(message);
+            }
+            restored.plan = null;
+          }
           if (restored.metadata['model'] != initialMetadata?['model']) {
+            restored.metadata.remove('promptTokens');
             restored.plan = null;
             restored.activeSkills = null;
             restored.usages.clear();
@@ -231,8 +254,7 @@ class ChatAgentStorage implements core.StateStorage {
     return rows.isNotEmpty;
   });
 
-  @override
-  Future<void> save(core.AgentState state) async {
+  String _encode(core.AgentState state) {
     if (state.sessionId != sessionId) throw _stale;
     final snapshot = state.toJson()
       ..['isRunning'] = false
@@ -246,7 +268,53 @@ class ChatAgentStorage implements core.StateStorage {
     if (usage.length > 32) {
       snapshot['usages'] = usage.sublist(usage.length - 32);
     }
-    final encoded = jsonEncode(snapshot);
+    return jsonEncode(snapshot);
+  }
+
+  /// Only publish the marker if the matching episode and cursor are durable.
+  Future<ChatEntry?> commitCompression(
+    core.AgentState state,
+    int through,
+  ) async {
+    final encoded = _encode(state);
+    final memory = state.history.episodicMemories.last;
+    try {
+      final marker = await history.run(
+        (db) => db.transaction((tx) async {
+          if (through < await floor(tx) || through >= _turn) throw _stale;
+          final rows = await tx.query(
+            _table,
+            columns: ['id'],
+            where: """$_matches AND turn_id=? AND status='running'
+              AND COALESCE((SELECT MAX(id) FROM $_timeline),0)=?""",
+            whereArgs: [..._args, _turn, _cursor],
+          );
+          if (rows.isEmpty) throw _stale;
+          final entry = await history._insert(tx, 'summary', '上下文已自动压缩', {
+            'through': through,
+            'summary': memory.summary,
+            'episode': memory.id,
+          });
+          await tx.update(_table, {
+            'snapshot': encoded,
+            'format': _format,
+            'cursor': entry.id,
+            'revision': _revision + 1,
+          });
+          return entry;
+        }),
+      );
+      _revision++;
+      observe(marker);
+      return marker;
+    } on DatabaseException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> save(core.AgentState state) async {
+    final encoded = _encode(state);
     final changed = await history.run(
       (db) => db.update(
         _table,
@@ -284,11 +352,15 @@ extension ChatModelInput on ChatEntry {
     String clip(String text, int max) =>
         text.length <= max ? text : '${text.substring(0, max)}…';
     if (kind == 'user' && data['rewound'] != true) {
+      final limit = (18000 ~/ (files.isEmpty ? 1 : files.length)).clamp(
+        120,
+        6000,
+      );
       final text = [
         '[${DateFormatter.formatStorage(time)}] $body',
         for (final file in files)
           jsonEncode(
-            {...file, 'text': clip(file['text'] as String? ?? '', 6000)}
+            {...file, 'text': clip(file['text'] as String? ?? '', limit)}
               ..remove('hash'),
           ),
       ].join('\n');

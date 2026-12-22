@@ -7,6 +7,7 @@ import 'package:dart_agent_core/dart_agent_core.dart'
         UserMessage,
         ModelMessage,
         LLMMessage,
+        AgentState,
         AgentController,
         AfterCallLLMEvent,
         PlanChangedEvent,
@@ -494,4 +495,56 @@ void main() {
       expect(fx.requests.where((r) => r.method == 'POST'), hasLength(1));
     },
   );
+
+  test('供应商提供的上下文容量触发原生压缩，摘要和普通请求共享预算且分开计量', () async {
+    fx.intercept = (req) async => req.url.path == '/models'
+        ? jsonResponse({
+            'data': [
+              {'id': 'deepseek-flash', 'context_length': 8192},
+            ],
+          })
+        : jsonResponse({
+            'is_available': true,
+            'balance_infos': [
+              {
+                'currency': 'CNY',
+                'total_balance': '10',
+                'granted_balance': '0',
+                'topped_up_balance': '10',
+              },
+            ],
+          });
+    final account = await fx.adapter.refresh();
+    expect(account.contextTokens, 8192);
+    fx.requests.clear();
+    fx.intercept = (_) async =>
+        _answer(text: fx.requests.length == 1 ? '记住之前的单据' : '已核对');
+    final state = AgentState.empty();
+    state.metadata['promptTokens'] = 5600;
+    for (int i = 1; i <= 4; i++) {
+      state.history.messages.addAll([
+        UserMessage.text('问题 $i', metadata: {'entry': i * 2 - 1}),
+        ModelMessage(textOutput: '答复 $i', model: 'deepseek-flash'),
+      ]);
+    }
+    final reply = await ReceiptAgent(fx.adapter, maxRequests: 2).run(
+      connectionId: id,
+      state: state,
+      input: [
+        UserMessage.text('下一题', metadata: {'entry': 9}),
+      ],
+      cancelSignal: stop.future,
+      tools: [tool],
+      onCompressed: (candidate, through) async => through == 4,
+    );
+    expect(reply, '已核对');
+    expect(state.history.episodicMemories.single.messages, hasLength(4));
+    expect(fx.requests, hasLength(2));
+    expect(fx.requests.first.body, contains('销售方'));
+    expect(fx.requests.last.body, contains('retrieve_memory'));
+    final usage = (await fx.adapter.account()).today;
+    expect(usage.chatRequests, 1);
+    expect(usage.summaryRequests, 1);
+    expect(usage.input, 20);
+  });
 }

@@ -8,6 +8,7 @@ import 'package:logging/logging.dart' as logging;
 import '../../data/services/deepseek_adapter.dart';
 
 part 'agent_guard.dart';
+part 'agent_memory.dart';
 
 const _invalid = DeepSeekException('模型返回的工具调用或回复不完整，请重试');
 const _limit = DeepSeekException('本轮工具调用已达到上限，请分步继续');
@@ -29,8 +30,11 @@ class ReceiptAgent {
     core.AgentState? state,
     Future<void> Function(core.AgentState)? checkpoint,
     Future<bool> Function()? isCurrent,
+    void Function(bool)? onCompressing,
+    Future<bool> Function(core.AgentState, int)? onCompressed,
     required Future<void> cancelSignal,
     required List<core.Tool> tools,
+    List<core.AgentHook> hooks = const [],
     core.PlanMode? planMode,
     List<String> images = const [],
     core.AgentController? controller,
@@ -66,7 +70,14 @@ class ReceiptAgent {
       account.provider,
       cancelSignal,
     );
-    final guard = _TurnGuard(this, connectionId, token, images, isCurrent);
+    final guard = _TurnGuard(
+      this,
+      connectionId,
+      token,
+      images,
+      isCurrent,
+      account.contextTokens,
+    );
     state ??= core.AgentState.empty();
     final agent = core.StatefulAgent(
       name: 'ReceiptTamer',
@@ -75,11 +86,20 @@ class ReceiptAgent {
       state: state,
       systemPrompts: system,
       autoSaveStateFunc: checkpoint,
+      compressor: onCompressed == null
+          ? null
+          : _ReceiptCompressor(
+              guard,
+              account,
+              cancelSignal,
+              onCompressing,
+              onCompressed,
+            ),
       modelConfig: core.ModelConfig(model: model),
       withGeneralPrinciples: false,
       disableSubAgents: true,
       tools: tools.map(guard.bind).toList(growable: false),
-      hooks: [guard],
+      hooks: [guard, ...hooks],
       planMode: planMode,
       maxTurns: maxRequests,
       maxTurnContinuations: 0,
