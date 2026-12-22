@@ -135,6 +135,19 @@ class _ChatQueryState extends State<ChatQuery>
   bool get _statistics => _tool == 'ledger_statistics';
   bool get _detail => _tool == 'get_record';
   bool get _duplicates => _tool == 'find_duplicates';
+  String? get _duplicateSource => _duplicates && _result['source'] is String
+      ? _result['source'] as String
+      : null;
+
+  String get _duplicateLabel {
+    final file = _duplicateSource!;
+    final name = file.characters;
+    final display = !_expanded && name.length > 16
+        ? '${name.take(7)}…${name.takeLast(8)}'
+        : file;
+    return widget.entry.body.replaceFirst('检查重复', '查重 $display');
+  }
+
   bool get _attachments => _tool == 'list_attachments';
   bool get _shops => _tool == 'seller_history';
   bool get _memory => _tool == 'retrieve_memory';
@@ -237,6 +250,8 @@ class _ChatQueryState extends State<ChatQuery>
         ? '执行了 ${widget.entries.length} 个查询操作${attention ? ' · 需核对' : ''}'
         : _shops && shops is List
         ? '查询历史关联 · ${shops.length} 家店'
+        : _duplicateSource != null
+        ? _duplicateLabel
         : !_memory && !HarnessTools.titles.containsKey(_tool)
         ? chatActionSummary(widget.entry)
         : widget.entry.body;
@@ -350,42 +365,47 @@ class _ChatQueryState extends State<ChatQuery>
     ),
   );
 
-  Widget _details(ThemeData theme, bool file, Color color) => Padding(
-    padding: const EdgeInsets.only(top: 6, bottom: 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        if (!file && (!_detail || (_args['offset'] ?? 0) > 0))
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              Text(_filters(), style: theme.textTheme.bodyMedium),
-              if (_result['total_cents'] case num total
-                  when !_statistics && (_result['count'] ?? 0) > 1)
-                Text(
-                  '合计 ${chatAmount(total)}',
-                  style: theme.textTheme.titleSmall,
-                ),
-            ],
-          ),
-        if (_result['error'] case String message)
-          Text(
-            message,
-            style: theme.textTheme.bodyMedium?.copyWith(color: color),
-          )
-        else if (file)
-          _attachment(_result)
-        else if (!_statistics ||
-            _args['group_by'] != null ||
-            _result['count'] == 0)
-          ..._results(theme),
-      ],
-    ),
-  );
+  Widget _details(ThemeData theme, bool file, Color color) {
+    final filter = !file && (!_detail || (_args['offset'] ?? 0) > 0)
+        ? _filters()
+        : '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          if (filter.isNotEmpty)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(filter, style: theme.textTheme.bodyMedium),
+                if (_result['total_cents'] case num total
+                    when !_statistics && (_result['count'] ?? 0) > 1)
+                  Text(
+                    '合计 ${chatAmount(total)}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+              ],
+            ),
+          if (_result['error'] case String message)
+            Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            )
+          else if (file)
+            _attachment(_result)
+          else if (!_statistics ||
+              _args['group_by'] != null ||
+              _result['count'] == 0)
+            ..._results(theme),
+        ],
+      ),
+    );
+  }
 
   String _filters() {
     final args = _args;
@@ -406,8 +426,6 @@ class _ChatQueryState extends State<ChatQuery>
     final start = args['start_date'], end = args['end_date'];
     final min = args['min_cents'], max = args['max_cents'];
     final filters = [
-      if (_duplicates && _result['source'] is String)
-        _result['source'] as String,
       if (_duplicates && args['date'] is String) chatDate(args['date']),
       if (_duplicates && args['amount_cents'] is num)
         chatAmount(args['amount_cents']),
@@ -441,7 +459,10 @@ class _ChatQueryState extends State<ChatQuery>
         },
       if (args['offset'] case int offset when offset > 0) '从第 ${offset + 1} 条起',
     ];
-    if (_duplicates && filters.isEmpty) return '本轮附件与账本';
+    if (_duplicates && filters.isEmpty) {
+      if (_duplicateSource == null) return '本轮附件与账本';
+      return _result['count'] == 0 ? '核对范围 · 现有账本' : '';
+    }
     return filters.isEmpty ? '全部$type' : filters.join(' · ');
   }
 
@@ -511,7 +532,8 @@ class _ChatQueryState extends State<ChatQuery>
       details: [
         if (file['issue'] case String issue) issue,
         if (file['image_issue'] case String issue) issue,
-        if (file['reason'] case String reason) '${file['source']} · $reason',
+        if (file['reason'] case String reason)
+          [if (file['source'] case String s) s, reason].join(' · '),
         if (text.isNotEmpty)
           text.length > 100 ? '${text.substring(0, 100)}…' : text
         else if (!_attachments && !_duplicates && file['issue'] == null)
@@ -525,6 +547,11 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
+    if (open == null &&
+        _duplicateSource != null &&
+        row['source'] == _duplicateSource) {
+      row = {...row}..remove('source');
+    }
     if (_duplicates && row['unchecked'] is String) {
       final theme = Theme.of(context);
       return Text(

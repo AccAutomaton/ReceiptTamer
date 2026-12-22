@@ -931,4 +931,49 @@ void main() {
     expect(find.text('店铺 4'), findsOneWidget);
     expect(find.byTooltip('回滚到此处'), findsNothing);
   });
+
+  testWidgets('单份查重按文件区分，过长文件名保留首尾，展开只出现一次完整来源', (tester) async {
+    const long = '订单20261218-🏠-青禾小馆（科技园分店）-01.png';
+    final entries = [
+      for (final (i, name) in ['原件.pdf', long].indexed)
+        ChatEntry(i + 1, DateTime(2026), 'tool', '检查重复 · 1 个匹配', {
+          'tool': 'find_duplicates',
+          'args': {'file_id': 'local-id-$i'},
+          'result': {
+            'source': name,
+            'count': 1,
+            'records': [
+              {
+                'kind': i == 0 ? 'invoice' : 'order',
+                'id': i + 1,
+                'name': '青禾小馆',
+                'source': name,
+                'reason': '附件内容相同',
+              },
+            ],
+          },
+        }),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ChatQuery(entries: entries, bottomClearance: 0, onFile: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('执行了 2 个查询操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('查重 原件.pdf · 1 个匹配'), findsOneWidget);
+    expect(find.textContaining('…'), findsOneWidget);
+    await tester.tap(find.textContaining('-01.png'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(long), findsOneWidget);
+    expect(find.text('附件内容相同'), findsOneWidget);
+    expect(find.textContaining('local-id-'), findsNothing);
+  });
 }
