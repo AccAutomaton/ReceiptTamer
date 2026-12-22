@@ -76,6 +76,8 @@ class _TurnGuard extends core.AgentHook {
     'edit_record',
     'remember',
     'forget',
+    'activate_skills',
+    'deactivate_skills',
   };
 
   /// Bind a fresh queue for this run. The SDK invokes a batch via Future.wait.
@@ -187,6 +189,17 @@ class _TurnGuard extends core.AgentHook {
         final error = _validate(call, tools[call.name]);
         if (error != null) {
           return core.ModelResponseHookResult.abort(error: error);
+        }
+        if (call.name == 'activate_skills' ||
+            call.name == 'deactivate_skills') {
+          final names = jsonDecode(call.arguments)['skill_names'] as List;
+          final available = {
+            for (final skill in context.agent.skills ?? const <core.Skill>[])
+              skill.name,
+          };
+          if (names.isEmpty || !names.every(available.contains)) {
+            return const core.ModelResponseHookResult.abort(error: _invalid);
+          }
         }
       }
     }

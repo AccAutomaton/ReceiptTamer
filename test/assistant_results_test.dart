@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dart_agent_core/dart_agent_core.dart' show PlanStep, StepStatus;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/chat_message.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/chat_query.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/chat_progress.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 
 void main() {
@@ -514,5 +516,49 @@ void main() {
     expect(find.text('订单金额用实付'), findsOneWidget);
     expect(find.byTooltip('回滚到此处'), findsNothing);
     expect(find.textContaining('remember'), findsNothing);
+  });
+
+  testWidgets('窄屏大字时复杂计划只占一行，展开可核对，收起不残留工具名或按钮', (tester) async {
+    tester.view.physicalSize = const Size(300, 620);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(1.8)),
+            child: SingleChildScrollView(
+              child: ChatProgress(
+                stage: '思考中',
+                steps: [
+                  PlanStep(
+                    description: 'orders_search',
+                    status: StepStatus.completed,
+                  ),
+                  PlanStep(
+                    description: '判断配送费差额和两笔跨月外卖订单是否能关联',
+                    status: StepStatus.inProgress,
+                  ),
+                  PlanStep(description: '等用户确认'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('等用户确认'), findsNothing);
+    await tester.tap(find.text('1/3'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('等用户确认'), findsOneWidget);
+    expect(find.text('查询订单'), findsOneWidget);
+    expect(find.text('orders_search'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('1/3'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('等用户确认'), findsNothing);
   });
 }

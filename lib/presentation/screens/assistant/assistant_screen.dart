@@ -6,6 +6,7 @@ import '../../../application/assistant/harness_session.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../hyper/hyper_calendar.dart';
 import 'chat_message.dart';
+import 'chat_progress.dart';
 import 'chat_query.dart';
 import 'assistant_refresh.dart';
 
@@ -434,23 +435,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     if (latest && _welcomeBack && !_session.busy)
                       const ChatDivider('欢迎回来，有什么可以帮你的？'),
                     if (latest && _session.stage != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Row(
-                          children: [
-                            SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: colors.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(_session.stage!, style: small),
-                            ),
-                          ],
-                        ),
+                      ChatProgress(
+                        stage: _session.stage!,
+                        steps: _session.steps,
                       ),
                     if (latest && _session.issue != null)
                       Text(_session.issue!, style: small),

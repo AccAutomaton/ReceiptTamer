@@ -448,4 +448,68 @@ void main() {
     );
     expect(jsonEncode(prompt), contains('用实付'));
   });
+
+  test('原生技能与规划更新同一进度，关联歧义仅追问，清除后不保留计划和临时技能', () async {
+    final stages = <String>{};
+    final plans = <int>[];
+    session.addListener(() {
+      if (session.stage case final text?) stages.add(text);
+      if (session.steps.isNotEmpty) plans.add(session.steps.length);
+    });
+    model.batch([
+      (
+        'activate_skills',
+        {
+          'skill_names': ['invoice_matching'],
+        },
+      ),
+      (
+        'write_todos',
+        {
+          'todos': [
+            {'description': '查询开票方', 'status': 'completed'},
+            {'description': '核对同店多笔合开', 'status': 'in_progress'},
+          ],
+        },
+      ),
+    ]);
+    model.batch([
+      ('seller_history', {'seller': '禾田餐饮'}),
+    ]);
+    model.replies.add({'content': '甲店两笔实付 59.80 元，乙店一笔实付 56.80 元。请确认对应哪一家？'});
+    await session.send('帮我核对合开发票', []);
+    expect(plans, contains(2));
+    expect(stages, contains('正在核对开票与订单'));
+    expect(session.steps, isEmpty);
+    expect(jsonEncode(model.requests.first), isNot(contains('不能作唯一判断')));
+    expect(jsonEncode(model.requests.last), contains('不能作唯一判断'));
+    expect(
+      session.entries.where((e) => e.isTool).single.data['tool'],
+      'seller_history',
+    );
+    expect(session.entries.last.body, contains('请确认'));
+    expect(await db.query('invoice_order_relations'), isEmpty);
+    final state = jsonDecode((await runtime())['snapshot']);
+    expect(state['plan']['steps'], hasLength(2));
+    expect(state['activeSkills'], ['invoice_matching']);
+    await session.clearContext();
+    await session.send('今天几号', []);
+    expect(jsonEncode(model.requests.last), isNot(contains('不能作唯一判断')));
+    expect(jsonDecode((await runtime())['snapshot'])['plan'], isNull);
+  });
+  test('未知技能混在合法写入后面时整批拒绝', () async {
+    await seed();
+    model.batch([
+      ('link_orders', first),
+      (
+        'activate_skills',
+        {
+          'skill_names': ['unknown'],
+        },
+      ),
+    ]);
+    await session.send('核对单据', []);
+    expect(session.entries.last.kind, 'error');
+    expect(await db.query('invoice_order_relations'), isEmpty);
+  });
 }

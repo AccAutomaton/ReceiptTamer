@@ -476,6 +476,7 @@ tools/
 - 原生 `LLMBasedContextCompressor` 保留近期轮次和工具配对，生成 `EpisodicMemory`。按模型公布的上下文容量约 65%、上次用量及本轮输入规模决定是否压缩。容量或用量未知时也检查 16 个既有轮次和约 24,000 字符。摘要与常规请求共用每轮预算、分开计量。快照和分隔符在同一事务成功后显示「上下文已自动压缩」。摘要失败保留原文，必要时仅为本次请求缩减更早的完整轮次。
 - 存在情景记忆时，模型可按需调用原生 `retrieve_memory` 分页检索当前上下文的原始消息。聊天中按普通查询展示当时的对话片段，隐藏快照编号和框架消息。手动清除移除这项检索能力，历史聊天仍可查看。
 - 长期偏好由 `remember`、`recall`、`forget` 管理，保存、更正和删除以用户本轮文字的明确要求为依据。当前账本通过本机 `assistant_preferences` 维护主题、内容和消息来源，偏好与简短回执一起提交。每轮由 `systemReminders` 提供有效偏好，偏好变更后在本轮同步刷新。偏好管理原文留在聊天记录，持久化模型历史仅保留必要的业务操作。清除上下文保留有效偏好，回滚删除被截断范围内新增或更改的偏好，已经忘记的条目不会恢复。偏好不进入 ZIP，覆盖或增量还原成功时清空。
+- 餐饮关联知识通过按需启用的原生 `InvoiceMatchingSkill` 提供，覆盖跨月合开、实付与票面差额、多个候选以及用户确认后重新核账。技能不直接写账。`PlanMode.auto` 允许模型自主调用 `write_todos`，`PlanChangedEvent` 在当前进度行更新可展开的步骤和计数。进度表示处理计划，完成数量和回滚入口仍以提交回执为准。任务结束时移除临时状态行。
 - 查账调用 `orders_search`、`invoices_search` 和 `seller_history`。日期范围包含起止两天，兼容纯日期和带时间的历史记录。查询返回商家、单号、金额、日期和关联等实际数据。新增和编辑用 `read_attachment`、`add_order`、`add_invoice` 和 `edit_record`，关联用 `link_orders` 和 `unlink_orders`。匹配考虑历史销售方、店铺、先后日期、已关联情况和配送费。模型可将同店多笔订单关联到同一张发票，遇到歧义直接在聊天中问用户。
 - 普通回复支持 Markdown、横向表格与复制。模型用 `show_widget` 明确生成的展示内容仍使用 [OpenAI ChatKit Widgets](https://github.com/openai/chatkit-js/blob/main/packages/chatkit/types/widgets.d.ts) 的 JSON 格式。Flutter 原生渲染 Card、ListView、ListViewItem、Row、Col、Title、Text、Caption 与 Divider。展示组件不会直接写账。
 - 查询订单、发票、历史关联和读取附件都计入查询操作。单次查询显示一行，同日连续两次及以上默认折叠为「执行了 x 个查询操作」。点按展开后按调用顺序缩进显示各项。日期变化或任何非查询消息都会分组，加载更早的消息时自动合并跨页的连续查询。分组只影响显示，保留每次调用的独立记录。

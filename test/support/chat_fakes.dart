@@ -90,13 +90,15 @@ class ChatModel extends DeepSeekAdapter {
   final summaries = <ChatData>[];
   String? summaryText = '已核对过前面的单据';
   final replies = <ChatData>[];
+  int _sequence = 0;
   void batch(List<(String, ChatData)> calls) {
+    final sequence = _sequence++;
     replies.add({
       'tool_calls': [
         for (final (i, (name, args)) in calls.indexed)
           {
             'type': 'function',
-            'id': 'call_${requests.length}_$i',
+            'id': 'call_${sequence}_$i',
             'function': {'name': name, 'arguments': jsonEncode(args)},
           },
       ],

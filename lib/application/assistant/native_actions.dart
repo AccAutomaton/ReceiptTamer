@@ -6,7 +6,12 @@ class NativeActions extends core.AgentHook {
   NativeActions(this.tools);
   final HarnessTools tools;
 
-  static const titles = {'retrieve_memory': '查找之前的对话'};
+  static const titles = {
+    'retrieve_memory': '查找之前的对话',
+    'activate_skills': '正在核对开票与订单',
+    'deactivate_skills': '正在整理核对结果',
+    'write_todos': '正在安排步骤',
+  };
 
   @override
   core.ToolCallHookResult beforeToolCall(core.ToolCallHookContext context) {
@@ -29,6 +34,9 @@ class NativeActions extends core.AgentHook {
     core.ToolResultHookContext context,
   ) async {
     final result = context.result;
+    if (result.name == 'write_todos' && !tools.cancelled()) {
+      tools.progress(null);
+    }
     if ((result.name == 'remember' || result.name == 'forget') &&
         !tools.cancelled()) {
       await tools.history.applyPreferences(context.state);
