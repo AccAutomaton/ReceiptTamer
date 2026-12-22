@@ -6,6 +6,7 @@ import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:logging/logging.dart' as logging;
 
 import '../../data/services/deepseek_adapter.dart';
+import 'request_images.dart';
 
 part 'agent_guard.dart';
 part 'agent_memory.dart';
@@ -38,7 +39,7 @@ class ReceiptAgent {
     List<core.AgentHook> hooks = const [],
     List<core.Skill> skills = const [],
     core.PlanMode? planMode,
-    List<String> images = const [],
+    RequestImages? images,
     core.AgentController? controller,
     core.LLMClient Function(core.LLMClient)? decorateClient,
   }) async {

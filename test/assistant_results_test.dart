@@ -794,4 +794,37 @@ void main() {
     await tap('票据2.pdf');
     expect(selected, 'identifier2');
   });
+
+  testWidgets('未核对的多份附件也遵守两条预览上限，可以展开查看全部', (tester) async {
+    final entry = ChatEntry(1, DateTime(2026), 'tool', '检查重复 · 4 份未核对', {
+      'tool': 'find_duplicates',
+      'args': {},
+      'result': {
+        'records': [],
+        'count': 0,
+        'failed': ['甲.pdf', '乙.png', '丙.pdf', '丁.pdf'],
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ChatQuery(entries: [entry], bottomClearance: 0, onFile: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text(entry.body));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未能核对'), findsNWidgets(2));
+    expect(find.textContaining('丙.pdf'), findsNothing);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('查重结果 · 4 条'), findsOneWidget);
+    expect(find.textContaining('丙.pdf'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+  });
 }

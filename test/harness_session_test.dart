@@ -59,13 +59,23 @@ class _Model extends DeepSeekAdapter {
 }
 
 class _Reader extends IntakeReader {
+  _Reader({this.evidence = '青禾小馆 实付 26.80', this.brokenHash});
+  final String evidence;
+  final String? brokenHash;
+
   @override
-  Future<IntakeDraft> read(AssistantAttachment file) async => IntakeDraft(
-    path: file.path,
-    isInvoice: false,
-    hash: await intakeDigest(file.path),
-    evidence: '青禾小馆 实付 26.80',
-  );
+  Future<IntakeDraft> read(AssistantAttachment file) async {
+    final digest = await intakeDigest(file.path);
+    final broken = digest == brokenHash;
+    return IntakeDraft(
+      path: file.path,
+      isInvoice: file.isPdf,
+      hash: digest,
+      evidence: broken ? '' : evidence,
+      originalReadable: !broken,
+      error: broken ? '原件已损坏' : null,
+    );
+  }
 }
 
 void main() {
@@ -207,8 +217,10 @@ void main() {
     ).writeAsBytes([137, 80, 78, 71, 3, 4]);
     model.tool('orders_search', (_) => {'name': '青禾小馆'});
     model.tool('add_order', (s) {
-      final content = (jsonDecode(s) as List)[1]['content'] as List;
-      final text = content.first['text'] as String;
+      final content = (jsonDecode(s) as List)[1]['content'];
+      final text = content is String
+          ? content
+          : content.first['text'] as String;
       final id = jsonDecode(text.substring(text.indexOf('{')))['file_id'];
       return {
         'file_id': id,
@@ -230,6 +242,10 @@ void main() {
       'assistant',
     ], reason: session.entries.map((e) => e.body).join(' '));
     expect(jsonEncode(model.prompts.first), contains('data:image/png;base64'));
+    expect(
+      jsonEncode(model.prompts.skip(1).toList()),
+      isNot(contains('base64,')),
+    );
     expect(
       (await db.query('assistant_runtime')).single['snapshot'] as String,
       isNot(contains('base64,')),
@@ -616,5 +632,151 @@ void main() {
       isEmpty,
     );
     expect(first['records'], hasLength(23));
+  });
+
+  test('混合批次按需补图，计数和额度每次请求独立，后续聊天与快照均不带图片字节', () async {
+    final files = <AssistantAttachment>[];
+    for (var i = 0; i < 47; i++) {
+      final ext = i < 35 ? 'png' : 'pdf';
+      final file = await File(
+        '${root.path}/$i.$ext',
+      ).writeAsBytes([137, 80, 78, 71, i]);
+      files.add(AssistantAttachment(file.path));
+    }
+    String key(int i) => session.entries.first.files.elementAt(i)['file_id'];
+    model.tool('find_duplicates', (_) => {});
+    model.tool('read_attachment', (_) => {'file_id': key(27), 'image': true});
+    model.tool('read_attachment', (_) => {'file_id': key(44)});
+    model.tool('list_attachments', (_) => {});
+    expect(await session.send('只查重，不录入', files), isTrue);
+    expect(session.entries.last.kind, 'assistant');
+    List<String> urls(int i) => [
+      for (final message in model.prompts[i])
+        if (message['content'] case List parts)
+          for (final part in parts)
+            if (part['type'] == 'image_url') part['image_url']['url'] as String,
+    ];
+    expect(urls(0), hasLength(4));
+    expect(urls(1), isEmpty);
+    expect(urls(2), [
+      'data:image/png;base64,${base64Encode([137, 80, 78, 71, 27])}',
+    ]);
+    expect(jsonEncode(model.prompts[2]), contains('file_id=${key(27)}'));
+    expect(urls(3), isEmpty);
+    expect(urls(4), isEmpty);
+    expect(session.entries[1].data['result']['checked'], 47);
+    expect(session.entries[2].data['result']['image_attached'], isTrue);
+    expect(session.entries[4].data['result']['count'], 47);
+    expect(session.entries.any((e) => e.hasLedgerChange), isFalse);
+    expect(
+      jsonEncode(await db.query('assistant_runtime')),
+      isNot(contains('base64,')),
+    );
+    expect(
+      jsonEncode(await db.query('assistant_timeline')),
+      isNot(contains('base64,')),
+    );
+
+    await session.send('刚才有几张图？', []);
+    expect(urls(5), isEmpty);
+    final old = key(27);
+    final copy = File(
+      '${(await ChatHistory(journal).attachmentFolder()).path}/$old.png',
+    );
+    await copy.writeAsBytes([137, 80, 78, 71, 90]);
+    model.tool('read_attachment', (_) => {'file_id': old, 'image': true});
+    await session.send('再核对图片', []);
+    expect(
+      session.entries.lastWhere((e) => e.isTool).data['result']['error'],
+      contains('已变化'),
+    );
+    expect(urls(7), isEmpty);
+  });
+
+  test('有损坏原件时逐份处理，可读单据保留回执和回滚，全部不可读保留草稿', () async {
+    final good = await File(
+      '${root.path}/实付.png',
+    ).writeAsBytes([137, 80, 78, 71, 4]);
+    final bad = await File('${root.path}/损坏.pdf').writeAsBytes([0, 1, 2]);
+    session.dispose();
+    session = HarnessSession(
+      model,
+      journal,
+      reader: _Reader(brokenHash: await intakeDigest(bad.path)),
+    );
+    await session.ready;
+    expect(await session.send('录入', [AssistantAttachment(bad.path)]), isFalse);
+    expect(session.entries, isEmpty);
+    expect(model.prompts, isEmpty);
+    expect(session.issue, contains('损坏.pdf'));
+    model.tool('find_duplicates', (_) => {});
+    model.tool(
+      'add_order',
+      (_) => {
+        'file_id': session.entries.first.files.first['file_id'],
+        'name': '小店',
+        'amount_cents': 1000,
+        'meal': 'lunch',
+        'date': '2026-02-03',
+      },
+    );
+    model.tool(
+      'add_invoice',
+      (_) => {
+        'file_id': session.entries.first.files.last['file_id'],
+        'name': '销售方',
+        'amount_cents': 1000,
+        'date': '2026-02-03',
+      },
+    );
+    model.tool('list_attachments', (_) => {});
+    await session.send('录入', [
+      AssistantAttachment(good.path),
+      AssistantAttachment(bad.path),
+    ]);
+    expect(session.entries.last.kind, 'assistant');
+    expect(session.entries.first.files.last['unreadable'], true);
+    expect(session.entries[1].data['result']['failed'], ['损坏.pdf']);
+    expect(session.entries[3].data['result']['error'], contains('原件'));
+    expect(session.entries[4].data['result']['counts'], {
+      'recorded': 1,
+      'unreadable': 1,
+    });
+    expect(await db.query('orders'), hasLength(1));
+    expect(await db.query('invoices'), isEmpty);
+    final point = session.entries.singleWhere((e) => e.hasLedgerChange);
+    await session.rewind(point, session.entries.last.id);
+    expect(await db.query('orders'), isEmpty);
+    expect(session.entries.first.files, hasLength(2));
+  });
+
+  test('长 PDF 只保留有界预览，按需从校验后的原件读到末尾，支持再次启动', () async {
+    final evidence = '正文' * 7000 + '合计 18.00';
+    final pdf = await File('${root.path}/凭据.pdf').writeAsString('PDF 测试');
+    final reader = _Reader(evidence: evidence);
+    session.dispose();
+    session = HarnessSession(model, journal, reader: reader);
+    await session.ready;
+    await session.send('预览', [AssistantAttachment(pdf.path)]);
+    final info = session.entries.first.files.single;
+    expect(info['text_truncated'], true);
+    expect(info['text'].length, lessThan(evidence.length));
+    expect(jsonEncode(model.prompts.first), isNot(contains('合计 18.00')));
+    session.dispose();
+    session = HarnessSession(model, journal, reader: reader);
+    await session.ready;
+    for (final offset in [0, 6000, 12000]) {
+      model.tool(
+        'read_attachment',
+        (_) => {'file_id': info['file_id'], 'offset': offset},
+      );
+    }
+    await session.send('核对全部文字', []);
+    final parts = session.entries
+        .where((e) => e.isTool)
+        .map((e) => e.data['result']);
+    expect(parts.map((p) => p['next_offset']), [6000, 12000, null]);
+    expect(parts.map((p) => p['text']).join(), evidence);
+    expect(jsonEncode(model.prompts.last), contains('合计 18.00'));
   });
 }

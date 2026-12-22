@@ -222,6 +222,7 @@ class _ChatQueryState extends State<ChatQuery>
     final review = widget.entries.any(
       (e) =>
           (e.data['result']?['review_count'] ?? 0) > 0 ||
+          e.data['result']?['image_issue'] != null ||
           (e.data['result']?['failed'] as List?)?.isNotEmpty == true,
     );
     final attention = (failed || review) && !(grouped && _expanded);
@@ -364,11 +365,6 @@ class _ChatQueryState extends State<ChatQuery>
                 ),
             ],
           ),
-        if (_result['failed'] case List failed when failed.isNotEmpty)
-          Text(
-            '未能核对 · ${failed.join('、')}',
-            style: theme.textTheme.bodyMedium?.copyWith(color: color),
-          ),
         if (_result['error'] case String message)
           Text(
             message,
@@ -498,22 +494,39 @@ class _ChatQueryState extends State<ChatQuery>
         size: 18,
         color: Theme.of(context).colorScheme.primary,
       ),
-      label: [pdf ? 'PDF 文档' : '图片', ?status].join(' · '),
+      label: [
+        if (file['image_attached'] == true) '已附图' else pdf ? 'PDF 文档' : '图片',
+        ?status,
+        if (_tool == 'read_attachment' && (_args['offset'] ?? 0) > 0)
+          '从第 ${_args['offset'] + 1} 字起',
+      ].join(' · '),
       name: file['name'],
       details: [
         if (file['issue'] case String issue) issue,
+        if (file['image_issue'] case String issue) issue,
         if (file['reason'] case String reason) '${file['source']} · $reason',
         if (text.isNotEmpty)
           text.length > 100 ? '${text.substring(0, 100)}…' : text
-        else if (!_attachments && !_duplicates)
+        else if (!_attachments && !_duplicates && file['issue'] == null)
           '未识别到文字',
         ...(file['warnings'] as List? ?? const []).whereType<String>(),
       ],
-      onTap: file['file_id'] == null ? null : () => widget.onFile(file),
+      onTap: file['file_id'] == null || file['status'] == 'unreadable'
+          ? null
+          : () => widget.onFile(file),
     );
   }
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
+    if (_duplicates && row['unchecked'] is String) {
+      final theme = Theme.of(context);
+      return Text(
+        '未能核对 · ${row['unchecked']}',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
     if (_statistics) return _statistic(row, sheet: open != null);
     if (_attachments || _duplicates && row['file_id'] != null) {
       return _attachment(row);
@@ -555,8 +568,14 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   List<Widget> _results(ThemeData theme) {
-    final rows = (_result[_shops ? 'shops' : 'records'] as List? ?? const [])
-        .cast<ChatData>();
+    final rows = <ChatData>[
+      if (_duplicates)
+        for (final name
+            in (_result['failed'] as List? ?? const []).whereType<String>())
+          {'unchecked': name},
+      ...(_result[_shops ? 'shops' : 'records'] as List? ?? const [])
+          .cast<ChatData>(),
+    ];
     final count =
         _result[_statistics ? 'group_count' : 'count'] as int? ?? rows.length;
     final paged =

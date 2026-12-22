@@ -1,6 +1,53 @@
 part of 'harness_tools.dart';
 
 extension _AttachmentQueries on HarnessTools {
+  Future<ChatData> _readAttachment(ChatData args) async {
+    final file = await _file(args);
+    final info = file.info;
+    if (info['unreadable'] == true) {
+      throw const FormatException('原件无法读取，请重新选择');
+    }
+    const changed = FormatException('原件缺失或已变化，请重新选择');
+    try {
+      if (await intakeDigest(file.path) != info['hash']) throw changed;
+    } on FileSystemException {
+      throw changed;
+    }
+    final offset = args['offset'] as int? ?? 0;
+    const page = 6000;
+    var text = info['text'] as String? ?? '';
+    var truncated = info['text_truncated'] == true;
+    if (truncated && offset + page > text.length) {
+      final draft = await (reader ?? IntakeReader()).read(
+        AssistantAttachment(file.path),
+      );
+      if (draft.hash != info['hash'] || draft.originalReadable == false) {
+        throw changed;
+      }
+      if (draft.evidence.isEmpty) throw const FormatException('文字提取失败，请核对原件');
+      text = draft.evidence;
+      truncated = false;
+    }
+    if (offset > text.length) throw const FormatException('已超出附件文字范围');
+    final end = (offset + page).clamp(0, text.length);
+    final result = {...info, 'text': text.substring(offset, end)}
+      ..remove('hash')
+      ..remove('text_truncated');
+    if (truncated || end < text.length) result['next_offset'] = end;
+    if (args['image'] == true && images != null) {
+      final issue = info['pdf'] == true
+          ? 'PDF 仅读取文字'
+          : await images!.add(info['file_id'], file.path);
+      if (issue == null) {
+        result['image_attached'] = true;
+        if (result['error'] != null) result['issue'] = result.remove('error');
+      } else {
+        result['image_issue'] = issue;
+      }
+    }
+    return result;
+  }
+
   Future<ChatData> _duplicates(ChatData args) async {
     final fileId = args['file_id'];
     final byFields = _common.keys.any(args.containsKey);

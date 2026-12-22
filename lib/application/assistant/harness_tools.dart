@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -7,10 +8,13 @@ import '../../core/services/log_service.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../data/models/invoice.dart';
 import '../../data/models/order.dart';
+import 'assistant_attachment.dart';
 import 'intake.dart';
 import 'intake_duplicates.dart';
 import 'intake_parser.dart';
+import 'intake_reader.dart';
 import 'journal.dart';
+import 'request_images.dart';
 
 part 'native_actions.dart';
 part 'ledger_query.dart';
@@ -69,8 +73,12 @@ class HarnessTools {
     this.progress,
     this.onEntry, {
     this._logSink = defaultServiceLogSink,
+    this.images,
+    this.reader,
   }) : _incoming = files.values.toList(growable: false);
   final ServiceLogSink _logSink;
+  final RequestImages? images;
+  final IntakeReader? reader;
   final ChatHistory history;
   final int turn;
   final Map<String, AssistantFile> files;
@@ -145,8 +153,12 @@ class HarnessTools {
     ),
     _tool(
       'read_attachment',
-      '按文件 ID 重新读取附件文字和识别线索。',
-      {'file_id': _text},
+      '按文件 ID 读取识别线索和文字。长文本按 next_offset 继续读取。${images == null ? '' : '如需看图，image=true 在下一次请求附上图片，单步最多 ${RequestImages.maxCount} 张。PDF 仅读文字。'}',
+      {
+        'file_id': _text,
+        'offset': _money,
+        if (images != null) 'image': {'type': 'boolean'},
+      },
       ['file_id'],
     ),
     for (final bill in [false, true])
@@ -294,6 +306,9 @@ class HarnessTools {
       case 'add_invoice':
         final bill = tool == 'add_invoice';
         final file = await _file(args), info = file.info;
+        if (info['unreadable'] == true || info['hash'] == '') {
+          throw const FormatException('原件无法读取，请重新选择');
+        }
         if (!bill && info['pdf'] == true) {
           throw const FormatException('订单需要图片原件');
         }
@@ -392,8 +407,7 @@ class HarnessTools {
           if (failed > 0) '$failed 份未核对',
         ].join(' · ');
       case 'read_attachment':
-        final file = await _file(args);
-        result = {...file.info}..remove('hash');
+        result = await _readAttachment(args);
         title = '读取 ${result['name']}';
       case 'seller_history':
         final rows = await history.run(

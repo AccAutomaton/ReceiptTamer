@@ -207,6 +207,7 @@ typedef AttachmentItem = ({
   String name,
   bool pdf,
   String? path,
+  String? issue,
   VoidCallback open,
   VoidCallback? remove,
 });
@@ -283,7 +284,17 @@ Future<void> showAttachmentList(
                       contentPadding: const EdgeInsets.only(left: 10),
                       leading: _Thumbnail(item, size: 44),
                       title: Text(name, style: theme.textTheme.bodyLarge),
-                      onTap: () => Navigator.pop(sheet, item.open),
+                      detail: item.issue == null
+                          ? null
+                          : Text(
+                              item.issue!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                      onTap: item.issue != null
+                          ? null
+                          : () => Navigator.pop(sheet, item.open),
                       trailingAction: remove == null
                           ? null
                           : HyperIconAction(
@@ -376,6 +387,7 @@ class AssistantAttachments extends StatelessWidget {
           name: file.name,
           pdf: file.isPdf,
           path: file.path,
+          issue: null,
           open: () => onOpen(file),
           remove: () => onRemove(file),
         ),

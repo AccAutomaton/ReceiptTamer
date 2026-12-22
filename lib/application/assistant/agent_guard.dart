@@ -62,7 +62,7 @@ class _TurnGuard extends core.AgentHook {
   final ReceiptAgent owner;
   final String id;
   final CancelToken token;
-  final List<String> images;
+  final RequestImages? images;
   final _ids = <String>{};
   final _queries = <String>{};
   int _requests = 0;
@@ -132,7 +132,8 @@ class _TurnGuard extends core.AgentHook {
         return const core.ModelCallHookResult.abort(error: _invalid);
       }
     }
-    if (images.isEmpty) {
+    final pending = images;
+    if (pending == null || pending.length == 0) {
       return core.ModelCallHookResult.proceed(request: request);
     }
     // Request-local parts never enter AgentState or the transcript on disk.
@@ -141,15 +142,7 @@ class _TurnGuard extends core.AgentHook {
     if (index < 0) return const core.ModelCallHookResult.abort(error: _invalid);
     final user = messages[index] as core.UserMessage;
     messages[index] = core.UserMessage(
-      [
-        ...user.contents,
-        for (final image in images)
-          core.ImagePart(
-            '',
-            image.substring(5, image.indexOf(';')),
-            url: image,
-          ),
-      ],
+      [...user.contents, ...pending.take()],
       metadata: user.metadata,
       timestamp: user.timestamp,
     );
@@ -236,6 +229,10 @@ class _TurnGuard extends core.AgentHook {
       if (!_queries.add(
         jsonEncode([
           call.name,
+          // Images live for one request only. A later step may need to
+          // inspect one again or retry a file that exceeded the batch cap.
+          if (call.name == 'read_attachment' && args['image'] == true)
+            _requests,
           {for (final k in keys) k: args[k]},
         ]),
       )) {

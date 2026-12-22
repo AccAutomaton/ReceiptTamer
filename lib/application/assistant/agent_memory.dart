@@ -35,7 +35,8 @@ class _ReceiptCompressor implements core.ContextCompressor {
     final target = capacity == null ? 16000 : capacity * 65 ~/ 100;
     final size = messages.fold<int>(0, (total, m) => total + _messageChars(m));
     final incoming =
-        _messageChars(messages[starts.last]) + guard.images.length * 1000;
+        _messageChars(messages[starts.last]) +
+        (guard.images?.length ?? 0) * 1000;
     final pressure = previous + incoming >= target || size >= target * 2;
     // Providers without published limits or usage still need a bounded path.
     final fallback =

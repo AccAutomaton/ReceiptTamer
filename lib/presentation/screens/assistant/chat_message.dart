@@ -119,6 +119,7 @@ class ChatMessage extends StatelessWidget {
     }
     if (entry.kind == 'user') {
       final files = (entry.data['files'] as List? ?? const []).cast<ChatData>();
+      final failed = files.where((f) => f['unreadable'] == true).length;
       return Align(
         alignment: Alignment.centerRight,
         child: FractionallySizedBox(
@@ -140,6 +141,9 @@ class ChatMessage extends StatelessWidget {
                           name: file['name'] as String,
                           pdf: file['pdf'] == true,
                           path: null,
+                          issue: file['unreadable'] == true
+                              ? file['error'] as String? ?? '原件无法读取'
+                              : null,
                           open: () => onFile(file),
                           remove: null,
                         ),
@@ -158,10 +162,23 @@ class ChatMessage extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Flexible(
-                        child: Text(
-                          files.length > 1
-                              ? '附件 · ${files.length} 份'
-                              : files.single['name'],
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          children: [
+                            Text(
+                              files.length > 1
+                                  ? '附件 · ${files.length} 份'
+                                  : files.single['name'],
+                            ),
+                            if (failed > 0)
+                              Text(
+                                '$failed 份无法读取',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       if (files.length > 1)

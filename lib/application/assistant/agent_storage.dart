@@ -421,8 +421,12 @@ extension ChatModelInput on ChatEntry {
         '[${DateFormatter.formatStorage(time)}] $body',
         for (final file in files)
           jsonEncode(
-            {...file, 'text': clip(file['text'] as String? ?? '', limit)}
-              ..remove('hash'),
+            {
+              ...file,
+              'text': clip(file['text'] as String? ?? '', limit),
+              if ((file['text'] as String? ?? '').length > limit)
+                'text_truncated': true,
+            }..remove('hash'),
           ),
       ].join('\n');
       return core.UserMessage.text(text, metadata: meta);
