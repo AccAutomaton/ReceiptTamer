@@ -7,10 +7,11 @@ import 'package:receipt_tamer/application/assistant/assistant_attachment.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'support/chat_fakes.dart';
 
 void main() {
-  testWidgets('仅写账消息能查看单据和回滚，回滚后保留先前的单行查询记录', (tester) async {
+  testWidgets('写入卡片右侧单独确认回滚，取消不改账，回滚后保留此前查询', (tester) async {
     final model = ChatModel();
     addTearDown(model.dispose);
     final history = MemoryChat();
@@ -24,7 +25,13 @@ void main() {
       ChatEntry(3, DateTime.now(), 'tool', '已修改发票 #1', {
         'tool': 'edit_record',
         'args': <String, dynamic>{},
-        'result': <String, dynamic>{'kind': 'invoice', 'id': 1},
+        'result': <String, dynamic>{
+          'kind': 'invoice',
+          'id': 1,
+          'changes': {
+            'total_amount': [35.2, 30.1],
+          },
+        },
       }, 'write-1'),
     );
     await history.append('assistant', '已修改');
@@ -39,16 +46,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('查询发票'), findsOneWidget);
     expect(find.text('合计 ¥35.20'), findsNothing);
-    expect(find.text('查看单据'), findsOneWidget);
-    await tester.tap(find.text('已修改发票 #1'));
-    await tester.pumpAndSettle();
-    expect(find.text('详情'), findsNothing);
+    expect(find.text('查看单据'), findsNothing);
+    expect(find.text('已修改发票 #1'), findsOneWidget);
+    expect(find.text('价税合计　¥35.20 → ¥30.10'), findsOneWidget);
+    final card = find.ancestor(
+      of: find.text('已修改发票 #1'),
+      matching: find.byType(AppCard),
+    );
+    final undo = find.byTooltip('回滚到此处');
+    expect(
+      tester.getTopLeft(undo).dx,
+      greaterThanOrEqualTo(tester.getTopRight(card).dx),
+    );
     expect(find.textContaining('edit_record'), findsNothing);
     for (final button in ['取消', '确认回滚']) {
       expect(history.rows, hasLength(4));
-      expect(find.text('回滚到此处'), findsOneWidget);
-      await tester.tap(find.text('回滚到此处'));
+      expect(find.text('回滚到此处'), findsNothing);
+      await tester.tap(undo);
       await tester.pumpAndSettle();
+      expect(find.text('回滚到此处？'), findsOneWidget);
+      expect(history.rows, hasLength(4));
       await tester.tap(find.text(button));
       await tester.pumpAndSettle();
     }
@@ -56,7 +73,7 @@ void main() {
     expect(find.text('查询发票'), findsOneWidget);
     expect(history.rows.last.data['result']['total_cents'], 3520);
     expect(find.text('今天的发票'), findsOneWidget);
-    expect(find.text('回滚到此处'), findsNothing);
+    expect(undo, findsNothing);
     expect(model.requests, isEmpty);
   });
   testWidgets('还原后草稿及迟到的文件选择结果不能进入新账本', (tester) async {

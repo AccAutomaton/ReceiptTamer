@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/assistant/harness_tools.dart';
@@ -12,6 +11,8 @@ import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/merchant_name.dart';
 import 'assistant_attachments.dart';
 import 'assistant_markdown.dart';
+import 'chat_query.dart';
+import 'chat_tool_cards.dart';
 
 class ChatDivider extends StatelessWidget {
   const ChatDivider(this.label, {super.key});
@@ -51,13 +52,17 @@ class ChatMessage extends StatelessWidget {
   const ChatMessage({
     super.key,
     required this.entry,
+    this.bottomClearance = 0,
     this.onRollback,
+    this.onAllResults,
     required this.onFile,
     this.onRetry,
   });
   final ChatEntry entry;
+  final double bottomClearance;
   final VoidCallback? onRollback, onRetry;
   final ValueChanged<ChatData> onFile;
+  final Future<ChatData> Function(ChatEntry)? onAllResults;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +72,32 @@ class ChatMessage extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     if (entry.boundary) return ChatDivider(entry.body);
-    if (entry.isTool) return _ToolMessage(entry: entry, onRollback: onRollback);
+    if (entry.isTool) {
+      if (entry.hasLedgerChange) {
+        return LedgerChangeMessage(entry: entry, onRollback: onRollback);
+      }
+      if (entry.data['tool'] == 'show_widget' &&
+          entry.data['result']?['displayed'] == true) {
+        final encoded = entry.data['args']?['widget'];
+        if (encoded is String) {
+          final node = jsonDecode(encoded);
+          if (validChatWidget(node)) {
+            return AppCard(
+              margin: EdgeInsets.zero,
+              semanticContainer: false,
+              child: _WidgetNode(node),
+            );
+          }
+        }
+      }
+      return ChatQuery(
+        key: ValueKey(entry.id),
+        entry: entry,
+        bottomClearance: bottomClearance,
+        onFile: onFile,
+        onAllResults: onAllResults,
+      );
+    }
     if (entry.kind == 'error') {
       return Row(
         children: [
@@ -181,173 +211,6 @@ class ChatMessage extends StatelessWidget {
         ),
         AssistantMarkdown(entry.body),
       ],
-    );
-  }
-}
-
-class _ToolMessage extends StatelessWidget {
-  const _ToolMessage({required this.entry, this.onRollback});
-  final ChatEntry entry;
-  final VoidCallback? onRollback;
-
-  @override
-  Widget build(BuildContext context) {
-    final result = entry.data['result'] as ChatData? ?? const {};
-    if (entry.hasLedgerChange) {
-      return _LedgerChangeCard(
-        title: entry.body,
-        result: result,
-        onRollback: onRollback,
-      );
-    }
-
-    final tool = entry.data['tool'];
-    if (tool == 'show_widget' && result['displayed'] == true) {
-      final encoded = entry.data['args']?['widget'];
-      if (encoded is String) {
-        final node = jsonDecode(encoded);
-        if (validChatWidget(node)) {
-          return AppCard(
-            margin: EdgeInsets.zero,
-            semanticContainer: false,
-            child: _WidgetNode(node),
-          );
-        }
-      }
-    }
-
-    final theme = Theme.of(context);
-    final failed = result.containsKey('error');
-    final color = failed
-        ? theme.colorScheme.error
-        : theme.colorScheme.onSurfaceVariant;
-    final shops = result['shops'];
-    final label = tool == 'seller_history' && shops is List
-        ? '查询历史关联 · ${shops.length} 家店'
-        : entry.body;
-    return Row(
-      children: [
-        HyperIcon(
-          failed
-              ? Icons.error_outline_rounded
-              : tool == 'read_attachment'
-              ? Icons.description_outlined
-              : Icons.search_rounded,
-          size: 16,
-          color: color,
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(color: color),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LedgerChangeCard extends StatelessWidget {
-  const _LedgerChangeCard({
-    required this.title,
-    required this.result,
-    required this.onRollback,
-  });
-
-  final String title;
-  final ChatData result;
-  final VoidCallback? onRollback;
-
-  static const _field = {
-    'amount': '实付',
-    'total_amount': '价税合计',
-    'invoice_date': '开票日期',
-    'order_date': '订单日期',
-    'shop_name': '商家',
-    'seller_name': '销售方',
-    'meal_time': '餐次',
-    'order_number': '订单号',
-    'invoice_number': '发票号码',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final changes = result['changes'] as Map?;
-    final links = result['order_ids'] as List?;
-    void open(String kind, int id) {
-      context.push('/${kind == 'invoice' ? 'invoices' : 'orders'}/$id');
-    }
-
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.fromLTRB(15, 10, 12, 5),
-      semanticContainer: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                HyperIcon(
-                  Icons.check_circle_outline_rounded,
-                  size: 21,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: MerchantName(title, style: theme.textTheme.titleSmall),
-                ),
-              ],
-            ),
-          ),
-          if (links != null)
-            Wrap(
-              children: [
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: () => open('invoice', result['invoice_id']),
-                  child: Text('发票 #${result['invoice_id']}'),
-                ),
-                for (final id in links)
-                  HyperAction(
-                    tone: HyperTone.text,
-                    onPressed: () => open('order', id),
-                    child: Text('订单 #$id'),
-                  ),
-              ],
-            ),
-          if (changes != null)
-            for (final v in changes.entries)
-              Text(
-                '${_field[v.key] ?? v.key}　${v.value[0] ?? '空'} → ${v.value[1]}',
-              ),
-          Wrap(
-            alignment: result['id'] == null
-                ? WrapAlignment.end
-                : WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (result['id'] != null)
-                HyperAction(
-                  tone: HyperTone.text,
-                  onPressed: () => open(result['kind'], result['id']),
-                  child: const Text('查看单据'),
-                ),
-              HyperAction(
-                tone: HyperTone.text,
-                onPressed: onRollback,
-                icon: const HyperIcon(Icons.undo_rounded, size: 16),
-                child: const Text('回滚到此处'),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

@@ -1,0 +1,300 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../application/assistant/journal.dart';
+import '../../../core/utils/date_formatter.dart';
+import '../../hyper/hyper_action.dart';
+import '../../hyper/hyper_icon.dart';
+import '../../widgets/common/app_card.dart';
+import '../../widgets/common/glass_bottom_sheet.dart';
+import '../../widgets/common/merchant_name.dart';
+import '../../widgets/ledger_mark.dart';
+
+String chatAmount(num cents) => '¥${(cents / 100).toStringAsFixed(2)}';
+
+String chatDate(String date) {
+  final day = DateTime.tryParse(date);
+  return day == null ? date : '${day.year}年${day.month}月${day.day}日';
+}
+
+String _meal(String name) =>
+    DateFormatter.mealTimeToDisplayName(DateFormatter.mealTimeFromString(name));
+
+/// Close the sheet before opening a record in the app's own navigator.
+Future<void> showChatCards(
+  BuildContext context, {
+  required String title,
+  required int count,
+  required Widget Function(int, ValueChanged<String>) itemBuilder,
+}) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  final route = await showGlassContentBottomSheet<String>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    builder: (sheet) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(sheet).height * .72,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+              ),
+              HyperIconAction(
+                tooltip: '关闭',
+                onPressed: () => Navigator.pop(sheet),
+                icon: const HyperIcon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: count,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (_, i) =>
+                  itemBuilder(i, (route) => Navigator.pop(sheet, route)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (route != null && context.mounted) context.push(route);
+}
+
+class ChatToolCard extends StatelessWidget {
+  const ChatToolCard({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.amount,
+    this.name,
+    this.details = const [],
+    this.onTap,
+  });
+
+  final Widget icon;
+  final String label;
+  final String? amount, name;
+  final List<String> details;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return AppCard(
+      margin: EdgeInsets.zero,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  icon,
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(label, style: muted)),
+                ],
+              ),
+              if (amount != null)
+                Text(amount!, style: theme.textTheme.titleMedium),
+            ],
+          ),
+          if (name != null && name!.isNotEmpty)
+            MerchantName(
+              name!,
+              style: theme.textTheme.titleMedium,
+              maxLines: 2,
+            ),
+          for (final detail in details) Text(detail, style: muted),
+        ],
+      ),
+    );
+  }
+}
+
+/// Uses the values captured by the tool. A tap opens the current ledger record.
+class ChatReceiptCard extends StatelessWidget {
+  const ChatReceiptCard({
+    super.key,
+    required this.record,
+    required this.invoice,
+    this.action = '',
+    this.open,
+  });
+
+  final ChatData record;
+  final bool invoice;
+  final String action;
+  final ValueChanged<String>? open;
+
+  static const _fields = {
+    'amount': '实付',
+    'total_amount': '价税合计',
+    'invoice_date': '开票日期',
+    'order_date': '订单日期',
+    'shop_name': '商家',
+    'seller_name': '销售方',
+    'meal_time': '餐次',
+    'order_number': '订单号',
+    'invoice_number': '发票号码',
+  };
+
+  String _value(String key, Object? value) => switch ((key, value)) {
+    ('amount' || 'total_amount', num n) => '¥${n.toStringAsFixed(2)}',
+    ('meal_time', String s) => _meal(s),
+    ('invoice_date' || 'order_date', String s) => chatDate(s),
+    (_, String s) when s.isNotEmpty => s,
+    _ => '未填写',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final id = record['id'];
+    final type = invoice ? '发票' : '订单';
+    final links = record['related_ids'] as List?;
+    final changes = record['changes'] as Map? ?? const {};
+    final breakdown = [
+      if (record['delivery_cents'] case num fee when fee > 0)
+        '配送费 ${chatAmount(fee)}',
+      if (record['billable_cents'] case num amount
+          when amount != record['amount_cents'])
+        '可开票 ${chatAmount(amount)}',
+    ];
+    final meta = [
+      if (record['date'] case String date) chatDate(date),
+      if (record['meal'] case String meal) _meal(meal),
+      if (links != null)
+        links.isEmpty
+            ? '未关联'
+            : invoice
+            ? '已关联 ${links.length} 笔订单'
+            : '已关联发票',
+    ];
+    return ChatToolCard(
+      icon: LedgerGlyph(
+        invoice ? LedgerMark.invoice : LedgerMark.forMeal(record['meal']),
+        diameter: 24,
+      ),
+      label: '$action$type${id == null ? '' : ' #$id'}',
+      amount: record['amount_cents'] == null
+          ? null
+          : chatAmount(record['amount_cents']),
+      name: record['name'],
+      details: [
+        if (meta.isNotEmpty) meta.join(' · '),
+        if (breakdown.isNotEmpty) breakdown.join(' · '),
+        if (record['number'] case String number when number.isNotEmpty)
+          '${invoice ? '发票号码' : '订单号'} $number',
+        for (final key in _fields.keys)
+          if (changes[key] case [final before, final after])
+            '${_fields[key]}　${_value(key, before)} → ${_value(key, after)}',
+      ],
+      onTap: id is! int
+          ? null
+          : () {
+              final path = '/${invoice ? 'invoices' : 'orders'}/$id';
+              if (open != null) {
+                open!(path);
+              } else {
+                context.push(path);
+              }
+            },
+    );
+  }
+}
+
+class LedgerChangeMessage extends StatelessWidget {
+  const LedgerChangeMessage({super.key, required this.entry, this.onRollback});
+  final ChatEntry entry;
+  final VoidCallback? onRollback;
+
+  Widget _relation(BuildContext context, ChatData result, List ids) {
+    final invoice = result['invoice_id'];
+    final names = (result['names'] as List? ?? const [])
+        .whereType<String>()
+        .toList();
+    final action = entry.data['tool'] == 'unlink_orders' ? '已解除关联' : '已关联';
+    return ChatToolCard(
+      icon: HyperIcon(
+        Icons.link_rounded,
+        size: 20,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      label: '$action ${ids.length} 笔订单',
+      name: names.toSet().join('、'),
+      details: [
+        [
+          '发票 #$invoice',
+          if (result['invoice_cents'] case num cents) '票面 ${chatAmount(cents)}',
+          if (result['paid_cents'] case num paid) '实付 ${chatAmount(paid)}',
+        ].join(' · '),
+      ],
+      onTap: () => showChatCards(
+        context,
+        title: '$action · ${ids.length} 笔订单',
+        count: ids.length + 1,
+        itemBuilder: (i, open) => ChatReceiptCard(
+          invoice: i == 0,
+          open: open,
+          record: i == 0
+              ? {'id': invoice, 'amount_cents': result['invoice_cents']}
+              : {
+                  'id': ids[i - 1],
+                  if (i <= names.length) 'name': names[i - 1],
+                  if (ids.length == 1) 'amount_cents': result['paid_cents'],
+                },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = entry.data['result'] as ChatData;
+    return Row(
+      children: [
+        Expanded(
+          child: result['order_ids'] is List
+              ? _relation(context, result, result['order_ids'])
+              : ChatReceiptCard(
+                  record: {
+                    ...result,
+                    if (entry.data['tool'] == 'add_order')
+                      for (final key in [
+                        'meal',
+                        'delivery_cents',
+                        'billable_cents',
+                      ])
+                        key: entry.data['args']?[key],
+                  },
+                  invoice: result['kind'] == 'invoice',
+                  action: entry.data['tool'] == 'edit_record' ? '已修改' : '已添加',
+                ),
+        ),
+        HyperIconAction(
+          tooltip: '回滚到此处',
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          icon: const HyperIcon(Icons.undo_rounded, size: 20),
+          onPressed: onRollback,
+        ),
+      ],
+    );
+  }
+}

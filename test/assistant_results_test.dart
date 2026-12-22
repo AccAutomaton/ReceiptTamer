@@ -1,25 +1,27 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/chat_message.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 
 void main() {
-  testWidgets('查账、历史匹配和读取附件各占一行，旧记录不再展示原始数据或详情', (tester) async {
+  testWidgets('查询默认单行，旧记录只在展开后展示可读参数和前两条结果', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 700);
     addTearDown(tester.view.reset);
     final rows = [
-      for (var i = 0; i < 5; i++) {'shop_name': '隐藏店铺', 'name': '隐藏记录'},
+      for (var i = 0; i < 5; i++) {'shop_name': '店铺$i', 'name': '记录$i'},
     ];
     final entries = [
       for (final (tool, title, result) in <(String, String, ChatData)>[
         (
           'orders_search',
           '查询订单 · 共 5 笔',
-          {'records': rows, 'total_cents': 100},
+          {'count': 5, 'records': rows, 'total_cents': 100},
         ),
         ('invoices_search', '查询发票 · 共 0 张', {'records': []}),
         ('seller_history', '某销售方 · 历史关联 5 家店', {'shops': rows}),
@@ -28,7 +30,7 @@ void main() {
       ])
         ChatEntry(1, DateTime.now(), 'tool', title, {
           'tool': tool,
-          'args': {'name': '隐藏参数'},
+          'args': {'name': '小馆', 'linked': 'no', 'min_cents': 50},
           'result': result,
         }),
     ];
@@ -38,11 +40,17 @@ void main() {
         home: Scaffold(
           body: MediaQuery(
             data: MediaQueryData(textScaler: TextScaler.linear(1.8)),
-            child: Column(
-              children: [
-                for (final entry in entries)
-                  ChatMessage(entry: entry, onFile: (_) {}, onRollback: () {}),
-              ],
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final entry in entries)
+                    ChatMessage(
+                      entry: entry,
+                      onFile: (_) {},
+                      onRollback: () {},
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -56,12 +64,256 @@ void main() {
     final labels = tester.widgetList<Text>(find.byType(Text));
     expect(labels, hasLength(entries.length));
     expect(labels.every((label) => label.maxLines == 1), isTrue);
-    await tester.tap(find.text('查询订单 · 共 5 笔'));
-    await tester.pumpAndSettle();
-    for (final value in ['隐藏', '原始识别内容', '合计', '展开全部', '详情', '回滚到此处']) {
+    for (final value in ['记录0', '小馆', '原始识别内容', '合计', '查看全部']) {
       expect(find.textContaining(value), findsNothing);
     }
+    final arrow = find
+        .byWidgetPredicate(
+          (w) => w is HyperIcon && w.icon == Icons.chevron_left,
+        )
+        .first;
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AnimatedRotation>(find.byType(AnimatedRotation).first)
+          .turns,
+      -.25,
+    );
+    expect(find.textContaining('商家 小馆'), findsOneWidget);
+    expect(find.textContaining('不低于 ¥0.50'), findsOneWidget);
+    expect(find.textContaining('未关联'), findsOneWidget);
+    expect(find.text('合计 ¥1.00'), findsOneWidget);
+    expect(find.byType(AppCard), findsNWidgets(2));
+    expect(find.text('记录2'), findsNothing);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+    expect(find.textContaining('min_cents'), findsNothing);
+    await tester.ensureVisible(find.text('查看全部'));
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('订单 · 5 笔'), findsOneWidget);
+    expect(find.text('记录2'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(arrow);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppCard), findsNothing);
+    expect(find.text('查看全部'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  for (final offset in [0.0, 380.0]) {
+    testWidgets('反向消息流在偏移 $offset 处展开让出输入框，收起后标题保持可见', (tester) async {
+      final entry = ChatEntry(2, DateTime.now(), 'tool', '查询订单', {
+        'tool': 'orders_search',
+        'args': {'start_date': '2026-06-03', 'end_date': '2026-06-03'},
+        'result': {
+          'records': [
+            for (var i = 1; i <= 3; i++)
+              {
+                'id': i,
+                'name': '商户 $i',
+                'amount_cents': 4000,
+                'delivery_cents': 200,
+                'billable_cents': 3800,
+              },
+          ],
+        },
+      });
+      const clearance = 130.0;
+      final scroll = ScrollController(initialScrollOffset: offset);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: ListView(
+              reverse: true,
+              controller: scroll,
+              children: [
+                SizedBox(height: clearance + 40 + offset),
+                ChatMessage(
+                  entry: entry,
+                  bottomClearance: clearance,
+                  onFile: (_) {},
+                ),
+                const SizedBox(height: 600),
+              ],
+            ),
+          ),
+        ),
+      );
+      final header = find.text('查询订单');
+      final original = tester.getTopLeft(header).dy;
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      expect(find.text('2026年6月3日'), findsOneWidget);
+      expect(find.text('配送费 ¥2.00 · 可开票 ¥38.00'), findsNWidgets(2));
+      expect(
+        tester.getBottomLeft(find.text('查看全部')).dy,
+        lessThan(tester.getBottomLeft(find.byType(ListView)).dy - clearance),
+      );
+      final top = tester.getTopLeft(header).dy;
+      expect(top, greaterThan(0));
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      // At the end of the feed there is no further scroll extent to anchor to.
+      expect(
+        tester.getTopLeft(header).dy,
+        closeTo(offset == 0 ? original : top, 1),
+      );
+      expect(find.byType(AppCard), findsNothing);
+    });
+  }
+
+  testWidgets('空结果、历史关联与附件按工具展示，附件可点开原件', (tester) async {
+    ChatData? preview;
+    final files = {
+      'name': '凭证.pdf',
+      'pdf': true,
+      'text': '识别到的内容',
+      'file_id': 'internal-id',
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (final (tool, label, result)
+                    in <(String, String, ChatData)>[
+                      ('invoices_search', '查询发票', {'records': [], 'count': 0}),
+                      (
+                        'seller_history',
+                        '关联',
+                        {
+                          'shops': [
+                            {
+                              'shop_name': '禾记',
+                              'invoice_count': 2,
+                              'order_count': 3,
+                              'paid_cents': 3040,
+                              'latest': '2026-06-12',
+                            },
+                          ],
+                        },
+                      ),
+                      ('read_attachment', '读取附件', files),
+                    ])
+                  ChatMessage(
+                    entry: ChatEntry(1, DateTime.now(), 'tool', label, {
+                      'tool': tool,
+                      'args': {'seller': '禾记有限公司', 'file_id': 'internal-id'},
+                      'result': result,
+                    }),
+                    onFile: (file) => preview = file,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final text in ['查询发票', '查询历史关联 · 1 家店', '读取附件']) {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('未查到匹配的发票'), findsOneWidget);
+    expect(find.textContaining('禾记有限公司'), findsOneWidget);
+    expect(find.text('2 张发票 · 3 笔订单'), findsOneWidget);
+    expect(find.text('¥30.40'), findsOneWidget);
+    expect(find.text('最近开票 2026年6月12日'), findsOneWidget);
+    expect(find.text('识别到的内容'), findsOneWidget);
+    expect(find.textContaining('internal-id'), findsNothing);
+    expect(find.text('查看全部'), findsNothing);
+    await tester.tap(find.text('凭证.pdf'));
+    expect(preview, files);
+  });
+
+  testWidgets('写入与查询结果点卡片进入对应的单据，跨页只在查看全部时读取', (tester) async {
+    var reads = 0;
+    final query = ChatEntry(1, DateTime.now(), 'tool', '查询发票', {
+      'tool': 'invoices_search',
+      'args': {'offset': 20},
+      'result': {
+        'count': 21,
+        'records': [
+          {'id': 1, 'name': '老店'},
+        ],
+      },
+    });
+    final write = ChatEntry(2, DateTime.now(), 'tool', '旧的纯文本', {
+      'tool': 'add_order',
+      'args': {'meal': 'dinner'},
+      'result': {
+        'id': 64,
+        'kind': 'order',
+        'name': '面馆',
+        'amount_cents': 2750,
+        'date': '2026-07-11',
+      },
+    }, 'saved');
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: Column(
+              children: [
+                ChatMessage(
+                  entry: query,
+                  onFile: (_) {},
+                  onAllResults: (entry) async {
+                    expect(entry, same(query));
+                    reads++;
+                    return {
+                      'records': [
+                        {'id': 9, 'name': '新店'},
+                      ],
+                    };
+                  },
+                ),
+                ChatMessage(
+                  entry: write,
+                  onFile: (_) {},
+                  onRollback: () => fail('不应触发回滚'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/:type/:id',
+          builder: (_, state) => Scaffold(body: Text(state.uri.path)),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(routerConfig: router, theme: AppTheme.lightTheme),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('旧的纯文本'), findsNothing);
+    expect(find.text('¥27.50'), findsOneWidget);
+    expect(find.text('2026年7月11日 · 晚餐'), findsOneWidget);
+    await tester.tap(find.text('面馆'));
+    await tester.pumpAndSettle();
+    expect(find.text('/orders/64'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查询发票'));
+    await tester.pumpAndSettle();
+    expect(find.text('老店'), findsOneWidget);
+    expect(reads, 0);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('当前发票 · 1 张'), findsOneWidget);
+    await tester.tap(find.text('新店'));
+    await tester.pumpAndSettle();
+    expect(find.text('/invoices/9'), findsOneWidget);
   });
 
   testWidgets('ChatKit 卡片和嵌套列表原生展示，窄屏大字不显示工具详情或回滚入口', (tester) async {

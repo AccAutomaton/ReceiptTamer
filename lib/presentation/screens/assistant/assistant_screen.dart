@@ -477,7 +477,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     ),
                   ChatMessage(
                     entry: entry,
+                    bottomClearance: padding + 8,
                     onFile: _preview,
+                    onAllResults: _session.allResults,
                     onRollback: _free ? () => _rollback(entry) : null,
                     onRetry: latest && index == entries.length - 1 && _free
                         ? () => _send(continuation: '请继续上次未完成的任务，已完成的步骤不要重复。')
