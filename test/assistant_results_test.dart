@@ -6,6 +6,7 @@ import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/chat_message.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/chat_query.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 
 void main() {
@@ -76,8 +77,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<AnimatedRotation>(find.byType(AnimatedRotation).first)
-          .turns,
+          .widget<RotationTransition>(
+            find
+                .ancestor(of: arrow, matching: find.byType(RotationTransition))
+                .first,
+          )
+          .turns
+          .value,
       -.25,
     );
     expect(find.textContaining('商家 小馆'), findsOneWidget);
@@ -122,7 +128,7 @@ void main() {
         },
       });
       const clearance = 130.0;
-      final scroll = ScrollController(initialScrollOffset: offset);
+      final scroll = ChatScrollController(initialScrollOffset: offset);
       addTearDown(scroll.dispose);
       await tester.pumpWidget(
         MaterialApp(
@@ -166,6 +172,62 @@ void main() {
       expect(find.byType(AppCard), findsNothing);
     });
   }
+
+  testWidgets('上下空间充足时查询标题逐帧稳定，动画中再次点击可原位反向', (tester) async {
+    final scroll = ChatScrollController(initialScrollOffset: 350);
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            controller: scroll,
+            reverse: true,
+            children: [
+              const SizedBox(height: 660),
+              ChatMessage(
+                entry: ChatEntry(3, DateTime.now(), 'tool', '查看发票', {
+                  'tool': 'invoices_search',
+                  'result': {
+                    'records': [
+                      {'id': 1, 'name': '青禾', 'amount_cents': 5200},
+                    ],
+                  },
+                }),
+                bottomClearance: 100,
+                onFile: (_) {},
+              ),
+              const SizedBox(height: 700),
+            ],
+          ),
+        ),
+      ),
+    );
+    final row = find.text('查看发票');
+    final top = tester.getTopLeft(row).dy;
+    final box = find.byType(ChatMessage);
+    double height() => tester.getSize(box).height;
+    final collapsed = height();
+    await tester.tap(row);
+    await tester.pump();
+    expect(height(), closeTo(collapsed, .5));
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(row).dy, closeTo(top, .5));
+    }
+    final midway = height();
+    expect(midway, greaterThan(collapsed));
+    await tester.tap(row);
+    await tester.pump();
+    expect(height(), closeTo(midway, .5));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(height(), inExclusiveRange(collapsed, midway));
+    await tester.pumpAndSettle();
+    expect(height(), closeTo(collapsed, .5));
+    expect(tester.getTopLeft(row).dy, closeTo(top, .5));
+    expect(find.text('青禾'), findsNothing);
+  });
 
   testWidgets('空结果、历史关联与附件按工具展示，附件可点开原件', (tester) async {
     ChatData? preview;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/assistant/journal.dart';
@@ -36,6 +38,50 @@ List<List<ChatEntry>> groupChatQueries(List<ChatEntry> entries) {
   return rows;
 }
 
+/// A reversed list measures new content from the bottom. Apply the part of
+/// each size change that should go below the tapped row during viewport layout,
+/// once the new scroll extents are known and before anything is painted.
+class ChatScrollController extends ScrollController {
+  ChatScrollController({super.initialScrollOffset});
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _ChatPosition(
+    physics: physics,
+    context: context,
+    initialPixels: initialScrollOffset,
+    oldPosition: oldPosition,
+  );
+}
+
+class _ChatPosition extends ScrollPositionWithSingleContext {
+  _ChatPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.oldPosition,
+  });
+
+  double? pendingPixels;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final requested = pendingPixels;
+    pendingPixels = null;
+    if (requested != null && !isScrollingNotifier.value) {
+      final target = requested.clamp(minScrollExtent, maxScrollExtent);
+      if (target != pixels) {
+        correctBy(target - pixels);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
+}
+
 class ChatQuery extends StatefulWidget {
   const ChatQuery({
     super.key,
@@ -56,12 +102,25 @@ class ChatQuery extends StatefulWidget {
 }
 
 class _ChatQueryState extends State<ChatQuery>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
   bool _expanded = false;
   bool _reading = false;
 
   @override
-  bool get wantKeepAlive => _expanded;
+  bool get wantKeepAlive => _expanded || _reveal.value > 0;
+
+  final _content = GlobalKey();
+  late final _reveal = AnimationController(vsync: this)
+    ..addListener(_followHeader);
+  _ChatPosition? _position;
+  late final _turns = _reveal.drive(Tween<double>(begin: 0, end: -.25));
+  double _origin = 0, _offsetPerUnit = 0;
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    super.dispose();
+  }
 
   String get _tool => widget.entry.data['tool'] ?? '';
   bool get _invoice => _tool == 'invoices_search';
@@ -71,35 +130,69 @@ class _ChatQueryState extends State<ChatQuery>
       widget.entry.data['result'] ?? const <String, dynamic>{};
 
   void _toggle() {
-    // The reversed feed expands upwards. Anchor the header, moving it only
-    // enough to keep the revealed cards above the floating composer.
-    final scroll = Scrollable.maybeOf(context);
-    final top = (context.findRenderObject() as RenderBox)
-        .localToGlobal(Offset.zero)
-        .dy;
+    _reveal.stop();
     setState(() => _expanded = !_expanded);
     updateKeepAlive();
-    if (scroll == null || scroll.axisDirection != AxisDirection.up) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !scroll.mounted) return;
-      final box = context.findRenderObject() as RenderBox;
+    if (_expanded && _reveal.value == 0) {
+      // Measure the body once while it is clipped to zero height.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _expanded) _animate();
+      });
+    } else {
+      _animate();
+    }
+  }
+
+  void _animate() {
+    final end = _expanded ? 1.0 : 0.0;
+    if (_reveal.value == end) return;
+    final scroll = Scrollable.maybeOf(context);
+    _position = null;
+    if (scroll != null &&
+        scroll.axisDirection == AxisDirection.up &&
+        scroll.position is _ChatPosition) {
+      final pos = scroll.position as _ChatPosition;
       final viewport = scroll.context.findRenderObject() as RenderBox;
-      final start = viewport.localToGlobal(Offset.zero).dy + 12;
-      final bottom = viewport.localToGlobal(Offset(0, viewport.size.height)).dy;
-      final desired = _expanded
-          ? (bottom - widget.bottomClearance - box.size.height).clamp(
-              start,
-              top < start ? start : top,
-            )
-          : top;
-      final delta = desired - box.localToGlobal(Offset.zero).dy;
-      final pos = scroll.position;
-      final target = (pos.pixels + delta).clamp(
-        pos.minScrollExtent,
-        pos.maxScrollExtent,
-      );
-      if ((target - pos.pixels).abs() > .5) pos.jumpTo(target);
-    });
+      final box = context.findRenderObject() as RenderBox;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      final change = end - _reveal.value;
+      final growth = _content.currentContext!.size!.height * change;
+      // First use the space above the composer. Move the header up only
+      // when needed, keeping it in view even for a group taller than the feed.
+      final room =
+          viewport.size.height - widget.bottomClearance - top - box.size.height;
+      final lift = _expanded
+          ? (growth - room).clamp(0.0, math.max(0.0, top - 12))
+          : 0.0;
+      final travel = math.max(pos.minScrollExtent - pos.pixels, growth - lift);
+      _offsetPerUnit = travel / change;
+      _origin = pos.pixels - _reveal.value * _offsetPerUnit;
+      _position = pos;
+    }
+    _reveal
+        .animateTo(
+          end,
+          duration: AppMotion.adaptive(context, AppMotion.emphasized),
+          curve: Curves.easeInOut,
+        )
+        .then((_) {
+          if (!mounted || _expanded || _reveal.value != 0) return;
+          // Unmount the details only after the closing frame.
+          setState(() {});
+          updateKeepAlive();
+        });
+  }
+
+  void _followHeader() {
+    final position = _position;
+    if (position == null) return;
+    if (position.isScrollingNotifier.value) {
+      _position = null;
+      return;
+    }
+    // The first few frames of a short conversation may not scroll yet.
+    // Use the absolute target so a temporarily clamped offset cannot drift.
+    position.pendingPixels = _origin + _reveal.value * _offsetPerUnit;
   }
 
   @override
@@ -159,16 +252,11 @@ class _ChatQueryState extends State<ChatQuery>
                     SizedBox(
                       width: grouped ? 28 : 48,
                       child: Center(
-                        child: AnimatedRotation(
-                          turns: _expanded ? -.25 : 0,
-                          duration: AppMotion.adaptive(
-                            context,
-                            AppMotion.standard,
-                          ),
-                          curve: AppMotion.curve,
+                        child: RotationTransition(
+                          turns: _turns,
                           child: HyperIcon(
                             Icons.chevron_left,
-                            size: 16,
+                            size: 12,
                             color: _expanded && !failed
                                 ? theme.colorScheme.primary
                                 : color,
@@ -181,68 +269,78 @@ class _ChatQueryState extends State<ChatQuery>
             ),
           ),
         ),
-        if (_expanded && grouped)
-          Container(
-            margin: const EdgeInsets.only(left: 7.5, top: 5, bottom: 3),
-            padding: const EdgeInsets.only(left: 15),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: AppEntityTokens.borderFor(context)),
-              ),
-            ),
-            child: Column(
-              spacing: 6,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final entry in widget.entries)
-                  ChatQuery(
-                    key: ValueKey(entry.id),
-                    entries: [entry],
-                    bottomClearance: widget.bottomClearance,
-                    onFile: widget.onFile,
-                    onAllResults: widget.onAllResults,
-                  ),
-              ],
-            ),
-          )
-        else if (_expanded)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [
-                if (!file)
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      Text(_filters(), style: theme.textTheme.bodyMedium),
-                      if (_result['total_cents'] case num total
-                          when (_result['count'] ?? 0) > 1)
-                        Text(
-                          '合计 ${chatAmount(total)}',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                    ],
-                  ),
-                if (_result['error'] case String message)
-                  Text(
-                    message,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: color),
-                  )
-                else if (file)
-                  _attachment()
-                else
-                  ..._results(theme),
-              ],
+        if (_expanded || _reveal.value > 0)
+          SizeTransition(
+            sizeFactor: _reveal,
+            alignment: Alignment.topCenter,
+            child: IgnorePointer(
+              key: _content,
+              ignoring: !_expanded,
+              child: grouped ? _groupBody() : _details(theme, file, color),
             ),
           ),
       ],
     );
   }
+
+  Widget _groupBody() => Container(
+    margin: const EdgeInsets.only(left: 7.5, top: 5, bottom: 3),
+    padding: const EdgeInsets.only(left: 15),
+    decoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(color: AppEntityTokens.borderFor(context)),
+      ),
+    ),
+    child: Column(
+      spacing: 6,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in widget.entries)
+          ChatQuery(
+            key: ValueKey(entry.id),
+            entries: [entry],
+            bottomClearance: widget.bottomClearance,
+            onFile: widget.onFile,
+            onAllResults: widget.onAllResults,
+          ),
+      ],
+    ),
+  );
+
+  Widget _details(ThemeData theme, bool file, Color color) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        if (!file)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(_filters(), style: theme.textTheme.bodyMedium),
+              if (_result['total_cents'] case num total
+                  when (_result['count'] ?? 0) > 1)
+                Text(
+                  '合计 ${chatAmount(total)}',
+                  style: theme.textTheme.titleSmall,
+                ),
+            ],
+          ),
+        if (_result['error'] case String message)
+          Text(
+            message,
+            style: theme.textTheme.bodyMedium?.copyWith(color: color),
+          )
+        else if (file)
+          _attachment()
+        else
+          ..._results(theme),
+      ],
+    ),
+  );
 
   String _filters() {
     final args = _args;

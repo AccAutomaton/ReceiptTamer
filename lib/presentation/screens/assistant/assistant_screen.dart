@@ -62,7 +62,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   );
   final _draft = TextEditingController();
   final _inputFocus = FocusNode();
-  final _scroll = ScrollController();
+  final _scroll = ChatScrollController();
   final _files = <AssistantAttachment>[];
   DateTime? get _day => _session.visible.day;
   bool _picking = false;

@@ -321,8 +321,17 @@ void main() {
     expect(find.text('禾记餐饮'), findsOneWidget);
     expect(find.byTooltip('回滚到此处'), findsOneWidget);
     expect(find.text('查询订单 · 共 0 笔'), findsOneWidget);
+    double gap() =>
+        tester.getTopLeft(find.text('禾记餐饮')).dy - tester.getTopLeft(group).dy;
+    final collapsed = gap();
     await tester.tap(group);
+    await tester.pump();
+    expect(gap(), closeTo(collapsed, .5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final opening = gap();
     await tester.pumpAndSettle();
+    expect(opening, inExclusiveRange(collapsed, gap()));
     expect(
       tester.getTopLeft(first).dy,
       lessThan(tester.getTopLeft(find.text('读取 1.pdf')).dy),
@@ -334,8 +343,15 @@ void main() {
     expect(find.text('商家 禾记'), findsOneWidget);
     expect(find.text('禾记小馆'), findsOneWidget);
     expect(find.text('未查到匹配的发票'), findsNothing);
+    final expanded = gap();
     await tester.tap(group);
+    await tester.pump();
+    expect(gap(), closeTo(expanded, .5));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(gap(), inExclusiveRange(collapsed, expanded));
+    expect(find.text('禾记小馆'), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(gap(), closeTo(collapsed, .5));
     expect(first, findsNothing);
     expect(find.text('禾记小馆'), findsNothing);
     expect(history.rows, hasLength(6));
@@ -362,12 +378,12 @@ void main() {
     expect(find.text('第 2 次查询'), findsOneWidget);
     expect(find.text('第 4 次查询'), findsNothing);
     await tester.tap(group);
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
     expect(group.hitTestable(), findsOneWidget);
     expect(find.text('第 4 次查询'), findsOneWidget);
     expect(find.text('第 ${count + 3} 次查询'), findsOneWidget);
     await tester.tap(group);
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
     expect(group.hitTestable(), findsOneWidget);
     expect(find.text('第 4 次查询'), findsNothing);
   });
