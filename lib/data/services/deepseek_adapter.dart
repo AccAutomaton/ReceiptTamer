@@ -15,6 +15,7 @@ import 'ai_use_disclosure_service.dart';
 
 part 'deepseek_account.dart';
 part 'deepseek_agent.dart';
+part 'deepseek_stream.dart';
 part 'deepseek_usage.dart';
 
 class DeepSeekException implements Exception {
@@ -322,11 +323,12 @@ class DeepSeekAdapter extends ChangeNotifier {
     bool summary = false,
   }) => _openAIClient(
     provider,
-    (body) => sendAgentRequest(
+    (body, emit) => sendAgentRequest(
       id,
       summary ? _receiptSummary(body) : body,
       cancelSignal,
       summary: summary,
+      emit: emit,
     ),
   );
 
@@ -336,10 +338,12 @@ class DeepSeekAdapter extends ChangeNotifier {
     Map<String, dynamic> body,
     Future<void> cancelSignal, {
     bool summary = false,
+    void Function(Map<String, dynamic>)? emit,
   }) => _turn(
     id,
     body,
     summary ? _Task.summary : _Task.chat,
+    emit: emit,
     image: (body['messages'] as List).any((m) => m['content'] is List),
     cancelSignal: cancelSignal,
   );
@@ -350,6 +354,7 @@ class DeepSeekAdapter extends ChangeNotifier {
     _Task task, {
     bool image = false,
     bool once = false,
+    void Function(Map<String, dynamic>)? emit,
     Future<void>? cancelSignal,
   }) async {
     final ticket = const Uuid().v4();
@@ -392,23 +397,32 @@ class DeepSeekAdapter extends ChangeNotifier {
         await _local((store) => _UsageLog(store.prefs, id).discard(ticket));
         throw _cancelled;
       }
-      final response = await _request(
-        provider,
-        key,
-        '/chat/completions',
-        body: {
-          ...body,
-          'model': provider.model,
-          if (provider.isDeepSeek) 'thinking': {'type': 'disabled'},
-          'stream': false,
-          'max_tokens': task == _Task.recognition ? 512 : 2048,
-        },
-        cancelSignal: cancelSignal,
-      );
-      await _local((store) async {
-        await _UsageLog(store.prefs, id).finish(ticket, response['usage']);
-        if (id != store.id) throw _changed;
-      });
+      final frames = emit == null ? null : _OpenAIFrames(key, emit);
+      Map<String, dynamic>? response;
+      try {
+        response = await _request(
+          provider,
+          key,
+          '/chat/completions',
+          body: {
+            ...body,
+            'model': provider.model,
+            if (provider.isDeepSeek) 'thinking': {'type': 'disabled'},
+            'stream': frames != null,
+            'max_tokens': task == _Task.recognition ? 512 : 2048,
+          },
+          cancelSignal: cancelSignal,
+          read: frames?.read,
+        );
+      } finally {
+        await _local((store) async {
+          await _UsageLog(
+            store.prefs,
+            id,
+          ).finish(ticket, response?['usage'] ?? frames?.confirmedUsage);
+          if (id != store.id) throw _changed;
+        });
+      }
       if (cancelled) throw _cancelled;
       if (_containsKey(response['choices'], key)) throw _invalid;
       return response;
@@ -430,6 +444,7 @@ class DeepSeekAdapter extends ChangeNotifier {
     String path, {
     Map<String, dynamic>? body,
     Future<void>? cancelSignal,
+    Future<Map<String, dynamic>> Function(http.StreamedResponse)? read,
   }) async {
     final client = _client();
     try {
@@ -445,12 +460,13 @@ class DeepSeekAdapter extends ChangeNotifier {
         request.headers['Content-Type'] = 'application/json; charset=utf-8';
         request.bodyBytes = utf8.encode(jsonEncode(body));
       }
-      final future = client.send(request).then(http.Response.fromStream);
-      final response = await Future.any([
-        future,
-        if (cancelSignal != null)
-          cancelSignal.then<http.Response>((_) => throw _cancelled),
-      ]).timeout(Duration(seconds: body == null ? 15 : 90));
+      final future = client.send(request);
+      final timeout = Duration(seconds: body == null ? 15 : 90);
+      Future<T> guarded<T>(Future<T> operation) => Future.any([
+        operation,
+        if (cancelSignal != null) cancelSignal.then<T>((_) => throw _cancelled),
+      ]).timeout(timeout);
+      final response = await guarded(future);
       switch (response.statusCode) {
         case 200:
           break;
@@ -470,7 +486,10 @@ class DeepSeekAdapter extends ChangeNotifier {
         default:
           throw const DeepSeekException('模型服务请求失败，请稍后重试');
       }
-      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (read != null) return await guarded(read(response));
+      final data = jsonDecode(
+        utf8.decode(await guarded(response.stream.toBytes())),
+      );
       if (data is! Map<String, dynamic>) throw _invalid;
       return data;
     } on DeepSeekException {

@@ -80,12 +80,13 @@ void main() {
   late Tool tool;
   final rejected = throwsA(isA<DeepSeekException>());
 
-  Future<String> run({List<Tool>? tools}) =>
+  Future<String> run({List<Tool>? tools, void Function(String)? onDelta}) =>
       ReceiptAgent(fx.adapter, maxRequests: 4, maxCalls: 6).run(
         connectionId: id,
         input: input(),
         system: [messages.first['content']!],
         cancelSignal: stop.future,
+        onDelta: onDelta,
         tools: tools ?? [tool],
       );
 
@@ -546,5 +547,202 @@ void main() {
     expect(usage.chatRequests, 1);
     expect(usage.summaryRequests, 1);
     expect(usage.input, 20);
+  });
+
+  group('原生增量响应', () {
+    const usage = {
+      'prompt_tokens': 10,
+      'prompt_cache_hit_tokens': 2,
+      'prompt_cache_miss_tokens': 8,
+      'completion_tokens': 4,
+    };
+    Map<String, dynamic> delta(Map<String, dynamic> part, [String? finish]) => {
+      'choices': [
+        {'index': 0, 'delta': part, 'finish_reason': finish},
+      ],
+    };
+    Map<String, dynamic> calls(List<Map<String, dynamic>> value) =>
+        delta({'tool_calls': value});
+    const done = '[DONE]';
+    const metered = {'choices': [], 'usage': usage};
+    final finish = delta({}, 'tool_calls');
+    final first = calls([
+      {'index': 0, ..._call('c1', '{"page":1}')},
+    ]);
+    http.Response events(List<Object> rows) => http.Response.bytes(
+      utf8.encode(
+        ': keep-alive\r\n\r\n${rows.map((v) => 'data: ${v is String ? v : jsonEncode(v)}\r\n\r\n').join()}',
+      ),
+      200,
+      headers: {'content-type': 'text/event-stream'},
+    );
+
+    test('交错工具用原生序列化与分片合并，末尾用量只记一次，推理和参数不回显', () async {
+      final parts = <String>[];
+      fx.intercept = (req) async {
+        final body = jsonDecode(req.body);
+        expect(body['stream'], isTrue);
+        expect(body['stream_options']['include_usage'], isTrue);
+        expect(body['thinking'], {'type': 'disabled'});
+        if (fx.requests.length == 1) {
+          return events([
+            delta({'role': 'assistant', 'reasoning_content': '内部想法'}),
+            delta({'content': '正在核对'}),
+            calls([
+              {'index': 0, ..._call('c1', '{"pa', name: 'orders_')},
+              {'index': 1, ..._call('c2', '{"page":')},
+            ]),
+            calls([
+              {
+                'index': 1,
+                'function': {'arguments': '2}'},
+              },
+              {
+                'index': 0,
+                'function': {'name': 'search', 'arguments': 'ge":1}'},
+              },
+            ]),
+            finish,
+            metered,
+            done,
+          ]);
+        }
+        expect(req.body, isNot(contains('内部想法')));
+        return events([
+          {
+            ...delta({'content': '已核'}),
+            'usage': {...usage, 'completion_tokens': 1},
+          },
+          delta({'content': '对两笔。'}, 'stop'),
+          metered,
+          done,
+        ]);
+      };
+      expect(await run(onDelta: parts.add), '已核对两笔。');
+      expect(parts, ['正在核对', '', '已核', '对两笔。']);
+      expect(executed, [
+        {'page': 1},
+        {'page': 2},
+      ]);
+      final total = (await fx.adapter.account()).today;
+      expect(
+        (total.requests, total.input, total.output, total.unconfirmed),
+        (2, 20, 8, 0),
+      );
+    });
+
+    test('返回普通 JSON 时同一请求仍可安全完成，无用量保留待核实', () async {
+      final parts = <String>[];
+      fx.intercept = (req) async => fx.requests.length == 1
+          ? _answer(calls: [_call('c1', '{"page":1}')])
+          : events([
+              delta({'content': '有结果'}, 'stop'),
+              done,
+            ]);
+      expect(await run(onDelta: parts.add), '有结果');
+      expect(executed, hasLength(1));
+      expect(fx.requests, hasLength(2));
+      final total = (await fx.adapter.account()).today;
+      expect(
+        (total.requests, total.input, total.output, total.unconfirmed),
+        (2, 10, 4, 1),
+      );
+    });
+
+    test('截断、损坏、缺参数、错误结束原因及空回复都不执行工具或自动重试', () async {
+      final samples = <List<Object>>[
+        [first],
+        [first, finish, metered],
+        [first, done],
+        [first, '{malformed', finish, done],
+        [first, delta({}, 'length'), done],
+        [first, delta({}, 'stop'), done],
+        [first, finish, first, done],
+        [
+          first,
+          calls([
+            {'index': 1, ..._call('c2', '')},
+          ]),
+          finish,
+          done,
+        ],
+        [
+          first,
+          calls([
+            {'index': 1, ..._call('c1', '{"page":2}')},
+          ]),
+          finish,
+          done,
+        ],
+        [
+          first,
+          calls([
+            {'index': 0, ..._call('c2', '{"page":2}')},
+          ]),
+          finish,
+          done,
+        ],
+        [
+          first,
+          calls([
+            {'index': 1, ..._call('c2', '{"page":')},
+          ]),
+          finish,
+          done,
+        ],
+        [
+          delta({'reasoning_content': '一句推理'}, 'stop'),
+          done,
+        ],
+        [
+          delta({'content': '  '}, 'stop'),
+          done,
+        ],
+      ];
+      for (final (i, sample) in samples.indexed) {
+        fx.intercept = (req) async => events(sample);
+        await expectLater(run(onDelta: (_) {}), rejected, reason: '第 $i 组');
+        expect(executed, isEmpty);
+        expect(fx.requests, hasLength(i + 1));
+      }
+      final total = (await fx.adapter.account()).today;
+      expect(total.unconfirmed, samples.length - 1);
+      expect(total.output, 4);
+    });
+
+    test('分片中的密钥不能流向回复或工具', () async {
+      final parts = <String>[];
+      fx.intercept = (req) async => events([
+        delta({'content': '正文${key.substring(0, 7)}'}),
+        delta({'content': key.substring(7)}, 'stop'),
+        done,
+      ]);
+      await expectLater(run(onDelta: parts.add), rejected);
+      expect(parts.join(), '正文');
+      expect(executed, isEmpty);
+    });
+
+    test('收到首段即停止不接收后续工具', () async {
+      fx.intercept = (req) async => events([
+        delta({'content': '第一句'}),
+        first,
+        finish,
+        done,
+      ]);
+      final parts = <String>[];
+      await expectLater(
+        run(
+          onDelta: (text) {
+            parts.add(text);
+            if (!stop.isCompleted) stop.complete();
+          },
+        ),
+        rejected,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(parts, ['第一句']);
+      expect(executed, isEmpty);
+      expect(fx.requests, hasLength(1));
+    });
   });
 }

@@ -28,6 +28,7 @@ class _Model extends DeepSeekAdapter {
     ChatData body,
     Future<void> cancelSignal, {
     bool summary = false,
+    void Function(ChatData)? emit,
   }) async {
     final messages = (body['messages'] as List).cast<Map<String, Object?>>();
     if (summary) {

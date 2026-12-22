@@ -21,17 +21,24 @@ Map<String, dynamic> _receiptSummary(Map<String, dynamic> body) {
 /// Keep the SDK's OpenAI codec, including dynamically injected tools, but run
 /// transport through the same abortable, non-redirecting, metered HTTP path as
 /// recognition. No credential or response body is attached to a Dio error.
-core.OpenAIClient _openAIClient(
-  ModelProviderConfig provider,
-  Future<Map<String, dynamic>> Function(Map<String, dynamic>) send,
-) {
+core.OpenAIClient _openAIClient(ModelProviderConfig provider, _AgentSend send) {
   final client = dio.Dio();
   client.interceptors.add(
     dio.InterceptorsWrapper(
       onRequest: (options, handler) async {
         try {
           final body = options.data as Map<String, dynamic>;
-          final data = await send(body);
+          if (body['stream'] == true) {
+            handler.resolve(
+              dio.Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: _sdkStream(body, send),
+              ),
+            );
+            return;
+          }
+          final data = await send(body, null);
           final choice = _checkedChoice(data, agent: true);
           final message = choice['message'] as Map;
           final usage = _modelUsage(data['usage']);
@@ -120,7 +127,14 @@ Map _checkedChoice(Map<String, dynamic> response, {required bool agent}) {
 Map<String, dynamic>? _modelUsage(Object? raw) {
   if (raw is! Map) return null;
   final input = raw['prompt_tokens'], output = raw['completion_tokens'];
-  if (input is! int || input < 0 || output is! int || output < 0) return null;
+  if (input is! int ||
+      input < 0 ||
+      input > 1000000000 ||
+      output is! int ||
+      output < 0 ||
+      output > 1000000000) {
+    return null;
+  }
   final details = raw['prompt_tokens_details'];
   final cached =
       raw['prompt_cache_hit_tokens'] ??

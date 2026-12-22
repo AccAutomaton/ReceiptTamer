@@ -31,6 +31,7 @@ class ReceiptAgent {
     Future<void> Function(core.AgentState)? checkpoint,
     Future<bool> Function()? isCurrent,
     void Function(bool)? onCompressing,
+    void Function(String)? onDelta,
     Future<bool> Function(core.AgentState, int)? onCompressed,
     required Future<void> cancelSignal,
     required List<core.Tool> tools,
@@ -107,17 +108,41 @@ class ReceiptAgent {
       maxTurnContinuations: 0,
       loopDetector: core.DefaultLoopDetector(state: state),
     );
+    Future<core.ModelMessage?> execute() async {
+      core.ModelMessage? last;
+      await for (final event in agent.runStream(
+        input,
+        useStream: onDelta != null,
+        cancelToken: token,
+      )) {
+        if (token.isCancelled) throw _cancelled;
+        switch (event.eventType) {
+          case core.StreamingEventType.modelChunkMessage:
+            final chunk = event.data as core.ModelMessage;
+            final text = chunk.textOutput;
+            if (text != null && text.isNotEmpty) onDelta?.call(text);
+          case core.StreamingEventType.fullModelMessage:
+            last = event.data as core.ModelMessage;
+            if (last.functionCalls.isNotEmpty) onDelta?.call('');
+          case core.StreamingEventType.modelRetrying:
+            onDelta?.call('');
+          default:
+            break;
+        }
+      }
+      return last;
+    }
+
     try {
-      final replies = await Future.any([
-        agent.run(input, useStream: false, cancelToken: token),
-        cancelSignal.then<List<core.LLMMessage>>((_) {
+      final reply = await Future.any([
+        execute(),
+        cancelSignal.then<core.ModelMessage?>((_) {
           token.cancel();
           throw _cancelled;
         }),
       ]);
       if (token.isCancelled) throw _cancelled;
-      if (replies.lastOrNull
-          case core.ModelMessage(:final textOutput, :final functionCalls)
+      if (reply case core.ModelMessage(:final textOutput, :final functionCalls)
           when functionCalls.isEmpty &&
               textOutput != null &&
               textOutput.trim().isNotEmpty) {
