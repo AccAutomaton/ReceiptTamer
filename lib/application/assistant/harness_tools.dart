@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:dart_agent_core/dart_agent_core.dart'
+    show Tool, ToolParameterMode;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../../core/services/log_config.dart';
@@ -7,7 +9,6 @@ import '../../core/utils/date_formatter.dart';
 import 'intake.dart';
 import 'intake_parser.dart';
 import 'journal.dart';
-import 'read_agent.dart';
 
 typedef AssistantFile = ({String path, ChatData info});
 typedef ToolRun = Future<ChatData> Function(ChatData);
@@ -45,7 +46,12 @@ const _search = {
 };
 const _links = {
   'invoice_id': _positive,
-  'order_ids': {'type': 'array', 'items': _positive, 'minItems': 1},
+  'order_ids': {
+    'type': 'array',
+    'items': _positive,
+    'minItems': 1,
+    'uniqueItems': true,
+  },
 };
 
 class HarnessTools {
@@ -79,7 +85,7 @@ class HarnessTools {
     'show_widget': '展示结果',
   };
 
-  List<AgentTool> get tools => [
+  List<Tool> get tools => [
     for (final bill in [false, true])
       _tool(
         bill ? 'invoices_search' : 'orders_search',
@@ -135,12 +141,13 @@ class HarnessTools {
     ),
   ];
 
-  AgentTool _tool(
+  Tool _tool(
     String name,
     String description,
     ChatData properties,
     List<String> required,
-  ) => AgentTool(
+  ) => Tool(
+    parameterMode: ToolParameterMode.object,
     name: name,
     description: description,
     parameters: {
@@ -149,7 +156,7 @@ class HarnessTools {
       'required': required,
       'additionalProperties': false,
     },
-    call: (args) => execute(name, args),
+    executable: (Map<String, dynamic> args) => execute(name, args),
   );
 
   // Logs may be exported. Only expose bounded filters, never free-form
@@ -430,7 +437,13 @@ bool validChatWidget(Object? node, {int depth = 0, String? parent}) {
     return node['value'] is String;
   }
   if (type == 'Divider') return true;
-  if (!const {'Card', 'ListView', 'ListViewItem', 'Row', 'Col'}.contains(type)) {
+  if (!const {
+    'Card',
+    'ListView',
+    'ListViewItem',
+    'Row',
+    'Col',
+  }.contains(type)) {
     return false;
   }
   final children = node['children'];

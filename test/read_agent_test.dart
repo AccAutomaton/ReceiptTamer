@@ -2,6 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dart_agent_core/dart_agent_core.dart'
+    show
+        AgentController,
+        AfterCallLLMEvent,
+        PlanChangedEvent,
+        PlanMode,
+        Tool,
+        ToolParameterMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
@@ -60,10 +68,10 @@ void main() {
   late String id;
   late Completer<void> stop;
   late List<Map<String, dynamic>> executed;
-  late AgentTool tool;
+  late Tool tool;
   final rejected = throwsA(isA<DeepSeekException>());
 
-  Future<String> run({List<AgentTool>? tools}) =>
+  Future<String> run({List<Tool>? tools}) =>
       ReceiptAgent(fx.adapter, maxRequests: 4, maxCalls: 6).run(
         connectionId: id,
         messages: messages,
@@ -78,7 +86,8 @@ void main() {
     fx.requests.clear();
     stop = Completer<void>();
     executed = [];
-    tool = AgentTool(
+    tool = Tool(
+      parameterMode: ToolParameterMode.object,
       name: 'orders_search',
       description: '查询已授权订单',
       parameters: const {
@@ -93,7 +102,7 @@ void main() {
         },
         'required': ['page'],
       },
-      call: (args) async {
+      executable: (Map<String, dynamic> args) async {
         executed.add(args);
         return {'count': args['page'], 'shop': '示例店铺'};
       },
@@ -185,6 +194,89 @@ void main() {
       expect(fx.requests, hasLength(9));
     },
   );
+
+  test('原生规划工具随请求生效，嵌套参数先整批检查，缓存命中只结算一次', () async {
+    final controller = AgentController();
+    addTearDown(controller.close);
+    Future<String> withPlan() => ReceiptAgent(fx.adapter).run(
+      connectionId: id,
+      messages: messages,
+      cancelSignal: stop.future,
+      tools: [tool],
+      controller: controller,
+      planMode: PlanMode.auto,
+    );
+    final statuses = <String>[];
+    final hits = <int?>[];
+    controller.on<PlanChangedEvent>((event) {
+      statuses.add(event.plan.steps.single.status.name);
+    });
+    controller.on<AfterCallLLMEvent>(
+      (event) => hits.add(event.response.usage?.cachedToken),
+    );
+    Map<String, dynamic> plan(String status) => _call(
+      'plan',
+      jsonEncode({
+        'todos': [
+          {'description': '核对金额', 'status': status},
+        ],
+      }),
+      name: 'write_todos',
+    );
+    fx.intercept = (_) async =>
+        _answer(calls: [_call('q', '{"page":1}'), plan('wrong')]);
+    await expectLater(withPlan(), rejected);
+    expect(executed, isEmpty);
+    expect(statuses, isEmpty);
+    fx.intercept = (_) async => fx.requests.length == 2
+        ? _answer(calls: [plan('in_progress'), _call('q', '{"page":1}')])
+        : _answer(text: '已完成');
+    expect(await withPlan(), '已完成');
+    await pumpEventQueue();
+    expect(statuses, ['in_progress']);
+    expect(hits, [2, 2]);
+    expect(executed, hasLength(1));
+    expect(fx.requests.first.body, contains('write_todos'));
+    expect(fx.requests.last.body, contains('tool_call_id'));
+    expect((await fx.adapter.account()).today.cacheHit, 6);
+    await expectLater(run(), completes);
+    expect(fx.requests.last.body, isNot(contains('write_todos')));
+  });
+
+  test('未结束的响应、混入非函数调用或缺失用量不产生隐式重试', () async {
+    fx.intercept = (_) async => jsonResponse({
+      'choices': [
+        {
+          'message': {'content': '缺少结束标记'},
+        },
+      ],
+    });
+    await expectLater(run(), rejected);
+    fx.intercept = (_) async => _answer(
+      calls: [
+        _call('first', '{"page":1}'),
+        {..._call('wrong', '{"page":2}'), 'type': 'unknown'},
+      ],
+    );
+    await expectLater(run(), rejected);
+    expect(executed, isEmpty);
+    fx.intercept = (_) async => jsonResponse({
+      'choices': [
+        {
+          'message': {'content': '已完成'},
+          'finish_reason': 'stop',
+        },
+      ],
+    });
+    expect(await run(), '已完成');
+    fx.intercept = (_) async => http.Response('unavailable', 503);
+    await expectLater(run(), rejected);
+    expect(fx.requests, hasLength(4));
+    final usage = (await fx.adapter.account()).today;
+    expect(usage.requests, 4);
+    expect(usage.unconfirmed, 3);
+    expect(usage.chatRequests, 1);
+  });
 
   test('自定义接口只用当前连接和模型执行只读工具，拒绝旧连接', () async {
     const provider = ModelProviderConfig(
@@ -283,11 +375,12 @@ void main() {
     () async {
       final entered = Completer<void>();
       final late = Completer<Map<String, dynamic>>();
-      final slow = AgentTool(
+      final slow = Tool(
+        parameterMode: ToolParameterMode.object,
         name: tool.name,
         description: tool.description,
         parameters: tool.parameters,
-        call: (args) {
+        executable: (Map<String, dynamic> args) {
           executed.add(args);
           entered.complete();
           return late.future;
@@ -312,11 +405,12 @@ void main() {
     () async {
       fx.intercept = (_) async => _answer(calls: [_call('a', '{"page":1}')]);
       for (final fail in [true, false]) {
-        final sensitive = AgentTool(
+        final sensitive = Tool(
+          parameterMode: ToolParameterMode.object,
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,
-          call: (_) async {
+          executable: (_) async {
             if (fail) throw StateError('private file path');
             return {'private': key};
           },

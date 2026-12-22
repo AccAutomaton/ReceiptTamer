@@ -69,7 +69,9 @@ void main() {
   Future<Map<String, dynamic>> call(
     String tool, [
     Map<String, dynamic> args = const {},
-  ]) => reader.tools.singleWhere((t) => t.name == tool).call(args);
+  ]) async =>
+      await reader.tools.singleWhere((t) => t.name == tool).executable!(args)
+          as Map<String, dynamic>;
   Future<int> changes() async =>
       (await ledger.database.rawQuery(
             'SELECT total_changes() AS n',
@@ -272,7 +274,7 @@ void main() {
     final staleTool = reader.tools.first;
     reader.beginTurn();
     expect(reader.links, isEmpty);
-    expect(await staleTool.call({}), contains('error'));
+    expect(await staleTool.executable!(<String, dynamic>{}), contains('error'));
     expect(await call('orders_search', page), contains('error'));
     expect(await (await ask('打开第一笔')).links.single.route(), await link.route());
     reader.clear();

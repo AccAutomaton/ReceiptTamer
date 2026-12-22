@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dart_agent_core/dart_agent_core.dart'
+    show Tool, ToolParameterMode;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:sqflite/sqflite.dart' show Database;
@@ -58,7 +60,7 @@ class LedgerReader {
   }
 
   List<LedgerLink> get links => List.unmodifiable(_turn.links.values);
-  List<AgentTool> get tools => _tools(_turn);
+  List<Tool> get tools => _tools(_turn);
 
   void beginTurn({bool stageResults = false}) {
     if (_ledgerGeneration != LedgerCoordinator.generation) clear();

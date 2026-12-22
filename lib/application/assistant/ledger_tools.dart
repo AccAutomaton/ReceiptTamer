@@ -42,8 +42,8 @@ class _Turn {
 }
 
 extension _AgentTools on LedgerReader {
-  List<AgentTool> _tools(_Turn turn) {
-    AgentTool tool(
+  List<Tool> _tools(_Turn turn) {
+    Tool tool(
       String name,
       String description,
       Future<_Json> Function(_Json args) run, [
@@ -55,11 +55,12 @@ extension _AgentTools on LedgerReader {
         'properties': properties ?? const {'ref': _reference},
         'required': <String>[if (properties == null) 'ref'],
       };
-      return AgentTool(
+      return Tool(
+        parameterMode: ToolParameterMode.object,
         name: name,
         description: description,
         parameters: parameters,
-        call: (args) async {
+        executable: (Map<String, dynamic> args) async {
           if (_turn != turn) return _staleReference;
           if (!validToolArguments(parameters, args)) return _invalidRequest;
           try {

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:dart_agent_core/dart_agent_core.dart' as core;
+import 'package:dio/dio.dart' as dio;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +14,7 @@ import '../models/llm_backend.dart';
 import 'ai_use_disclosure_service.dart';
 
 part 'deepseek_account.dart';
+part 'deepseek_agent.dart';
 part 'deepseek_usage.dart';
 
 class DeepSeekException implements Exception {
@@ -291,33 +294,43 @@ class DeepSeekAdapter extends ChangeNotifier {
     bool once = false,
     Future<void>? cancelSignal,
   }) async {
-    final message = await _turn(
+    final response = await _turn(
       id,
-      messages,
+      {'messages': messages},
       task,
       image: image,
       once: once,
       cancelSignal: cancelSignal,
     );
-    return message['content'] as String;
+    final choice = _checkedChoice(response, agent: false);
+    return choice['message']['content'] as String;
   }
 
-  /// Non-streaming agent transport. Only the application supplies function
-  /// schemas; neither the model nor a tool can supply HTTP options or a key.
-  Future<Map<String, dynamic>> agentTurn({
-    required String connectionId,
-    required List<Map<String, Object?>> messages,
-    required List<Map<String, dynamic>> functions,
-    required Future<void> cancelSignal,
-  }) async {
-    return _turn(
-      connectionId,
-      messages,
-      _Task.chat,
-      functions: functions,
-      cancelSignal: cancelSignal,
-    );
-  }
+  /// The SDK handles messages, tools and decoding. Only this service resolves
+  /// the saved credential and endpoint or submits billable HTTP requests.
+  core.LLMClient agentClient(
+    String id,
+    ModelProviderConfig provider,
+    Future<void> cancelSignal, {
+    bool summary = false,
+  }) => _openAIClient(
+    provider,
+    (body) => sendAgentRequest(id, body, cancelSignal, summary: summary),
+  );
+
+  @protected
+  Future<Map<String, dynamic>> sendAgentRequest(
+    String id,
+    Map<String, dynamic> body,
+    Future<void> cancelSignal, {
+    bool summary = false,
+  }) => _turn(
+    id,
+    body,
+    summary ? _Task.summary : _Task.chat,
+    image: (body['messages'] as List).any((m) => m['content'] is List),
+    cancelSignal: cancelSignal,
+  );
 
   Future<String> summarize(String id, String text, Future<void> cancelSignal) =>
       _complete(
@@ -336,11 +349,10 @@ class DeepSeekAdapter extends ChangeNotifier {
 
   Future<Map<String, dynamic>> _turn(
     String id,
-    List<Map<String, Object?>> messages,
+    Map<String, dynamic> body,
     _Task task, {
     bool image = false,
     bool once = false,
-    List<Map<String, dynamic>>? functions,
     Future<void>? cancelSignal,
   }) async {
     final ticket = const Uuid().v4();
@@ -355,8 +367,7 @@ class DeepSeekAdapter extends ChangeNotifier {
       if (!store.available) throw _funds;
       // A key pasted into the composer or present in OCR output may only be
       // used as the Authorization header, never as a model input.
-      if (_containsKey(messages, store.key!) ||
-          _containsKey(functions, store.key!)) {
+      if (_containsKey(body, store.key!)) {
         throw const DeepSeekException('请从内容中移除 API Key 后再发送');
       }
       if (image && !store.supportsImages) {
@@ -389,13 +400,8 @@ class DeepSeekAdapter extends ChangeNotifier {
         key,
         '/chat/completions',
         body: {
+          ...body,
           'model': provider.model,
-          'messages': messages,
-          if (functions != null && functions.isNotEmpty)
-            'tools': [
-              for (final function in functions)
-                {'type': 'function', 'function': function},
-            ],
           if (provider.isDeepSeek) 'thinking': {'type': 'disabled'},
           'stream': false,
           'max_tokens': task == _Task.recognition ? 512 : 2048,
@@ -407,31 +413,8 @@ class DeepSeekAdapter extends ChangeNotifier {
         if (id != store.id) throw _changed;
       });
       if (cancelled) throw _cancelled;
-      final choices = response['choices'];
-      if (choices is! List || choices.isEmpty || choices.first is! Map) {
-        throw _invalid;
-      }
-      final choice = choices.first as Map;
-      final reason = choice['finish_reason'];
-      final message = choice['message'];
-      if (message is! Map || _containsKey(message, key)) throw _invalid;
-      final calls = message['tool_calls'];
-      if (reason == 'tool_calls' &&
-          functions != null &&
-          functions.isNotEmpty &&
-          calls is List &&
-          calls.isNotEmpty) {
-        return {'content': message['content'], 'tool_calls': calls};
-      }
-      if ((reason != 'stop' && (functions != null || reason != null)) ||
-          (calls != null && (calls is! List || calls.isNotEmpty))) {
-        throw _invalid;
-      }
-      final text = message['content'];
-      if (text is! String || text.trim().isEmpty) {
-        throw _invalid;
-      }
-      return {'content': text};
+      if (_containsKey(response['choices'], key)) throw _invalid;
+      return response;
     } finally {
       notifyListeners();
     }

@@ -88,13 +88,27 @@ class ChatModel extends DeepSeekAdapter {
   Future<DeepSeekAccount> account() async =>
       DeepSeekAccount(connectionId: connection, provider: provider);
   @override
-  Future<ChatData> agentTurn({
-    required String connectionId,
-    required List<Map<String, Object?>> messages,
-    required List<ChatData> functions,
-    required Future<void> cancelSignal,
+  Future<ChatData> sendAgentRequest(
+    String id,
+    ChatData body,
+    Future<void> cancelSignal, {
+    bool summary = false,
   }) async {
+    final messages = (body['messages'] as List).cast<Map<String, Object?>>();
     requests.add(messages);
-    return replies.isEmpty ? {'content': '已完成'} : replies.removeAt(0);
+    return fakeCompletion(
+      replies.isEmpty ? {'content': '已完成'} : replies.removeAt(0),
+    );
   }
 }
+
+ChatData fakeCompletion(ChatData message) => {
+  'choices': [
+    {
+      'finish_reason': message.containsKey('tool_calls')
+          ? 'tool_calls'
+          : 'stop',
+      'message': message,
+    },
+  ],
+};

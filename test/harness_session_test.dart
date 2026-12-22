@@ -13,6 +13,8 @@ import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/chat_fakes.dart' show fakeCompletion;
+
 class _Model extends DeepSeekAdapter {
   final prompts = <List<Map<String, Object?>>>[];
   final replies = <Map<String, dynamic> Function(String)>[];
@@ -31,16 +33,19 @@ class _Model extends DeepSeekAdapter {
   }
 
   @override
-  Future<ChatData> agentTurn({
-    required String connectionId,
-    required List<Map<String, Object?>> messages,
-    required List<ChatData> functions,
-    required Future<void> cancelSignal,
+  Future<ChatData> sendAgentRequest(
+    String id,
+    ChatData body,
+    Future<void> cancelSignal, {
+    bool summary = false,
   }) async {
+    final messages = (body['messages'] as List).cast<Map<String, Object?>>();
     prompts.add(messages);
-    return replies.isEmpty
-        ? {'content': '完成'}
-        : replies.removeAt(0)(jsonEncode(messages));
+    return fakeCompletion(
+      replies.isEmpty
+          ? {'content': '完成'}
+          : replies.removeAt(0)(jsonEncode(messages)),
+    );
   }
 
   void tool(String name, ChatData Function(String) args) {
