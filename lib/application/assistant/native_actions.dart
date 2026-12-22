@@ -3,8 +3,9 @@ part of 'harness_tools.dart';
 /// Only expose the business meaning of SDK events. The native tool result
 /// still travels through the SDK with its original call ID.
 class NativeActions extends core.AgentHook {
-  NativeActions(this.tools);
+  NativeActions(this.tools, {this.storage});
   final HarnessTools tools;
+  final ChatAgentStorage? storage;
 
   static const titles = {
     'retrieve_memory': '查找之前的对话',
@@ -14,7 +15,9 @@ class NativeActions extends core.AgentHook {
   };
 
   @override
-  core.ToolCallHookResult beforeToolCall(core.ToolCallHookContext context) {
+  Future<core.ToolCallHookResult> beforeToolCall(
+    core.ToolCallHookContext context,
+  ) async {
     final name = context.call.name;
     final title = titles[name];
     if (title != null && !tools.cancelled()) {
@@ -25,6 +28,9 @@ class NativeActions extends core.AgentHook {
         '助手调用 $name，参数 ${jsonEncode(HarnessTools._logArgs(args))}',
       );
       tools.progress(title);
+      if (name == 'retrieve_memory') {
+        await storage?.restoreEpisode(context.state, args['snapshot_id']);
+      }
     }
     return core.ToolCallHookResult.proceed(context.call);
   }
@@ -54,11 +60,14 @@ class NativeActions extends core.AgentHook {
       ];
       final entry = await tools.history.append(
         'tool',
-        memory == null ? '未找到之前的对话' : '查找之前的对话 · ${rows.length} 条',
+        messages.isEmpty ? '未找到之前的对话' : '查找之前的对话 · ${rows.length} 条',
         {
           'tool': result.name,
           'args': {'offset': offset, 'limit': limit},
-          'result': {'records': rows, if (memory == null) 'error': '这段对话已不可用'},
+          'result': {
+            'records': rows,
+            if (messages.isEmpty) 'error': '这段对话已不可用',
+          },
         },
       );
       tools.onEntry(entry);

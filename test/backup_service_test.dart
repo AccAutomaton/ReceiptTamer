@@ -450,6 +450,7 @@ void main() {
           (await restored.query('assistant_runtime')).single['snapshot'],
           isNull,
         );
+        expect(await _count(restored, 'assistant_episodes'), 0);
         expect(LedgerCoordinator.generation, generation + 1);
         expect(
           await restored.rawQuery(
@@ -526,6 +527,7 @@ void main() {
           (await db.query('assistant_runtime')).single['snapshot'],
           'SECRET_AGENT_STATE',
         );
+        expect(await _count(db, 'assistant_episodes'), 1);
         expect(await _count(db, 'assistant_journal'), 1);
         expect(LedgerCoordinator.generation, generation);
         expect(await link.route(), '/orders/1');
@@ -542,6 +544,7 @@ void main() {
         );
         expect(await _count(db, 'assistant_journal'), 0);
         expect(await _count(db, 'assistant_preferences'), 0);
+        expect(await _count(db, 'assistant_episodes'), 0);
         expect(await _count(db, 'assistant_versions'), 0);
         for (final table in [
           'assistant_save',
@@ -1338,6 +1341,12 @@ Future<void> _addPrivateReceipt(Database db) async {
     'changed': 2,
   });
   await db.update('assistant_runtime', {'snapshot': 'SECRET_AGENT_STATE'});
+  await db.insert('assistant_episodes', {
+    'session': 'private',
+    'episode': 'past',
+    'part': 0,
+    'payload': utf8.encode('SECRET_EPISODE'),
+  });
   await db.insert('assistant_save', {'id': 1});
   await db.insert('assistant_pending_links', {
     'batch': 'SECRET_PENDING',

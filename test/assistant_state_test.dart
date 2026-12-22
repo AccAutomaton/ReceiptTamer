@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/application/assistant/harness_session.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
@@ -268,6 +269,8 @@ void main() {
     expect(jsonEncode(model.requests.single), contains('历史凭证 12'));
     expect(jsonEncode(model.requests.single), isNot(contains('历史凭证 0')));
     final snapshot = marker.data['episode'] as String;
+    expect((await runtime())['snapshot'] as String, isNot(contains('历史凭证 0')));
+    expect(await db.query('assistant_episodes'), isNotEmpty);
     expect(model.offered.single, contains('retrieve_memory'));
     await restart();
     model.batch([
@@ -282,6 +285,7 @@ void main() {
     expect(model.requests.last.last['content'], contains('历史凭证 1'));
     expect(model.requests.last.last['content'], isNot(contains('历史凭证 0')));
     await session.clearContext();
+    expect(await db.query('assistant_episodes'), isEmpty);
     await restart();
     model.batch([
       ('retrieve_memory', {'snapshot_id': snapshot}),
@@ -316,6 +320,7 @@ void main() {
       WHEN NEW.status='running' BEGIN SELECT RAISE(ABORT,'busy'); END""",
     );
     await session.send('第十七轮', []);
+    expect(await db.query('assistant_episodes'), isEmpty);
     expect(model.summaries, hasLength(1));
     expect(jsonEncode(model.requests.last), contains('历史凭证 0'));
     expect(session.entries.last.kind, 'assistant');
@@ -574,5 +579,93 @@ void main() {
     ]);
     await session.send('检查现有发票并解除第一笔关联', []);
     expect(await db.query('invoice_order_relations'), isEmpty);
+  });
+
+  test('旧版超长快照分块迁移，跨多字节字符恢复，重查只加载目标片段，缺块不返回部分记忆', () async {
+    await session.send('开始', []);
+    final row = await runtime();
+    final json = jsonDecode(row['snapshot'] as String) as ChatData;
+    final long = '月度餐费🍜' * 190000;
+    final episodes = [
+      for (final id in ['a', 'b'])
+        core.EpisodicMemory(
+          id: id,
+          summary: '摘要 $id',
+          messages: [
+            core.UserMessage.text(id == 'a' ? long : '第二段'),
+            core.ModelMessage(model: 'test', textOutput: '核对完毕'),
+          ],
+        ).toJson(),
+    ];
+    json['history']['episodicMemories'] = episodes;
+    await db.update('assistant_runtime', {
+      'snapshot': jsonEncode(json),
+      'format': 'receipt/1 dart_agent_core/3.0.0',
+    });
+    Future<ChatAgentStorage> open() => ChatAgentStorage.open(history);
+    final old = await open();
+    final original = await old.loadOrCreate(old.sessionId, null);
+    expect(original.history.episodicMemories.length, 2);
+    await old.save(original);
+    expect(((await runtime())['snapshot'] as String).length, lessThan(4096));
+    final chunks = await db.rawQuery(
+      "SELECT COUNT(*) AS n,MAX(length(payload)) AS size FROM assistant_episodes WHERE episode='a'",
+    );
+    expect(chunks.single['n'] as int, greaterThan(1));
+    expect(chunks.single['size'] as int, lessThanOrEqualTo(256 * 1024));
+
+    final cold = await open();
+    final restored = await cold.loadOrCreate(
+      cold.sessionId,
+      null,
+      deferEpisodes: true,
+    );
+    final memories = restored.history.episodicMemories;
+    expect(memories.every((e) => e.messages.isEmpty), isTrue);
+    await cold.restoreEpisode(restored, 'b');
+    expect(memories.first.messages, isEmpty);
+    expect(memories.last.messages, hasLength(2));
+    await cold.restoreEpisode(restored, 'a');
+    final user = memories.first.messages.first as core.UserMessage;
+    expect((user.contents.single as core.TextPart).text, long);
+    await cold.save(restored);
+    final again = await open();
+    final full = await again.loadOrCreate(again.sessionId, null);
+    expect(full.history.episodicMemories.first.messages, hasLength(2));
+    await db.delete('assistant_episodes', where: "episode='a' AND part=2");
+    final corrupt = await open();
+    final state = await corrupt.loadOrCreate(
+      corrupt.sessionId,
+      null,
+      deferEpisodes: true,
+    );
+    await corrupt.restoreEpisode(state, 'a');
+    expect(state.history.episodicMemories.first.messages, isEmpty);
+    await corrupt.restoreEpisode(state, 'b');
+    expect(state.history.episodicMemories.last.messages, hasLength(2));
+    await corrupt.delete(corrupt.sessionId);
+    expect(await db.query('assistant_episodes'), isEmpty);
+    expect(await corrupt.exist(corrupt.sessionId), isFalse);
+  });
+
+  test('回滚阻断已加载但尚未取回的压缩原文，旧状态迟到保存不会写回', () async {
+    await seed();
+    await seedHistory();
+    model.batch([('link_orders', first)]);
+    await session.send('关联第一笔', []);
+    final point = session.entries.singleWhere((e) => e.hasLedgerChange);
+    final old = await ChatAgentStorage.open(history);
+    final state = await old.loadOrCreate(
+      old.sessionId,
+      null,
+      deferEpisodes: true,
+    );
+    final episode = state.history.episodicMemories.single;
+    expect(await db.query('assistant_episodes'), isNotEmpty);
+    await session.rewind(point, session.entries.last.id);
+    await old.restoreEpisode(state, episode.id);
+    expect(episode.messages, isEmpty);
+    await expectLater(old.save(state), throwsA(isA<JournalConflict>()));
+    expect(await db.query('assistant_episodes'), isEmpty);
   });
 }

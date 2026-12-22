@@ -17,7 +17,9 @@ class ChatAgentStorage implements core.StateStorage {
   final int _generation, _ledgerRevision;
   int _revision, _cursor, _turn;
   bool _preferenceTurn = false;
-  static const _format = 'receipt/1 dart_agent_core/3.0.0';
+  static const _legacy = 'receipt/1 dart_agent_core/3.0.0';
+  static const _format = 'receipt/2 dart_agent_core/3.0.0';
+  final _archived = <String, int>{};
   static const _table = 'assistant_runtime';
   static final _process = const Uuid().v4();
   static const _matches = '''id=1 AND generation=? AND revision=? AND
@@ -47,6 +49,7 @@ class ChatAgentStorage implements core.StateStorage {
     DatabaseExecutor db, {
     required int floor,
   }) async {
+    await db.delete(_episodes);
     await db.rawUpdate(
       """UPDATE $_table SET generation=generation+1,
       floor_id=MAX(floor_id,?), revision=revision+1, snapshot=NULL, format=NULL,
@@ -87,8 +90,8 @@ class ChatAgentStorage implements core.StateStorage {
         _table,
         columns: ['id'],
         where:
-            "$_matches AND format=? AND cursor=? AND snapshot IS NOT NULL AND status='complete'",
-        whereArgs: [..._args, _format, _cursor],
+            "$_matches AND format IN (?,?) AND cursor=? AND snapshot IS NOT NULL AND status='complete'",
+        whereArgs: [..._args, _format, _legacy, _cursor],
       )).isNotEmpty,
     );
   }
@@ -96,40 +99,40 @@ class ChatAgentStorage implements core.StateStorage {
   @override
   Future<void> delete(String sessionId) async {
     if (sessionId != this.sessionId) return;
-    final count = await history.run(
-      (db) => db.rawUpdate(
-        'UPDATE $_table SET revision=revision+1, format=NULL, snapshot=NULL, cursor=0 WHERE $_matches',
-        _args,
-      ),
+    final deleted = await history.run(
+      (db) => db.transaction((tx) async {
+        final count = await tx.rawUpdate(
+          'UPDATE $_table SET revision=revision+1, format=NULL, snapshot=NULL, cursor=0 WHERE $_matches',
+          _args,
+        );
+        if (count != 1) return false;
+        await tx.delete(_episodes);
+        return true;
+      }),
     );
-    if (count == 1) _revision++;
+    if (deleted) {
+      _revision++;
+      _archived.clear();
+    }
   }
 
   @override
   Future<core.AgentState> loadOrCreate(
     String sessionId,
-    ChatData? initialMetadata,
-  ) async {
+    ChatData? initialMetadata, {
+    bool deferEpisodes = false,
+  }) async {
     if (sessionId != this.sessionId) throw _stale;
-    final row = await history.run((db) async {
-      final rows = await db.query(
-        _table,
-        columns: ['snapshot', 'cursor', 'status', 'format'],
-        where: _matches,
-        whereArgs: _args,
-      );
-      if (rows.isEmpty) throw _stale;
-      return rows.single;
-    });
+    _archived.clear();
+    final row = await history.run(_readSnapshot);
     final cursor = row['cursor'] as int;
-    if (row['format'] == _format &&
+    if ((row['format'] == _format || row['format'] == _legacy) &&
         cursor <= _cursor &&
         cursor > 0 &&
         row['snapshot'] is String) {
       try {
-        final restored = core.AgentState.fromJson(
-          jsonDecode(row['snapshot'] as String),
-        );
+        final data = jsonDecode(row['snapshot'] as String) as ChatData;
+        final restored = core.AgentState.fromJson(data);
         if (restored.sessionId == sessionId &&
             !restored.isRunning &&
             _validHistory(restored.history)) {
@@ -165,12 +168,21 @@ class ChatAgentStorage implements core.StateStorage {
             restored.usages.clear();
           }
           restored.metadata.addAll(initialMetadata ?? {});
+          if (data['episodeBytes'] case Map sizes) {
+            _archived.addAll(sizes.cast<String, int>());
+            if (!deferEpisodes) {
+              for (final memory in restored.history.episodicMemories) {
+                await restoreEpisode(restored, memory.id);
+              }
+            }
+          }
           return restored;
         }
       } catch (_) {
         // A corrupt or incompatible cache must not make ledger receipts unusable.
       }
     }
+    _archived.clear();
     final state = core.AgentState(
       sessionId: sessionId,
       metadata: {...?initialMetadata},
@@ -275,7 +287,7 @@ class ChatAgentStorage implements core.StateStorage {
     return rows.isNotEmpty;
   });
 
-  String _encode(core.AgentState state) {
+  _AgentSnapshot _encode(core.AgentState state) {
     if (state.sessionId != sessionId) throw _stale;
     final snapshot = state.toJson()
       ..['isRunning'] = false
@@ -336,7 +348,7 @@ class ChatAgentStorage implements core.StateStorage {
     if (usage.length > 32) {
       snapshot['usages'] = usage.sublist(usage.length - 32);
     }
-    return jsonEncode(snapshot);
+    return _detachEpisodes(snapshot);
   }
 
   /// Only publish the marker if the matching episode and cursor are durable.
@@ -358,13 +370,14 @@ class ChatAgentStorage implements core.StateStorage {
             whereArgs: [..._args, _turn, _cursor],
           );
           if (rows.isEmpty) throw _stale;
+          await _writeEpisodes(tx, encoded);
           final entry = await history._insert(tx, 'summary', '上下文已自动压缩', {
             'through': through,
             'summary': memory.summary,
             'episode': memory.id,
           });
           await tx.update(_table, {
-            'snapshot': encoded,
+            'snapshot': encoded.body,
             'format': _format,
             'cursor': entry.id,
             'revision': _revision + 1,
@@ -372,6 +385,7 @@ class ChatAgentStorage implements core.StateStorage {
           return entry;
         }),
       );
+      _archived.addAll(encoded.sizes);
       _revision++;
       observe(marker);
       return marker;
@@ -383,21 +397,25 @@ class ChatAgentStorage implements core.StateStorage {
   @override
   Future<void> save(core.AgentState state) async {
     final encoded = _encode(state);
-    final changed = await history.run(
-      (db) => db.update(
-        _table,
-        {
-          'snapshot': encoded,
-          'format': _format,
-          'cursor': _cursor,
-          'revision': _revision + 1,
-        },
-        where: """$_matches AND turn_id=? AND status IN ('running','complete')
+    await history.run(
+      (db) => db.transaction((tx) async {
+        final changed = await tx.update(
+          _table,
+          {
+            'snapshot': encoded.body,
+            'format': _format,
+            'cursor': _cursor,
+            'revision': _revision + 1,
+          },
+          where: """$_matches AND turn_id=? AND status IN ('running','complete')
               AND COALESCE((SELECT MAX(id) FROM $_timeline),0)=?""",
-        whereArgs: [..._args, _turn, _cursor],
-      ),
+          whereArgs: [..._args, _turn, _cursor],
+        );
+        if (changed != 1) throw _stale;
+        await _writeEpisodes(tx, encoded);
+      }),
     );
-    if (changed != 1) throw _stale;
+    _archived.addAll(encoded.sizes);
     _revision++;
   }
 

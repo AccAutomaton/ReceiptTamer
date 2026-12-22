@@ -385,7 +385,9 @@ class HarnessSession extends ChangeNotifier {
       final model = connection.provider.model;
       final state = store == null
           ? core.AgentState.empty()
-          : await store.loadOrCreate(store.sessionId, {'model': model});
+          : await store.loadOrCreate(store.sessionId, {
+              'model': model,
+            }, deferEpisodes: true);
       if (store != null) await history.applyPreferences(state);
       final ledgerView = store?.ledgerView(state);
       if (cancelled()) return false;
@@ -454,7 +456,7 @@ class HarnessSession extends ChangeNotifier {
         controller: controller,
         planMode: core.PlanMode.auto,
         skills: [InvoiceMatchingSkill()],
-        hooks: [NativeActions(tools)],
+        hooks: [NativeActions(tools, storage: store)],
         images: images,
         state: state,
         checkpoint: store?.checkpoint,

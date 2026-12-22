@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:path/path.dart' as p;
@@ -28,6 +29,7 @@ part 'journal_replay.dart';
 part 'chat_history.dart';
 part 'chat_file_index.dart';
 part 'agent_storage.dart';
+part 'agent_episodes.dart';
 part 'preferences.dart';
 
 class JournalConflict implements Exception {
