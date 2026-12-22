@@ -6,6 +6,7 @@ import '../../../application/assistant/harness_session.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../hyper/hyper_calendar.dart';
 import 'chat_message.dart';
+import 'chat_query.dart';
 import 'assistant_refresh.dart';
 
 import 'package:go_router/go_router.dart';
@@ -385,7 +386,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Widget _conversation(double padding) {
     final page = _session.visible;
-    final entries = page.entries;
+    final rows = groupChatQueries(page.entries);
+    // Keep expanded rows attached to their messages when a new reply arrives
+    // at the front of the reversed list.
+    late final indices = {
+      for (final (index, row) in rows.indexed)
+        ValueKey(row.first.id): rows.length - index,
+    };
     final latest = _day == null;
     final colors = Theme.of(context).colorScheme;
     final small = Theme.of(
@@ -414,14 +421,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
             reverse: true,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.only(top: 30, bottom: padding + 8),
-            itemCount: entries.length + 1 + (page.hasOlder ? 1 : 0),
+            itemCount: rows.length + 1 + (page.hasOlder ? 1 : 0),
+            findChildIndexCallback: (key) => indices[key],
             itemBuilder: (_, i) {
-              if (i > entries.length) return _olderMessages(page);
+              if (i > rows.length) return _olderMessages(page);
               if (i == 0) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!latest && entries.isEmpty)
+                    if (!latest && rows.isEmpty)
                       const Center(child: Text('当天没有消息')),
                     if (latest && _welcomeBack && !_session.busy)
                       const ChatDivider('欢迎回来，有什么可以帮你的？'),
@@ -449,16 +457,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ],
                 );
               }
-              final index = entries.length - i;
-              final entry = entries[index];
+              final index = rows.length - i;
+              final row = rows[index];
+              final entry = row.first;
               final day =
                   index == 0 ||
-                  !DateUtils.isSameDay(entries[index - 1].time, entry.time);
+                  !DateUtils.isSameDay(rows[index - 1].last.time, entry.time);
               // Earlier versions allowed repeated clears. Keep the stored
               // timeline intact, including the first marker on each date.
               if (!day &&
                   entry.kind == 'clear' &&
-                  entries[index - 1].kind == 'clear') {
+                  rows[index - 1].last.kind == 'clear') {
                 return const SizedBox.shrink();
               }
               return Column(
@@ -475,16 +484,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         ),
                       ),
                     ),
-                  ChatMessage(
-                    entry: entry,
-                    bottomClearance: padding + 8,
-                    onFile: _preview,
-                    onAllResults: _session.allResults,
-                    onRollback: _free ? () => _rollback(entry) : null,
-                    onRetry: latest && index == entries.length - 1 && _free
-                        ? () => _send(continuation: '请继续上次未完成的任务，已完成的步骤不要重复。')
-                        : null,
-                  ),
+                  if (row.length > 1)
+                    ChatQuery(
+                      entries: row,
+                      bottomClearance: padding + 8,
+                      onFile: _preview,
+                      onAllResults: _session.allResults,
+                    )
+                  else
+                    ChatMessage(
+                      entry: entry,
+                      bottomClearance: padding + 8,
+                      onFile: _preview,
+                      onAllResults: _session.allResults,
+                      onRollback: _free ? () => _rollback(entry) : null,
+                      onRetry: latest && index == rows.length - 1 && _free
+                          ? () => _send(continuation: '请继续上次未完成的任务，已完成的步骤不要重复。')
+                          : null,
+                    ),
                   const SizedBox(height: 10),
                 ],
               );

@@ -92,7 +92,7 @@ class ChatMessage extends StatelessWidget {
       }
       return ChatQuery(
         key: ValueKey(entry.id),
-        entry: entry,
+        entries: [entry],
         bottomClearance: bottomClearance,
         onFile: onFile,
         onAllResults: onAllResults,

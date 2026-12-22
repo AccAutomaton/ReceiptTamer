@@ -283,6 +283,95 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('连续查询折叠成一行，展开后按调用顺序独立查看结果，写入始终可见', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 890);
+    addTearDown(tester.view.reset);
+    final now = DateTime(2026, 12, 21);
+    final history = MemoryChat([
+      ChatEntry(1, now, 'tool', '查询订单 · 共 1 笔', {
+        'tool': 'orders_search',
+        'args': {'name': '禾记'},
+        'result': {
+          'records': [
+            {'id': 1, 'name': '禾记小馆', 'amount_cents': 2060},
+          ],
+        },
+      }),
+      ChatEntry(2, now, 'tool', '查询发票 · 共 0 张', {
+        'tool': 'invoices_search',
+        'result': {'records': []},
+      }),
+      ChatEntry(3, now, 'tool', '历史关联', {
+        'tool': 'seller_history',
+        'result': {'shops': []},
+      }),
+      ChatEntry(4, now, 'tool', '读取 1.pdf', {'tool': 'read_attachment'}),
+      ChatEntry(5, now, 'tool', '已添加发票', {
+        'tool': 'add_invoice',
+        'result': {'id': 2, 'kind': 'invoice', 'name': '禾记餐饮'},
+      }, 'saved'),
+      ChatEntry(6, now, 'tool', '查询订单 · 共 0 笔', {'tool': 'orders_search'}),
+    ]);
+    await open(tester, history: history, clock: () => now);
+    final group = find.text('执行了 4 个查询操作');
+    final first = find.text('查询订单 · 共 1 笔');
+    expect(group, findsOneWidget);
+    expect(first, findsNothing);
+    expect(find.text('禾记餐饮'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsOneWidget);
+    expect(find.text('查询订单 · 共 0 笔'), findsOneWidget);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(first).dy,
+      lessThan(tester.getTopLeft(find.text('读取 1.pdf')).dy),
+    );
+    expect(find.text('查询历史关联 · 0 家店'), findsOneWidget);
+    expect(find.text('禾记小馆'), findsNothing);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(find.text('商家 禾记'), findsOneWidget);
+    expect(find.text('禾记小馆'), findsOneWidget);
+    expect(find.text('未查到匹配的发票'), findsNothing);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(find.text('禾记小馆'), findsNothing);
+    expect(history.rows, hasLength(6));
+    expect(chat.requests, isEmpty);
+  });
+
+  testWidgets('跨页连续查询合并计数，跨天与清除上下文分组，长组可收起', (tester) async {
+    final today = DateTime(2026, 12, 21);
+    final yesterday = today.subtract(const Duration(days: 1));
+    const count = ChatHistory.pageSize + 1;
+    ChatEntry query(int i, DateTime time) =>
+        ChatEntry(i, time, 'tool', '第 $i 次查询', {'tool': 'orders_search'});
+    final history = MemoryChat([
+      query(1, yesterday),
+      query(2, today),
+      ChatEntry(3, today, 'clear', '已手动清除上下文', {}),
+      for (var i = 4; i < count + 4; i++) query(i, today),
+    ]);
+    await open(tester, history: history, clock: () => today);
+    final group = find.text('执行了 $count 个查询操作');
+    expect(history.reads, hasLength(2));
+    expect(group, findsOneWidget);
+    expect(find.text('第 1 次查询'), findsOneWidget);
+    expect(find.text('第 2 次查询'), findsOneWidget);
+    expect(find.text('第 4 次查询'), findsNothing);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(group.hitTestable(), findsOneWidget);
+    expect(find.text('第 4 次查询'), findsOneWidget);
+    expect(find.text('第 ${count + 3} 次查询'), findsOneWidget);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(group.hitTestable(), findsOneWidget);
+    expect(find.text('第 4 次查询'), findsNothing);
+  });
+
   testWidgets('旧清除标记仅合并同日相邻项，跨日或有消息间隔时仍显示', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(412, 980);

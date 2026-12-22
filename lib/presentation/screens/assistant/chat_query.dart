@@ -8,16 +8,45 @@ import '../../hyper/hyper_press.dart';
 import '../../widgets/common/app_notice.dart';
 import 'chat_tool_cards.dart';
 
+bool _isQuery(ChatEntry entry) =>
+    entry.isTool &&
+    !entry.hasLedgerChange &&
+    const {
+      'orders_search',
+      'invoices_search',
+      'seller_history',
+      'read_attachment',
+    }.contains(entry.data['tool']);
+
+/// Group only the loaded timeline. A page boundary is not a conversation
+/// boundary, so a run split across pages joins when older messages arrive.
+List<List<ChatEntry>> groupChatQueries(List<ChatEntry> entries) {
+  final rows = <List<ChatEntry>>[];
+  for (final entry in entries) {
+    final previous = rows.lastOrNull?.last;
+    if (previous != null &&
+        _isQuery(entry) &&
+        _isQuery(previous) &&
+        DateUtils.isSameDay(previous.time, entry.time)) {
+      rows.last.add(entry);
+    } else {
+      rows.add([entry]);
+    }
+  }
+  return rows;
+}
+
 class ChatQuery extends StatefulWidget {
   const ChatQuery({
     super.key,
-    required this.entry,
+    required this.entries,
     required this.bottomClearance,
     required this.onFile,
     this.onAllResults,
-  });
+  }) : assert(entries.length > 0);
 
-  final ChatEntry entry;
+  final List<ChatEntry> entries;
+  ChatEntry get entry => entries.first;
   final double bottomClearance;
   final ValueChanged<ChatData> onFile;
   final Future<ChatData> Function(ChatEntry)? onAllResults;
@@ -77,16 +106,21 @@ class _ChatQueryState extends State<ChatQuery>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
-    final failed = _result.containsKey('error');
+    final grouped = widget.entries.length > 1;
+    final failed = widget.entries.any(
+      (e) => e.data['result']?['error'] != null,
+    );
     final color = failed
         ? theme.colorScheme.error
         : theme.colorScheme.onSurfaceVariant;
     final shops = _result['shops'];
-    final label = _shops && shops is List
+    final label = grouped
+        ? '执行了 ${widget.entries.length} 个查询操作'
+        : _shops && shops is List
         ? '查询历史关联 · ${shops.length} 家店'
         : widget.entry.body;
     final file = _tool == 'read_attachment';
-    final query = file || _shops || _invoice || _tool == 'orders_search';
+    final query = _isQuery(widget.entry);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -103,6 +137,8 @@ class _ChatQueryState extends State<ChatQuery>
                   HyperIcon(
                     failed
                         ? Icons.error_outline_rounded
+                        : grouped
+                        ? Icons.manage_search_rounded
                         : file
                         ? Icons.description_outlined
                         : Icons.search_rounded,
@@ -110,7 +146,8 @@ class _ChatQueryState extends State<ChatQuery>
                     color: color,
                   ),
                   const SizedBox(width: 7),
-                  Expanded(
+                  Flexible(
+                    fit: grouped ? FlexFit.loose : FlexFit.tight,
                     child: Text(
                       label,
                       maxLines: 1,
@@ -120,7 +157,7 @@ class _ChatQueryState extends State<ChatQuery>
                   ),
                   if (query)
                     SizedBox(
-                      width: 48,
+                      width: grouped ? 28 : 48,
                       child: Center(
                         child: AnimatedRotation(
                           turns: _expanded ? -.25 : 0,
@@ -144,7 +181,31 @@ class _ChatQueryState extends State<ChatQuery>
             ),
           ),
         ),
-        if (_expanded)
+        if (_expanded && grouped)
+          Container(
+            margin: const EdgeInsets.only(left: 7.5, top: 5, bottom: 3),
+            padding: const EdgeInsets.only(left: 15),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: AppEntityTokens.borderFor(context)),
+              ),
+            ),
+            child: Column(
+              spacing: 6,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in widget.entries)
+                  ChatQuery(
+                    key: ValueKey(entry.id),
+                    entries: [entry],
+                    bottomClearance: widget.bottomClearance,
+                    onFile: widget.onFile,
+                    onAllResults: widget.onAllResults,
+                  ),
+              ],
+            ),
+          )
+        else if (_expanded)
           Padding(
             padding: const EdgeInsets.only(top: 6, bottom: 4),
             child: Column(
