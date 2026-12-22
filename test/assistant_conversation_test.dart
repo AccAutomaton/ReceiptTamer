@@ -694,4 +694,82 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final readHistory in [false, true]) {
+    testWidgets(
+      readHistory ? '回复中上滑查看旧消息不会被结束事件强拉到底' : '从展开的旧查询发送多行消息，流式结束后最后一行留在输入框上方',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(400, 890);
+        addTearDown(tester.view.reset);
+        final now = DateTime.now();
+        final history = MemoryChat([
+          for (var i = 1; i <= 9; i++)
+            ChatEntry(i, now, 'assistant', '核对历史 $i\n订单和发票均已关联。\n共核对 4 条。', {}),
+          for (var i = 10; i <= 11; i++)
+            ChatEntry(i, now, 'tool', '查询订单 $i', {
+              'tool': 'orders_search',
+              'result': {
+                'records': [
+                  {'id': i, 'name': '门店', 'amount_cents': 1000},
+                ],
+              },
+            }),
+          ChatEntry(12, now, 'assistant', '前一条长回复\n' * 10, {}),
+        ]);
+        final finish = Completer<ChatData>();
+        late void Function(ChatData) emit;
+        chat.stream = (write) {
+          emit = write;
+          write({'content': '统计结果\n'});
+          return finish.future;
+        };
+        await open(tester, history: history);
+        final list = find.byType(ListView).first;
+        await tester.tap(find.text('执行了 2 个查询操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('查询订单 10'));
+        await tester.pumpAndSettle();
+        await tester.enterText(input, '请读取已提交的账本。\n核对这个月的实付。\n只读。');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('发送'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        emit({'content': '午餐 8 笔。\n\n晚餐 8 笔。\n\n合计 16 笔。'});
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final scroller = tester.widget<ListView>(list).controller!;
+        final anchor = find.text('执行了 2 个查询操作');
+        double? readingY;
+        if (readHistory) {
+          await tester.drag(list, const Offset(0, 370));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(scroller.offset, greaterThan(60));
+          readingY = tester.getTopLeft(anchor).dy;
+          emit({'content': '\n\n已核对全部记录。\n\n共计 ¥503.42。'});
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.getTopLeft(anchor).dy, closeTo(readingY, 1));
+        } else {
+          // A shrinking multiline composer can adjust pixels without a user drag.
+          scroller.jumpTo(45);
+        }
+        finish.complete({'finish_reason': 'stop'});
+        await tester.pumpAndSettle();
+        if (readHistory) {
+          expect(scroller.offset, greaterThan(60));
+          expect(tester.getTopLeft(anchor).dy, closeTo(readingY!, 1));
+        } else {
+          expect(scroller.offset, closeTo(0, 1));
+          final end = find.byWidgetPredicate(
+            (w) => w is AssistantMarkdown && w.source.endsWith('合计 16 笔。'),
+          );
+          expect(
+            tester.getBottomLeft(end).dy,
+            lessThan(tester.getTopLeft(input).dy),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

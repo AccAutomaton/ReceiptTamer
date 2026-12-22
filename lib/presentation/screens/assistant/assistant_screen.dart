@@ -67,6 +67,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _files = <AssistantAttachment>[];
   DateTime? get _day => _session.visible.day;
   bool _picking = false;
+  bool _followingReply = false;
   int _last = 0;
   late final AppLifecycleListener _lifecycle;
   Timer? _greetingTimer;
@@ -77,10 +78,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _updateGreeting);
     _session.addListener(_changed);
+    _session.preview.addListener(_holdReadingPosition);
     LedgerCoordinator.restored.addListener(_reset);
   }
 
   void _reset() {
+    _followingReply = false;
     if (mounted) {
       setState(() {
         _files.clear();
@@ -105,8 +108,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  void _holdReadingPosition() {
+    if (!_followingReply && _day == null && _session.busy) {
+      _scroll.preserveReadingPosition();
+    }
+  }
+
   void _changed() {
     if (!mounted) return;
+    _holdReadingPosition();
     _updateGreeting();
     final latest = _session.entries.lastOrNull;
     if (latest != null && _last != latest.id) {
@@ -114,19 +124,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (latest.hasLedgerChange && _session.busy) {
         unawaited(refreshLedger(context));
       }
-      if (_session.busy &&
-          _day == null &&
-          (latest.kind == 'user' ||
-              !_scroll.hasClients ||
-              _scroll.offset <= 12 &&
-                  !_scroll.position.isScrollingNotifier.value)) {
-        _bottom();
+      if (_session.busy && _followingReply) {
+        _bottom(following: true);
       }
     }
   }
 
-  void _bottom() {
+  void _bottom({bool following = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (following && (!_followingReply || _day != null)) return;
       if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
     });
   }
@@ -137,6 +143,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _lifecycle.dispose();
     _greetingTimer?.cancel();
     _session.removeListener(_changed);
+    _session.preview.removeListener(_holdReadingPosition);
     _session.dispose();
     _draft.dispose();
     _inputFocus.dispose();
@@ -218,7 +225,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _inputFocus.unfocus();
     final files = continuation == null ? [..._files] : <AssistantAttachment>[];
     final text = continuation ?? _draft.text;
+    _followingReply = true;
     _session.showLatest();
+    _bottom(following: true);
     setState(() {
       if (continuation == null) {
         _draft.clear();
@@ -228,6 +237,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final generation = LedgerCoordinator.generation;
     final sent = await _session.send(text, files);
     if (!mounted || generation != LedgerCoordinator.generation) return;
+    if (sent) _bottom(following: true);
     if (!sent && continuation == null) {
       setState(() {
         _draft.text = text;
@@ -392,7 +402,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  Widget _conversation(double padding) {
+  // Resizing the composer can also move the reversed list. Only interaction
+  // with the timeline should interrupt following the current reply.
+  Widget _conversation(double padding) => Listener(
+    onPointerDown: (_) => _followingReply = false,
+    onPointerSignal: (_) => _followingReply = false,
+    onPointerPanZoomStart: (_) => _followingReply = false,
+    child: _messages(padding),
+  );
+
+  Widget _messages(double padding) {
     final page = _session.visible;
     final rows = groupChatQueries(page.entries);
     // Keep expanded rows attached to their messages when a new reply arrives
@@ -431,9 +450,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
             padding: EdgeInsets.only(top: 30, bottom: padding + 8),
             itemCount: rows.length + 1 + (page.hasOlder ? 1 : 0),
             findChildIndexCallback: (key) => indices[key],
-            itemBuilder: (_, i) {
+            itemBuilder: (context, i) {
               if (i > rows.length) return _olderMessages(page);
               if (i == 0) {
+                _scroll.trackTimeline(context);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

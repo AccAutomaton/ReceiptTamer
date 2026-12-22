@@ -639,6 +639,7 @@ void main() {
     tester.view.physicalSize = const Size(320, 810);
     addTearDown(tester.view.reset);
     const label = '统计订单 · 15 笔 · ¥1255.50';
+    const visibleLabel = '订单按月份统计 · 15 笔 · ¥1255.50';
     final entries = [
       ChatEntry(1, DateTime(2026), 'tool', label, {
         'tool': 'ledger_statistics',
@@ -693,8 +694,8 @@ void main() {
     }
 
     await tap('执行了 2 个查询操作');
-    await tap(label);
-    expect(find.textContaining('午餐 · 按月份'), findsOneWidget);
+    await tap(visibleLabel);
+    expect(find.text('午餐'), findsOneWidget);
     expect(find.text('2026年7月 · 5 笔'), findsOneWidget);
     expect(find.text('¥418.50'), findsNWidgets(2));
     expect(find.text('2026年5月 · 5 笔'), findsNothing);
@@ -704,7 +705,7 @@ void main() {
     expect(find.text('2026年5月 · 5 笔'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
-    await tap(label);
+    await tap(visibleLabel);
     await tap('查看发票 #5');
     expect(find.text('发票 #5'), findsOneWidget);
     expect(find.text('发票编号 #5'), findsNothing);

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/assistant/harness_tools.dart';
@@ -51,6 +52,32 @@ List<List<ChatEntry>> groupChatQueries(List<ChatEntry> entries) {
 class ChatScrollController extends ScrollController {
   ChatScrollController({super.initialScrollOffset});
 
+  RenderSliverMultiBoxAdaptor? _timeline;
+
+  void trackTimeline(BuildContext context) {
+    if (context is SliverMultiBoxAdaptorElement) {
+      _timeline = context.renderObject;
+    }
+  }
+
+  // The total extent of a lazy list is an estimate. Measure a keyed message
+  // already on screen instead, even if the reply moves from preview to history.
+  void preserveReadingPosition() {
+    final list = _timeline;
+    if (list == null || !list.attached || positions.length != 1) return;
+    final pos = position as _ChatPosition;
+    if (!pos.hasContentDimensions || pos.pixels <= 0 || pos.anchor != null) {
+      return;
+    }
+    final middle = pos.pixels + pos.viewportDimension / 2;
+    for (var row = list.firstChild; row != null; row = list.childAfter(row)) {
+      final offset = list.childScrollOffset(row);
+      if (offset == null || list.indexOf(row) == 0) continue;
+      if (offset > middle && pos.anchor != null) break;
+      pos.anchor = (row, offset);
+    }
+  }
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -73,11 +100,22 @@ class _ChatPosition extends ScrollPositionWithSingleContext {
   });
 
   double? pendingPixels;
+  (RenderBox, double)? anchor;
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    final requested = pendingPixels;
+    var requested = pendingPixels;
     pendingPixels = null;
+    final saved = anchor;
+    anchor = null;
+    if (requested == null && saved != null) {
+      final (row, oldOffset) = saved;
+      final list = row.parent;
+      if (row.attached && list is RenderSliverMultiBoxAdaptor) {
+        final offset = list.childScrollOffset(row);
+        if (offset != null) requested = pixels + (offset - oldOffset);
+      }
+    }
     if (requested != null && !isScrollingNotifier.value) {
       final target = requested.clamp(minScrollExtent, maxScrollExtent);
       if (target != pixels) {
@@ -133,6 +171,20 @@ class _ChatQueryState extends State<ChatQuery>
       widget.entry.data['tool'] is String ? widget.entry.data['tool'] : '';
   bool get _invoice => _tool == 'invoices_search' || _args['kind'] == 'invoice';
   bool get _statistics => _tool == 'ledger_statistics';
+  String get _statisticLabel {
+    final group = switch (_args['group_by']) {
+      'month' => '按月份',
+      'day' => '按日期',
+      'name' => _invoice ? '按销售方' : '按店铺',
+      'meal' => '按餐次',
+      'linked' => '按关联状态',
+      _ => '',
+    };
+    if (group.isEmpty) return widget.entry.body;
+    final type = _invoice ? '发票' : '订单';
+    return widget.entry.body.replaceFirst('统计$type', '$type$group统计');
+  }
+
   bool get _detail => _tool == 'get_record';
   bool get _duplicates => _tool == 'find_duplicates';
   String? get _duplicateSource => _duplicates && _result['source'] is String
@@ -252,6 +304,8 @@ class _ChatQueryState extends State<ChatQuery>
         ? '查询历史关联 · ${shops.length} 家店'
         : _duplicateSource != null
         ? _duplicateLabel
+        : _statistics
+        ? _statisticLabel
         : !_memory && !HarnessTools.titles.containsKey(_tool)
         ? chatActionSummary(widget.entry)
         : widget.entry.body;
@@ -448,15 +502,6 @@ class _ChatQueryState extends State<ChatQuery>
         '不高于 ${chatAmount(max)}',
       if (args['linked'] == 'yes') '已关联',
       if (args['linked'] == 'no') '未关联',
-      if (_statistics && args['group_by'] != null)
-        switch (args['group_by']) {
-          'month' => '按月份',
-          'day' => '按日期',
-          'name' => _invoice ? '按销售方' : '按店铺',
-          'meal' => '按餐次',
-          'linked' => '按关联状态',
-          _ => '分组统计',
-        },
       if (args['offset'] case int offset when offset > 0) '从第 ${offset + 1} 条起',
     ];
     if (_duplicates && filters.isEmpty) {
