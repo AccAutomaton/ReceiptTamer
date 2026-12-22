@@ -82,19 +82,26 @@ class ChatMessage extends StatelessWidget {
           invoiceSeller: invoiceSeller,
         );
       }
-      if (entry.data['tool'] == 'show_widget' &&
-          entry.data['result']?['displayed'] == true) {
-        final encoded = entry.data['args']?['widget'];
-        if (encoded is String) {
-          final node = jsonDecode(encoded);
-          if (validChatWidget(node)) {
-            return AppCard(
-              margin: EdgeInsets.zero,
-              semanticContainer: false,
-              child: _WidgetNode(node),
-            );
+      if (entry.data case {
+        'tool': 'show_widget',
+        'result': {'displayed': true},
+      }) {
+        final args = entry.data['args'];
+        if (args case {'widget': String encoded}) {
+          try {
+            final node = jsonDecode(encoded);
+            if (validChatWidget(node)) {
+              return AppCard(
+                margin: EdgeInsets.zero,
+                semanticContainer: false,
+                child: _WidgetNode(node),
+              );
+            }
+          } on FormatException {
+            // An older rendering payload must not take down this chat page.
           }
         }
+        return Text('这条展示结果暂时无法打开', style: small);
       }
       return ChatQuery(
         key: ValueKey(entry.id),
@@ -270,8 +277,9 @@ class ChatReply extends StatelessWidget {
 // Only the declarative component tree is rendered. Detail links are built
 // separately from actual ledger results, never from model-provided routes.
 class _WidgetNode extends StatelessWidget {
-  const _WidgetNode(this.node);
+  const _WidgetNode(this.node, {this.align});
   final ChatData node;
+  final TextAlign? align;
   @override
   Widget build(BuildContext context) {
     final type = Theme.of(context).textTheme;
@@ -280,13 +288,16 @@ class _WidgetNode extends StatelessWidget {
         : const <ChatData>[];
     return switch (node['type']) {
       'Title' => MerchantName(node['value'], style: type.titleLarge),
-      'Caption' => Text(node['value'], style: type.bodySmall),
-      'Text' => Text(node['value'], style: type.bodyLarge),
+      'Caption' => Text(node['value'], style: type.bodySmall, textAlign: align),
+      'Text' => Text(node['value'], style: type.bodyLarge, textAlign: align),
       'Divider' => const Divider(),
       'Row' || 'ListViewItem' => LayoutBuilder(
         builder: (context, box) {
           final em = MediaQuery.textScalerOf(context).scale(16);
           final stack = box.maxWidth / children.length < em * 3.5;
+          final pair =
+              children.length == 2 &&
+              const {'Text', 'Caption'}.contains(children.last['type']);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: stack
@@ -298,18 +309,45 @@ class _WidgetNode extends StatelessWidget {
                   )
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 10,
                     children: [
-                      for (final child in children)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: _WidgetNode(child),
+                      for (final child in pair ? children.take(1) : children)
+                        Expanded(child: _WidgetNode(child)),
+                      if (pair)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: box.maxWidth * .52,
+                          ),
+                          child: _WidgetNode(
+                            children.last,
+                            align: TextAlign.end,
                           ),
                         ),
                     ],
                   ),
           );
         },
+      ),
+      'ListView' when children.length > 2 => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _WidgetNode(children.first),
+          const Divider(),
+          _WidgetNode(children[1]),
+          HyperAction(
+            tone: HyperTone.text,
+            onPressed: () => showChatCards(
+              context,
+              title: '全部结果 · ${children.length} 条',
+              count: children.length,
+              itemBuilder: (i, _) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: _WidgetNode(children[i]),
+              ),
+            ),
+            child: const Text('查看全部'),
+          ),
+        ],
       ),
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

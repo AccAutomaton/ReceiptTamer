@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../application/assistant/harness_tools.dart';
 import '../../../application/assistant/journal.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../hyper/hyper_action.dart';
@@ -128,7 +129,8 @@ class _ChatQueryState extends State<ChatQuery>
     super.dispose();
   }
 
-  String get _tool => widget.entry.data['tool'] ?? '';
+  String get _tool =>
+      widget.entry.data['tool'] is String ? widget.entry.data['tool'] : '';
   bool get _invoice => _tool == 'invoices_search' || _args['kind'] == 'invoice';
   bool get _statistics => _tool == 'ledger_statistics';
   bool get _detail => _tool == 'get_record';
@@ -216,14 +218,15 @@ class _ChatQueryState extends State<ChatQuery>
     super.build(context);
     final theme = Theme.of(context);
     final grouped = widget.entries.length > 1;
-    final failed = widget.entries.any(
-      (e) => e.data['result']?['error'] != null,
-    );
-    final review = widget.entries.any(
-      (e) =>
-          (e.data['result']?['review_count'] ?? 0) > 0 ||
-          e.data['result']?['image_issue'] != null ||
-          (e.data['result']?['failed'] as List?)?.isNotEmpty == true,
+    final results = widget.entries
+        .map((e) => e.data['result'])
+        .whereType<ChatData>();
+    final failed = results.any((r) => r['error'] != null);
+    final review = results.any(
+      (r) =>
+          r['review_count'] is int && r['review_count'] > 0 ||
+          r['image_issue'] != null ||
+          r['failed'] is List && r['failed'].isNotEmpty == true,
     );
     final attention = (failed || review) && !(grouped && _expanded);
     final color = failed && !grouped
@@ -234,6 +237,8 @@ class _ChatQueryState extends State<ChatQuery>
         ? '执行了 ${widget.entries.length} 个查询操作${attention ? ' · 需核对' : ''}'
         : _shops && shops is List
         ? '查询历史关联 · ${shops.length} 家店'
+        : !_memory && !HarnessTools.titles.containsKey(_tool)
+        ? chatActionSummary(widget.entry)
         : widget.entry.body;
     final file = _tool == 'read_attachment';
     final query = _isQuery(widget.entry);
@@ -265,6 +270,8 @@ class _ChatQueryState extends State<ChatQuery>
                         ? Icons.bookmark_added_outlined
                         : _tool == 'forget'
                         ? Icons.bookmark_remove_outlined
+                        : !query
+                        ? Icons.task_alt_rounded
                         : Icons.search_rounded,
                     size: 16,
                     color: attention

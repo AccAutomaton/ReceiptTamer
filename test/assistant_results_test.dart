@@ -827,4 +827,108 @@ void main() {
     expect(find.textContaining('丙.pdf'), findsOneWidget);
     expect(find.byTooltip('回滚到此处'), findsNothing);
   });
+
+  testWidgets('未知类型保留中文回执，异常和损坏组件不暴露协议，只有真实提交保留回滚', (tester) async {
+    final time = DateTime(2026);
+    final entries = [
+      ChatEntry(1, time, 'tool', '已核对 5 家店的账目', {
+        'tool': 'future_tool',
+        'result': {'count': 5},
+      }),
+      ChatEntry(2, time, 'tool', 'future_tool {"params":"原始参数"}', {
+        'tool': 'future_tool',
+        'result': {'error': 'StackTrace'},
+      }),
+      ChatEntry(3, time, 'tool', 'future_tool', {
+        'tool': 'future_tool',
+        'result': {'count': 0},
+      }),
+      ChatEntry(4, time, 'tool', 'show_widget', {
+        'tool': 'show_widget',
+        'args': {'widget': '{"Card":'},
+        'result': {'displayed': true},
+      }),
+      ChatEntry(5, time, 'tool', 'future_write', {
+        'tool': 'future_write',
+        'result': {'id': 3},
+      }, 'committed'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              for (final e in entries)
+                ChatMessage(entry: e, onFile: (_) {}, onRollback: () {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    for (final label in [
+      '已核对 5 家店的账目',
+      '操作未完成',
+      '没有匹配的结果',
+      '这条展示结果暂时无法打开',
+      '已更新账本',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final text in [
+      '已添加',
+      'future_',
+      '原始参数',
+      'StackTrace',
+      'show_widget',
+      'Card',
+    ]) {
+      expect(find.textContaining(text), findsNothing);
+    }
+    expect(find.byTooltip('回滚到此处'), findsOneWidget);
+  });
+
+  testWidgets('模型汇总中的长列表同样只预览两条，查看全部不产生账本动作', (tester) async {
+    final message = ChatEntry(1, DateTime(2026), 'tool', '展示结果', {
+      'tool': 'show_widget',
+      'result': {'displayed': true},
+      'args': {
+        'widget': jsonEncode({
+          'type': 'Card',
+          'children': [
+            {'type': 'Title', 'value': '午餐支出'},
+            {
+              'type': 'ListView',
+              'children': [
+                for (final i in [1, 2, 3, 4])
+                  {
+                    'type': 'ListViewItem',
+                    'children': [
+                      {'type': 'Text', 'value': '店铺 $i'},
+                    ],
+                  },
+              ],
+            },
+          ],
+        }),
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ChatMessage(entry: message, onFile: (_) {}),
+        ),
+      ),
+    );
+    expect(find.text('午餐支出'), findsOneWidget);
+    expect(find.textContaining('店铺'), findsNWidgets(2));
+    expect(find.text('店铺 3'), findsNothing);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部结果 · 4 条'), findsOneWidget);
+    expect(find.text('店铺 4'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+  });
 }

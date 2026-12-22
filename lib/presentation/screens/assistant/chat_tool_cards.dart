@@ -12,6 +12,27 @@ import '../../widgets/ledger_mark.dart';
 
 String chatAmount(num cents) => '¥${(cents / 100).toStringAsFixed(2)}';
 
+/// For an older or newer tool with no renderer here, prefer its user-facing
+/// Chinese receipt. Don't guess a record type or stringify arbitrary data.
+String chatActionSummary(ChatEntry entry) {
+  final title = entry.body.trim();
+  final result = entry.data['result'];
+  final failed = result is Map && result['error'] != null;
+  final readable =
+      title.length <= 120 &&
+      RegExp(r'[\u3400-\u9fff]').hasMatch(title) &&
+      !RegExp(
+        r'[{}\[\]\n\r]|[a-z]+_[a-z]+|Exception|StackTrace',
+      ).hasMatch(title);
+  if (entry.hasLedgerChange) return readable ? title : '已更新账本';
+  if (failed) return readable ? '$title · 未完成' : '操作未完成';
+  if (readable) return title;
+  if (result case {'count': int count} when count >= 0) {
+    return count == 0 ? '没有匹配的结果' : '找到 $count 条结果';
+  }
+  return '操作已结束';
+}
+
 String chatDate(String date) {
   final day = DateTime.tryParse(date);
   return day == null ? date : '${day.year}年${day.month}月${day.day}日';
@@ -313,12 +334,28 @@ class LedgerChangeMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final result = entry.data['result'] as ChatData;
+    final data = entry.data['result'];
+    final result = data is ChatData ? data : const <String, dynamic>{};
+    final tool = entry.data['tool'];
+    final linked =
+        (tool == 'link_orders' || tool == 'unlink_orders') &&
+        result['order_ids'] is List &&
+        result['invoice_id'] is int;
+    final receipt =
+        (tool == 'add_order' ||
+            tool == 'add_invoice' ||
+            tool == 'edit_record') &&
+        result['id'] is int;
     return Row(
       children: [
         Expanded(
-          child: result['order_ids'] is List
+          child: linked
               ? _relation(context, result, result['order_ids'])
+              : !receipt
+              ? ChatToolCard(
+                  icon: const HyperIcon(Icons.task_alt_rounded, size: 18),
+                  label: chatActionSummary(entry),
+                )
               : ChatReceiptCard(
                   record: {
                     ...result,
@@ -330,7 +367,7 @@ class LedgerChangeMessage extends StatelessWidget {
                       ])
                         key: entry.data['args']?[key],
                   },
-                  invoice: result['kind'] == 'invoice',
+                  invoice: tool == 'add_invoice' || result['kind'] == 'invoice',
                   action: entry.data['tool'] == 'edit_record' ? '已修改' : '已添加',
                 ),
         ),
