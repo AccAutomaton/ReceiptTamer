@@ -10,6 +10,7 @@ import 'intake_parser.dart';
 import 'journal.dart';
 
 part 'native_actions.dart';
+part 'ledger_query.dart';
 
 typedef AssistantFile = ({String path, ChatData info});
 typedef ToolRun = Future<ChatData> Function(ChatData);
@@ -76,6 +77,8 @@ class HarnessTools {
   static const titles = {
     'orders_search': '查询订单',
     'invoices_search': '查询发票',
+    'get_record': '查看单据',
+    'ledger_statistics': '统计账目',
     'seller_history': '查找销售方对应的店铺',
     'read_attachment': '读取附件',
     'add_order': '添加订单',
@@ -94,9 +97,21 @@ class HarnessTools {
       _tool(
         bill ? 'invoices_search' : 'orders_search',
         '查${bill ? '发票' : '订单'}及关联 ID，按名称包含、单号、日期范围（含首尾）、关联状态或金额筛选，返回全部命中合计与 20 条记录。offset 翻页。',
-        _search,
+        {..._search, if (!bill) 'meal': _meal},
         [],
       ),
+    _tool(
+      'get_record',
+      '按 kind 和 id 取单据详情、原件类型、可用的聊天文件 ID 及关联单据明细。records 第一条为本单，之后为关联单据，offset 仅用于关联单据翻页。',
+      {'kind': _kind, 'id': _positive, 'offset': _money},
+      ['kind', 'id'],
+    ),
+    _tool(
+      'ledger_statistics',
+      '在账本按分汇总全部符合条件的订单实付或发票票面金额。可按日期、月份、名称、餐次（仅订单）或关联状态分组。筛选同查询，offset 每页 20 组。求合计和分组优先用此工具。',
+      {'kind': _kind, ..._search, 'meal': _meal, 'group_by': _groupBy},
+      ['kind'],
+    ),
     _tool(
       'seller_history',
       '按发票销售方查历史关联的店铺、票数、订单数和实付，辅助判断单开和合开。',
@@ -310,11 +325,19 @@ class HarnessTools {
         );
       case 'orders_search':
       case 'invoices_search':
-        result = await history.run(
-          (db) => findRecords(db, tool == 'invoices_search', args),
-        );
-        title =
-            '$title · 共 ${result['count']} ${tool == 'invoices_search' ? '张' : '笔'}';
+      case 'ledger_statistics':
+      case 'get_record':
+        result = await history.run((db) => query(db, tool, args));
+        final bill = result['kind'] == 'invoice';
+        final type = bill ? '发票' : '订单';
+        final count = '${result['count']} ${bill ? '张' : '笔'}';
+        title = switch (tool) {
+          'get_record' =>
+            '查看$type #${args['id']}${result['count'] == 0 ? ' · 未找到' : ''}',
+          'ledger_statistics' =>
+            '统计$type · $count · ¥${(result['total_cents'] / 100).toStringAsFixed(2)}',
+          _ => '$title · 共 $count',
+        };
       case 'read_attachment':
         final file = await _file(args);
         result = {...file.info}..remove('hash');
@@ -371,84 +394,21 @@ class HarnessTools {
       IntakeParser.date(text) ??
       (throw const FormatException('日期请使用 YYYY-MM-DD'));
 
-  /// Only the local results sheet can opt out of the model's 20-row page.
-  static Future<ChatData> findRecords(
+  /// Only local result sheets can opt out of the model's page size.
+  static Future<ChatData> query(
     Database db,
-    bool bill,
+    String tool,
     ChatData args, {
     bool all = false,
-  }) async {
-    final table = bill ? 'invoices' : 'orders',
-        amount = bill ? 'total_amount' : 'amount',
-        name = bill ? 'seller_name' : 'shop_name',
-        number = bill ? 'invoice_number' : 'order_number',
-        day = bill ? 'invoice_date' : 'order_date',
-        owner = bill ? 'invoice_id' : 'order_id',
-        related = bill ? 'order_id' : 'invoice_id';
-    final clauses = <String>[], values = <Object?>[];
-    for (final (key, sql) in [
-      ('id', 't.id=?'),
-      ('number', 't.$number=?'),
-      ('name', 'instr(t.$name,?)>0'),
-      ('start_date', 't.$day>=?'),
-      ('min_cents', 'round(t.$amount*100)>=?'),
-      ('max_cents', 'round(t.$amount*100)<=?'),
-    ]) {
-      if (args[key] != null) {
-        clauses.add(sql);
-        values.add(
-          key == 'start_date'
-              ? DateFormatter.formatStorage(_date(args[key]))
-              : args[key],
-        );
-      }
-    }
-    // Older receipts store timestamps alongside plain YYYY-MM-DD values.
-    if (args['end_date'] != null) {
-      final end = _date(args['end_date']);
-      clauses.add('t.$day<?');
-      values.add(
-        DateFormatter.formatStorage(DateTime(end.year, end.month, end.day + 1)),
-      );
-    }
-    if (args['linked'] != null) {
-      clauses.add(
-        "${args['linked'] == 'no' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM invoice_order_relations l WHERE l.$owner=t.id)",
-      );
-    }
-    final sql =
-        'FROM $table t ${clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}'}';
-    final offset = all ? 0 : args['offset'] as int? ?? 0;
-    return db.transaction((tx) async {
-      final totals = (await tx.rawQuery(
-        'SELECT COUNT(*) AS count,COALESCE(SUM(CAST(round(t.$amount*100) AS INTEGER)),0) AS total_cents $sql',
-        values,
-      )).single;
-      final rows = await tx.rawQuery(
-        '''SELECT t.id,t.$name AS name,t.$number AS number,t.$day AS date,CAST(round(t.$amount*100) AS INTEGER) AS amount_cents,
-      ${bill ? '' : 't.meal_time AS meal,(SELECT b.delivery FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS delivery_cents,(SELECT b.billable FROM assistant_order_basis b WHERE b.order_id=t.id AND b.manual=COALESCE((SELECT manual FROM assistant_versions WHERE ref=\'o\'||t.id),0)) AS billable_cents,'}
-      (SELECT group_concat(l.$related) FROM invoice_order_relations l WHERE l.$owner=t.id) AS related_ids $sql ORDER BY t.$day DESC,t.id DESC ${all ? '' : 'LIMIT 20 OFFSET ?'}''',
-        [...values, if (!all) offset],
-      );
-      return {
-        ...totals,
-        'kind': bill ? 'invoice' : 'order',
-        'records': [
-          for (final row in rows)
-            {
-              ...row,
-              'related_ids': [
-                for (final id in (row['related_ids'] as String? ?? '').split(
-                  ',',
-                ))
-                  if (id.isNotEmpty) int.parse(id),
-              ],
-            },
-        ],
-        if (offset + rows.length < (totals['count'] as int))
-          'next_offset': offset + rows.length,
-      };
-    });
+  }) {
+    final invoice = tool == 'invoices_search' || args['kind'] == 'invoice';
+    final query = _LedgerQuery(invoice, args, all);
+    return switch (tool) {
+      'orders_search' || 'invoices_search' => query.search(db),
+      'get_record' => query.detail(db),
+      'ledger_statistics' => query.search(db, statistics: true),
+      _ => throw ArgumentError('查询类型无效'),
+    };
   }
 }
 

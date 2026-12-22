@@ -17,8 +17,10 @@ String chatDate(String date) {
   return day == null ? date : '${day.year}年${day.month}月${day.day}日';
 }
 
-String _meal(String name) =>
-    DateFormatter.mealTimeToDisplayName(DateFormatter.mealTimeFromString(name));
+String chatMeal(String name) {
+  final meal = DateFormatter.mealTimeFromString(name);
+  return meal == null ? '未记录餐次' : DateFormatter.mealTimeToDisplayName(meal);
+}
 
 /// Close the sheet before opening a record in the app's own navigator.
 Future<void> showChatCards(
@@ -75,6 +77,7 @@ class ChatToolCard extends StatelessWidget {
     required this.label,
     this.amount,
     this.name,
+    this.metadata = const [],
     this.details = const [],
     this.onTap,
   });
@@ -82,7 +85,7 @@ class ChatToolCard extends StatelessWidget {
   final Widget icon;
   final String label;
   final String? amount, name;
-  final List<String> details;
+  final List<String> metadata, details;
   final VoidCallback? onTap;
 
   @override
@@ -127,6 +130,12 @@ class ChatToolCard extends StatelessWidget {
               ),
               maxLines: 2,
             ),
+          if (metadata.isNotEmpty)
+            Wrap(
+              spacing: 12,
+              runSpacing: 3,
+              children: [for (final item in metadata) Text(item, style: muted)],
+            ),
           for (final detail in details) Text(detail, style: muted),
         ],
       ),
@@ -163,7 +172,7 @@ class ChatReceiptCard extends StatelessWidget {
 
   String _value(String key, Object? value) => switch ((key, value)) {
     ('amount' || 'total_amount', num n) => '¥${n.toStringAsFixed(2)}',
-    ('meal_time', String s) => _meal(s),
+    ('meal_time', String s) => chatMeal(s),
     ('invoice_date' || 'order_date', String s) => chatDate(s),
     (_, String s) when s.isNotEmpty => s,
     _ => '未填写',
@@ -182,9 +191,14 @@ class ChatReceiptCard extends StatelessWidget {
           when amount != record['amount_cents'])
         '可开票 ${chatAmount(amount)}',
     ];
-    final meta = [
+    final when = [
       if (record['date'] case String date) chatDate(date),
-      if (record['meal'] case String meal) _meal(meal),
+      if (record['meal'] case String meal) chatMeal(meal),
+    ];
+    final meta = [
+      if (when.isNotEmpty) when.join(' · '),
+      if (record['original'] case String original)
+        original == 'pdf' ? 'PDF 原件' : '图片原件',
       if (links != null)
         links.isEmpty
             ? '未关联'
@@ -202,8 +216,8 @@ class ChatReceiptCard extends StatelessWidget {
           ? null
           : chatAmount(record['amount_cents']),
       name: record['name'],
+      metadata: meta,
       details: [
-        if (meta.isNotEmpty) meta.join(' · '),
         if (breakdown.isNotEmpty) breakdown.join(' · '),
         if (record['number'] case String number when number.isNotEmpty)
           '${invoice ? '发票号码' : '订单号'} $number',

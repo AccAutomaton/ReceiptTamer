@@ -407,4 +407,114 @@ void main() {
       false,
     );
   });
+
+  test('按分统计跨页明细，区分实付、票面与未关联，详情在一次查询返回双向单据', () async {
+    const day = '2026-02-28';
+    const file = '/local/data/private.pdf';
+    final invoice = await db.insert('invoices', {
+      'seller_name': '禾田餐饮公司',
+      'total_amount': 0.02,
+      'invoice_date': day,
+      'image_path': file,
+      'created_at': day,
+      'updated_at': day,
+    });
+    for (var i = 1; i <= 25; i++) {
+      final order = await db.insert('orders', {
+        'shop_name': i <= 2 ? '小馆' : '小馆 $i',
+        'amount': i / 100,
+        'order_date': '${day}T22:00:00',
+        'meal_time': i <= 2 ? 'lunch' : 'dinner',
+        'image_path': '/private/pic.png',
+        'created_at': day,
+        'updated_at': day,
+      });
+      if (i <= 2) {
+        await db.insert('invoice_order_relations', {
+          'invoice_id': invoice,
+          'order_id': order,
+        });
+      }
+    }
+    for (final group in ['name', 'month', 'meal', 'linked', 'day', null]) {
+      model.tool(
+        'ledger_statistics',
+        (_) => {
+          'kind': 'order',
+          'start_date': day,
+          'end_date': day,
+          'group_by': ?group,
+          if (group == null) 'linked': 'no',
+        },
+      );
+    }
+    model.tool(
+      'ledger_statistics',
+      (_) => {'kind': 'invoice', 'group_by': 'name'},
+    );
+    model.tool('orders_search', (_) => {'meal': 'lunch'});
+    model.tool('get_record', (_) => {'kind': 'invoice', 'id': invoice});
+    model.tool('get_record', (_) => {'kind': 'order', 'id': 1});
+    model.tool('get_record', (_) => {'kind': 'order', 'id': 999});
+    await session.send('只核对当日统计与合开发票', []);
+    final tools = session.entries.where((e) => e.isTool).toList();
+    expect(
+      tools,
+      hasLength(11),
+      reason: session.entries.map((e) => e.body).join(' '),
+    );
+    expect(tools.any((e) => e.hasLedgerChange), isFalse);
+    final data = tools.map((e) => e.data['result']).toList();
+    for (final item in data.take(5)) {
+      expect(item['count'], 25, reason: '$item');
+      expect(item['total_cents'], 325);
+    }
+    expect(data.first['group_count'], 24);
+    expect(data.first['records'], hasLength(20));
+    expect(data.first['next_offset'], 20);
+    final turns = model.prompts.length;
+    final all = await session.allResults(tools.first);
+    expect(all['records'], hasLength(24));
+    expect(model.prompts, hasLength(turns));
+    expect(data[1]['records'].single['label'], '2026-02');
+    expect(data[2]['records'].last['label'], 'lunch');
+    expect(data[3]['records'].last['total_cents'], 3);
+    expect(data[4]['records'].single['label'], day);
+    expect(data[5]['total_cents'], 322);
+    expect(data[6]['total_cents'], 2);
+    expect(data[7]['count'], 2);
+    expect(data[8]['records'], hasLength(3));
+    expect(data[8]['records'].first['original'], 'pdf');
+    expect(data[8]['records'].last['kind'], 'order');
+    expect(data[9]['records'].last['name'], '禾田餐饮公司');
+    expect(data[10]['records'], isEmpty);
+    expect(jsonEncode(data), isNot(contains('/private')));
+    expect(await db.query('invoice_order_relations'), hasLength(2));
+  });
+
+  test('仅在有效上下文内将助手单据关联回原附件，清除后仍能查账', () async {
+    final f = await File(
+      '${root.path}/detail.png',
+    ).writeAsBytes([137, 80, 78, 71, 2, 3]);
+    model.tool('add_order', (s) {
+      final text = jsonDecode(s)[1]['content'].first['text'] as String;
+      return {
+        'file_id': jsonDecode(text.substring(text.indexOf('{')))['file_id'],
+        'name': '测试商家',
+        'amount_cents': 1920,
+        'meal': 'dinner',
+        'date': '2026-04-01',
+      };
+    });
+    await session.send('录入', [AssistantAttachment(f.path)]);
+    final ref = session.entries.first.files.single['file_id'];
+    for (final clear in [false, true]) {
+      if (clear) await session.clearContext();
+      model.tool('get_record', (_) => {'kind': 'order', 'id': 1});
+      await session.send('订单详情', []);
+      final result = session.entries.lastWhere((e) => e.isTool).data['result'];
+      expect(result['records'].first['name'], '测试商家');
+      expect(result['records'].first['file_id'], clear ? isNull : ref);
+    }
+  });
 }

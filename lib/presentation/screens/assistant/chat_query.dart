@@ -17,6 +17,8 @@ bool _isQuery(ChatEntry entry) =>
       'orders_search',
       'invoices_search',
       'seller_history',
+      'ledger_statistics',
+      'get_record',
       'retrieve_memory',
       'recall',
       'read_attachment',
@@ -125,7 +127,9 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   String get _tool => widget.entry.data['tool'] ?? '';
-  bool get _invoice => _tool == 'invoices_search';
+  bool get _invoice => _tool == 'invoices_search' || _args['kind'] == 'invoice';
+  bool get _statistics => _tool == 'ledger_statistics';
+  bool get _detail => _tool == 'get_record';
   bool get _shops => _tool == 'seller_history';
   bool get _memory => _tool == 'retrieve_memory';
   bool get _preferences => _tool == 'recall';
@@ -254,8 +258,10 @@ class _ChatQueryState extends State<ChatQuery>
                   Flexible(
                     child: Text(
                       label,
-                      maxLines: query ? 1 : null,
-                      overflow: query ? TextOverflow.ellipsis : null,
+                      maxLines: query && !_expanded ? 1 : null,
+                      overflow: query && !_expanded
+                          ? TextOverflow.ellipsis
+                          : null,
                       style: theme.textTheme.bodyMedium?.copyWith(color: color),
                     ),
                   ),
@@ -324,7 +330,7 @@ class _ChatQueryState extends State<ChatQuery>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        if (!file)
+        if (!file && (!_detail || (_args['offset'] ?? 0) > 0))
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -333,7 +339,7 @@ class _ChatQueryState extends State<ChatQuery>
             children: [
               Text(_filters(), style: theme.textTheme.bodyMedium),
               if (_result['total_cents'] case num total
-                  when (_result['count'] ?? 0) > 1)
+                  when !_statistics && (_result['count'] ?? 0) > 1)
                 Text(
                   '合计 ${chatAmount(total)}',
                   style: theme.textTheme.titleSmall,
@@ -347,7 +353,9 @@ class _ChatQueryState extends State<ChatQuery>
           )
         else if (file)
           _attachment()
-        else
+        else if (!_statistics ||
+            _args['group_by'] != null ||
+            _result['count'] == 0)
           ..._results(theme),
       ],
     ),
@@ -371,6 +379,7 @@ class _ChatQueryState extends State<ChatQuery>
     final filters = [
       if (args['id'] case int id) '$type编号 #$id',
       if (args['name'] case String name) '${_invoice ? '销售方' : '商家'} $name',
+      if (args['meal'] case String meal) chatMeal(meal),
       if (args['number'] case String number)
         '${_invoice ? '发票号码' : '订单号'} $number',
       if (start is String && end is String)
@@ -387,9 +396,51 @@ class _ChatQueryState extends State<ChatQuery>
         '不高于 ${chatAmount(max)}',
       if (args['linked'] == 'yes') '已关联',
       if (args['linked'] == 'no') '未关联',
+      if (_statistics && args['group_by'] != null)
+        switch (args['group_by']) {
+          'month' => '按月份',
+          'day' => '按日期',
+          'name' => _invoice ? '按销售方' : '按店铺',
+          'meal' => '按餐次',
+          'linked' => '按关联状态',
+          _ => '分组统计',
+        },
       if (args['offset'] case int offset when offset > 0) '从第 ${offset + 1} 条起',
     ];
     return filters.isEmpty ? '全部$type' : filters.join(' · ');
+  }
+
+  Widget _statistic(ChatData row, {required bool sheet}) {
+    final key = row['label'] as String? ?? '';
+    final group = _args['group_by'];
+    final label = switch (group) {
+      'linked' => key == 'yes' ? '已关联' : '未关联',
+      'meal' => chatMeal(key),
+      'day' when key.isNotEmpty => chatDate(key),
+      'month' when key.length == 7 && int.tryParse(key.substring(5)) != null =>
+        '${key.substring(0, 4)}年${int.parse(key.substring(5))}月',
+      _ => key.isEmpty ? '未填写' : key,
+    };
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: sheet ? 8 : 0, vertical: 4),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            '$label · ${row['count']} ${_invoice ? '张' : '笔'}',
+            style: theme.textTheme.bodyMedium,
+          ),
+          Text(
+            chatAmount(row['total_cents']),
+            style: theme.textTheme.titleSmall,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _attachment() {
@@ -419,6 +470,7 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
+    if (_statistics) return _statistic(row, sheet: open != null);
     if (_memory || _preferences) {
       return ChatToolCard(
         icon: HyperIcon(
@@ -431,7 +483,11 @@ class _ChatQueryState extends State<ChatQuery>
       );
     }
     if (!_shops) {
-      return ChatReceiptCard(record: row, invoice: _invoice, open: open);
+      return ChatReceiptCard(
+        record: row,
+        invoice: row['kind'] == null ? _invoice : row['kind'] == 'invoice',
+        open: open,
+      );
     }
     return ChatToolCard(
       icon: HyperIcon(
@@ -454,7 +510,8 @@ class _ChatQueryState extends State<ChatQuery>
   List<Widget> _results(ThemeData theme) {
     final rows = (_result[_shops ? 'shops' : 'records'] as List? ?? const [])
         .cast<ChatData>();
-    final count = _result['count'] as int? ?? rows.length;
+    final count =
+        _result[_statistics ? 'group_count' : 'count'] as int? ?? rows.length;
     final paged =
         !_shops && (count > rows.length || _result['next_offset'] != null);
     return [
@@ -504,7 +561,11 @@ class _ChatQueryState extends State<ChatQuery>
       AppNotice.info(context, '当前账本中没有匹配的记录');
       return;
     }
-    final type = _memory
+    final type = _statistics
+        ? (_invoice ? '发票统计' : '订单统计')
+        : _detail
+        ? '单据详情'
+        : _memory
         ? '聊天记录'
         : _preferences
         ? '偏好'
@@ -513,7 +574,9 @@ class _ChatQueryState extends State<ChatQuery>
         : _invoice
         ? '发票'
         : '订单';
-    final unit = _memory || _preferences
+    final unit = _statistics
+        ? '组'
+        : _memory || _preferences || _detail
         ? '条'
         : _shops
         ? '家店'

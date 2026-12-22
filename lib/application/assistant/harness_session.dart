@@ -128,13 +128,13 @@ class HarnessSession extends ChangeNotifier {
 
   /// Reuse the original filters without sending a turn or appending a tool call.
   Future<ChatData> allResults(ChatEntry entry) {
-    final bill = switch (entry.data['tool']) {
-      'orders_search' => false,
-      'invoices_search' => true,
-      _ => throw ArgumentError('只能展开订单或发票查询'),
-    };
     return _history.run(
-      (db) => HarnessTools.findRecords(db, bill, entry.data['args'], all: true),
+      (db) => HarnessTools.query(
+        db,
+        entry.data['tool'],
+        entry.data['args'],
+        all: true,
+      ),
     );
   }
 

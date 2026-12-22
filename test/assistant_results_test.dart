@@ -633,4 +633,85 @@ void main() {
       expect(find.text('/orders/164'), findsOneWidget);
     });
   }
+
+  testWidgets('统计折叠、月份与合开详情采用可读的双条预览，大字可查看全部', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 810);
+    addTearDown(tester.view.reset);
+    const label = '统计订单 · 15 笔 · ¥1255.50';
+    final entries = [
+      ChatEntry(1, DateTime(2026), 'tool', label, {
+        'tool': 'ledger_statistics',
+        'args': {'kind': 'order', 'group_by': 'month', 'meal': 'lunch'},
+        'result': {
+          'count': 15,
+          'group_count': 3,
+          'total_cents': 125550,
+          'records': [
+            for (final m in ['07', '06', '05'])
+              {'label': '2026-$m', 'count': 5, 'total_cents': 41850},
+          ],
+        },
+      }),
+      ChatEntry(2, DateTime(2026), 'tool', '查看发票 #5', {
+        'tool': 'get_record',
+        'args': {'kind': 'invoice', 'id': 5},
+        'result': {
+          'count': 3,
+          'records': [
+            {'kind': 'invoice', 'id': 5, 'name': '禾田餐饮', 'original': 'pdf'},
+            {'kind': 'order', 'id': 12, 'name': '东区小馆'},
+            {'kind': 'order', 'id': 13, 'name': '西区小馆'},
+          ],
+        },
+      }),
+    ];
+    expect(groupChatQueries(entries), hasLength(1));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ChatQuery(entries: entries, bottomClearance: 0, onFile: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('执行了 2 个查询操作');
+    await tap(label);
+    expect(find.textContaining('午餐 · 按月份'), findsOneWidget);
+    expect(find.text('2026年7月 · 5 笔'), findsOneWidget);
+    expect(find.text('¥418.50'), findsNWidgets(2));
+    expect(find.text('2026年5月 · 5 笔'), findsNothing);
+    expect(find.byType(AppCard), findsNothing);
+    await tap('查看全部');
+    expect(find.text('订单统计 · 3 组'), findsOneWidget);
+    expect(find.text('2026年5月 · 5 笔'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tap(label);
+    await tap('查看发票 #5');
+    expect(find.text('发票 #5'), findsOneWidget);
+    expect(find.text('发票编号 #5'), findsNothing);
+    expect(find.text('订单 #12'), findsOneWidget);
+    expect(find.text('西区小馆'), findsNothing);
+    expect(find.text('PDF 原件'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

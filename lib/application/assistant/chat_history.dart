@@ -141,6 +141,43 @@ class ChatHistory {
     return [?summary, ...rows.map(ChatEntry.fromRow)];
   });
 
+  /// A ledger detail may reference the chat attachment that created it only
+  /// while the originating message remains in the current context.
+  static Future<String?> sourceFile(
+    DatabaseExecutor tx,
+    bool bill,
+    int id,
+  ) async {
+    final floor = await ChatAgentStorage.floor(tx);
+    // Receipts use jsonEncode. Narrow down the candidates in SQLite, then
+    // compare the actual integer (1 and 10 share a prefix). No JSON1 required.
+    final tool = bill ? 'add_invoice' : 'add_order';
+    final rows = await tx.query(
+      _timeline,
+      columns: ['id', 'data'],
+      where:
+          "kind='tool' AND batch IS NOT NULL AND id>? "
+          "AND instr(data,?)>0 AND instr(data,?)>0",
+      whereArgs: [floor, '"tool":"$tool"', '"id":$id'],
+      orderBy: 'id DESC',
+    );
+    for (final row in rows) {
+      final data = jsonDecode(row['data'] as String);
+      if (data['tool'] != tool || data['result']?['id'] != id) continue;
+      final file = data['args']?['file_id'];
+      if (file is! String || !Uuid.isValidUUID(fromString: file)) return null;
+      final source = await tx.query(
+        _timeline,
+        columns: ['id'],
+        where: "kind='user' AND id>? AND id<? AND instr(data,?)>0",
+        whereArgs: [floor, row['id'], '"file_id":"$file"'],
+        limit: 1,
+      );
+      return source.isEmpty ? null : file;
+    }
+    return null;
+  }
+
   /// A summary can reference an older file. Resolve it only on demand.
   Future<ChatData?> attachment(String id) => run((db) async {
     if (!Uuid.isValidUUID(fromString: id)) return null;
