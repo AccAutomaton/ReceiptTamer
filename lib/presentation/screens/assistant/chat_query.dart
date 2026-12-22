@@ -18,6 +18,7 @@ bool _isQuery(ChatEntry entry) =>
       'invoices_search',
       'seller_history',
       'retrieve_memory',
+      'recall',
       'read_attachment',
     }.contains(entry.data['tool']);
 
@@ -127,6 +128,7 @@ class _ChatQueryState extends State<ChatQuery>
   bool get _invoice => _tool == 'invoices_search';
   bool get _shops => _tool == 'seller_history';
   bool get _memory => _tool == 'retrieve_memory';
+  bool get _preferences => _tool == 'recall';
   ChatData get _args => widget.entry.data['args'] ?? const <String, dynamic>{};
   ChatData get _result =>
       widget.entry.data['result'] ?? const <String, dynamic>{};
@@ -236,6 +238,14 @@ class _ChatQueryState extends State<ChatQuery>
                         ? Icons.manage_search_rounded
                         : file
                         ? Icons.description_outlined
+                        : _memory
+                        ? Icons.history_rounded
+                        : _preferences
+                        ? Icons.bookmark_border_rounded
+                        : _tool == 'remember'
+                        ? Icons.bookmark_added_outlined
+                        : _tool == 'forget'
+                        ? Icons.bookmark_remove_outlined
                         : Icons.search_rounded,
                     size: 16,
                     color: color,
@@ -244,8 +254,8 @@ class _ChatQueryState extends State<ChatQuery>
                   Flexible(
                     child: Text(
                       label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: query ? 1 : null,
+                      overflow: query ? TextOverflow.ellipsis : null,
                       style: theme.textTheme.bodyMedium?.copyWith(color: color),
                     ),
                   ),
@@ -345,6 +355,9 @@ class _ChatQueryState extends State<ChatQuery>
 
   String _filters() {
     final args = _args;
+    if (_preferences) {
+      return args['key'] != null ? '主题　${args['key']}' : '当前偏好';
+    }
     if (_memory) {
       final start = (args['offset'] as int? ?? 0) + 1;
       return '已压缩的对话 · 从第 $start 条起';
@@ -406,10 +419,10 @@ class _ChatQueryState extends State<ChatQuery>
   }
 
   Widget _card(ChatData row, [ValueChanged<String>? open]) {
-    if (_memory) {
+    if (_memory || _preferences) {
       return ChatToolCard(
         icon: HyperIcon(
-          Icons.history_rounded,
+          _memory ? Icons.history_rounded : Icons.bookmark_border_rounded,
           size: 18,
           color: Theme.of(context).colorScheme.primary,
         ),
@@ -451,6 +464,8 @@ class _ChatQueryState extends State<ChatQuery>
               ? '本页没有记录'
               : _memory
               ? '没有更多聊天记录'
+              : _preferences
+              ? '暂无匹配的偏好'
               : _shops
               ? '暂无历史关联'
               : '未查到匹配的${_invoice ? '发票' : '订单'}',
@@ -491,12 +506,14 @@ class _ChatQueryState extends State<ChatQuery>
     }
     final type = _memory
         ? '聊天记录'
+        : _preferences
+        ? '偏好'
         : _shops
         ? '历史关联'
         : _invoice
         ? '发票'
         : '订单';
-    final unit = _memory
+    final unit = _memory || _preferences
         ? '条'
         : _shops
         ? '家店'

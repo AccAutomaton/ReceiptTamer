@@ -27,6 +27,7 @@ part 'journal_files.dart';
 part 'journal_replay.dart';
 part 'chat_history.dart';
 part 'agent_storage.dart';
+part 'preferences.dart';
 
 class JournalConflict implements Exception {
   const JournalConflict(this.message);

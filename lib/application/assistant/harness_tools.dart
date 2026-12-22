@@ -84,6 +84,9 @@ class HarnessTools {
     'link_orders': '关联订单',
     'unlink_orders': '解除关联',
     'show_widget': '展示结果',
+    'remember': '记住偏好',
+    'recall': '查询偏好',
+    'forget': '忘记偏好',
   };
 
   List<core.Tool> get tools => [
@@ -134,6 +137,22 @@ class HarnessTools {
       _links.keys.toList(),
     ),
     _tool('unlink_orders', '解除指定发票和所列订单的关联。', _links, _links.keys.toList()),
+    _tool(
+      'remember',
+      '仅在本轮用户明确要求长期记住或更正时保存一条稳定偏好。key 是简短中文主题，更正时沿用原主题，value 是具体偏好，尽量沿用用户原话。禁止保存从单据或历史关联推断的规则。',
+      {
+        'key': {..._text, 'maxLength': 40},
+        'value': {..._text, 'maxLength': 200},
+      },
+      ['key', 'value'],
+    ),
+    _tool('recall', '查询现行长期偏好。可指定 key 筛选主题。', {'key': _text}, []),
+    _tool(
+      'forget',
+      '仅在用户本轮明确要求忘记某个偏好时删除，使用现有主题 key。歧义时先询问。',
+      {'key': _text},
+      ['key'],
+    ),
     _tool(
       'show_widget',
       '将比较、重点或统计作为 ChatKit 组件显示。widget 为 JSON 字符串，根节点 Card 或 ListView，children 数组。列表子项 ListViewItem。内容节点 Title、Text、Caption 用 value 字符串，支持 Row、Col、Divider。无需重复朗读。',
@@ -208,6 +227,7 @@ class HarnessTools {
       final result = {'error': error};
       final failed = await history.append('tool', '$title · $error', {
         'tool': tool,
+        if (preferenceTools.contains(tool)) 'source': turn,
         'args': args,
         'result': result,
       });
@@ -223,6 +243,10 @@ class HarnessTools {
   Future<ChatEntry> _dispatch(String tool, ChatData args, String title) async {
     ChatData result;
     switch (tool) {
+      case 'remember':
+      case 'recall':
+      case 'forget':
+        return history.preference(tool, args, turn, cancelled);
       case 'add_order':
       case 'add_invoice':
         final bill = tool == 'add_invoice';

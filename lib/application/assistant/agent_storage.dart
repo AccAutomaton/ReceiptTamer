@@ -15,6 +15,7 @@ class ChatAgentStorage implements core.StateStorage {
   final String sessionId, _ledger;
   final int _generation;
   int _revision, _cursor, _turn;
+  bool _preferenceTurn = false;
   static const _format = 'receipt/1 dart_agent_core/3.0.0';
   static const _table = 'assistant_runtime';
   static final _process = const Uuid().v4();
@@ -138,7 +139,11 @@ class ChatAgentStorage implements core.StateStorage {
             );
             for (final row in later) {
               final entry = ChatEntry.fromRow(row);
-              if (entry.boundary) throw const FormatException();
+              if (entry.boundary ||
+                  entry.isPreference ||
+                  restored.metadata['preferenceTurn'] == _turn) {
+                throw const FormatException();
+              }
               final message = entry.toModelInput(
                 initialMetadata?['model'] as String? ?? 'ReceiptTamer',
               );
@@ -164,7 +169,15 @@ class ChatAgentStorage implements core.StateStorage {
       metadata: {...?initialMetadata},
     );
     final entries = await history.context();
+    final managed = entries
+        .where((e) => e.isPreference)
+        .map((e) => e.data['source'])
+        .whereType<int>()
+        .toSet();
+    var managing = false;
     for (final entry in entries) {
+      if (entry.kind == 'user') managing = managed.contains(entry.id);
+      if (entry.isPreference || managing && !entry.isTool) continue;
       final message = entry.toModelInput(
         initialMetadata?['model'] as String? ?? 'ReceiptTamer',
       );
@@ -242,6 +255,7 @@ class ChatAgentStorage implements core.StateStorage {
 
   void observe(ChatEntry entry) {
     if (entry.id > _cursor) _cursor = entry.id;
+    if (entry.isPreference) _preferenceTurn = true;
   }
 
   Future<bool> isCurrent() => history.run((db) async {
@@ -263,6 +277,53 @@ class ChatAgentStorage implements core.StateStorage {
       ..['toolsHistory'] = []
       ..['currentLoopUsages'] = []
       ..['lastError'] = null;
+    // A preference is supplied through systemReminders only. Do not turn
+    // the command, recall tool output or echo into a second durable rule.
+    // Keep any actual ledger operations in the same mixed turn paired.
+    if (_preferenceTurn) {
+      final messages = state.history.messages;
+      final start = messages.lastIndexWhere(
+        (m) => m is core.UserMessage && m.metadata?['entry'] == _turn,
+      );
+      if (start < 0) throw _stale;
+      final filtered = <core.LLMMessage>[
+        ...messages.take(start),
+        core.UserMessage.text(
+          '本轮涉及偏好管理。当前有效的偏好以系统提醒为准。',
+          metadata: {'entry': _turn},
+        ),
+      ];
+      for (final message in messages.skip(start + 1)) {
+        if (message is core.ModelMessage) {
+          final calls = message.functionCalls
+              .where((c) => !preferenceTools.contains(c.name))
+              .toList();
+          if (calls.isNotEmpty) {
+            filtered.add(
+              core.ModelMessage(model: message.model, functionCalls: calls),
+            );
+          }
+        } else if (message is core.FunctionExecutionResultMessage) {
+          final results = message.results
+              .where((r) => !preferenceTools.contains(r.name))
+              .toList();
+          if (results.isNotEmpty) {
+            filtered.add(core.FunctionExecutionResultMessage(results: results));
+          }
+        }
+      }
+      filtered.add(
+        core.ModelMessage(
+          model: state.metadata['model'] ?? 'ReceiptTamer',
+          textOutput: '已结束该轮操作。',
+        ),
+      );
+      snapshot['metadata'] = {...state.metadata, 'preferenceTurn': _turn};
+      snapshot['plan'] = null;
+      snapshot['history']['messages'] = filtered
+          .map((m) => m.toJson())
+          .toList();
+    }
     // The detailed cost log lives with the connection, not in chat state.
     final usage = snapshot['usages'] as List;
     if (usage.length > 32) {

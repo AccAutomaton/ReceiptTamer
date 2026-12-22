@@ -74,6 +74,8 @@ class _TurnGuard extends core.AgentHook {
     'link_orders',
     'unlink_orders',
     'edit_record',
+    'remember',
+    'forget',
   };
 
   /// Bind a fresh queue for this run. The SDK invokes a batch via Future.wait.

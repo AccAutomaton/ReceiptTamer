@@ -468,4 +468,51 @@ void main() {
     expect(find.text('单据线索 3'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('保存和忘记只显示回执，偏好查询可展开，不混入账本回滚', (tester) async {
+    final entries = [
+      for (final (id, tool, body) in [
+        (1, 'remember', '已记住 · 订单金额用实付'),
+        (2, 'recall', '查询偏好 · 1 条'),
+        (3, 'forget', '已忘记 · 订单金额'),
+      ])
+        ChatEntry(id, DateTime(2026), 'tool', body, {
+          'tool': tool,
+          'args': {'key': '订单金额'},
+          'result': {
+            'records': [
+              {'label': '订单金额', 'text': '订单金额用实付'},
+            ],
+          },
+        }),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Column(
+            children: [
+              for (final entry in entries)
+                ChatMessage(entry: entry, onFile: (_) {}, onRollback: () {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ChatQuery),
+        matching: find.byType(RotationTransition),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('已记住 · 订单金额用实付'), findsOneWidget);
+    expect(find.text('已忘记 · 订单金额'), findsOneWidget);
+    expect(find.text('订单金额用实付'), findsNothing);
+    await tester.tap(find.text('查询偏好 · 1 条'));
+    await tester.pumpAndSettle();
+    expect(find.text('订单金额用实付'), findsOneWidget);
+    expect(find.byTooltip('回滚到此处'), findsNothing);
+    expect(find.textContaining('remember'), findsNothing);
+  });
 }

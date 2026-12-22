@@ -29,6 +29,10 @@ class NativeActions extends core.AgentHook {
     core.ToolResultHookContext context,
   ) async {
     final result = context.result;
+    if ((result.name == 'remember' || result.name == 'forget') &&
+        !tools.cancelled()) {
+      await tools.history.applyPreferences(context.state);
+    }
     if (result.name == 'retrieve_memory' && !tools.cancelled()) {
       final args = jsonDecode(result.arguments) as ChatData;
       final memory = context.state.history.episodicMemories

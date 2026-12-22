@@ -43,6 +43,10 @@ abstract final class AssistantSchema {
       """INSERT OR IGNORE INTO assistant_runtime(id, floor_id)
       SELECT 1, COALESCE(MAX(id), 0) FROM assistant_timeline WHERE kind='clear'""",
     );
+    await db.execute(
+      '''CREATE TABLE IF NOT EXISTS assistant_preferences (
+      topic TEXT PRIMARY KEY, value TEXT NOT NULL, source INTEGER NOT NULL, changed INTEGER NOT NULL)''',
+    );
     await _learning(db);
     for (final table in ['orders', 'invoices', 'invoice_order_relations']) {
       for (final action in ['INSERT', 'UPDATE', 'DELETE']) {
@@ -157,6 +161,7 @@ abstract final class AssistantSchema {
     await db.delete('assistant_timeline');
     await db.delete('assistant_runtime');
     await db.insert('assistant_runtime', {'id': 1});
+    await db.delete('assistant_preferences');
     await db.delete('assistant_save');
     await db.delete('assistant_pending_links');
     await db.delete('assistant_replay_pending');

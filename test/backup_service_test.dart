@@ -541,6 +541,7 @@ void main() {
           isNull,
         );
         expect(await _count(db, 'assistant_journal'), 0);
+        expect(await _count(db, 'assistant_preferences'), 0);
         expect(await _count(db, 'assistant_versions'), 0);
         for (final table in [
           'assistant_save',
@@ -1330,6 +1331,12 @@ Future<void> _writeStandaloneBackup(
 }
 
 Future<void> _addPrivateReceipt(Database db) async {
+  await db.insert('assistant_preferences', {
+    'topic': 'SECRET_TOPIC',
+    'value': 'SECRET_PREFERENCE',
+    'source': 1,
+    'changed': 2,
+  });
   await db.update('assistant_runtime', {'snapshot': 'SECRET_AGENT_STATE'});
   await db.insert('assistant_save', {'id': 1});
   await db.insert('assistant_pending_links', {

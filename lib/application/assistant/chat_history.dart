@@ -20,6 +20,7 @@ class ChatEntry {
   final ChatData data;
   final String? batch;
   bool get isTool => kind == 'tool';
+  bool get isPreference => isTool && preferenceTools.contains(data['tool']);
   // Only the transaction that commits a ledger change can attach a batch.
   bool get hasLedgerChange => isTool && batch?.isNotEmpty == true;
   bool get boundary => kind == 'clear' || kind == 'summary';
@@ -557,6 +558,11 @@ class ChatHistory {
         throw _stale;
       }
       await ChatAgentStorage.invalidate(tx, floor: floor);
+      await tx.delete(
+        'assistant_preferences',
+        where: 'changed>=?',
+        whereArgs: [point.id],
+      );
       // Preserve the visible request and its attachments, but retire the
       // instruction atomically so a later question cannot replay this write.
       final rows = await tx.query(
