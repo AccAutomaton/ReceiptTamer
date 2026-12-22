@@ -83,6 +83,8 @@ class ReceiptAgent {
     required Future<void> cancelSignal,
     required List<AgentTool> tools,
     List<String> images = const [],
+    core.AgentController? controller,
+    core.LLMClient Function(core.LLMClient)? decorateClient,
   }) async {
     if (connectionId.isEmpty ||
         messages.isEmpty ||
@@ -137,7 +139,8 @@ class ReceiptAgent {
     final state = core.AgentState(sessionId: const Uuid().v4());
     final agent = core.StatefulAgent(
       name: 'ReceiptTamer',
-      client: client,
+      client: decorateClient?.call(client) ?? client,
+      controller: controller,
       state: state,
       systemPrompts: system,
       modelConfig: core.ModelConfig(model: model),
