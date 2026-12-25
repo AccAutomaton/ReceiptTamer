@@ -100,6 +100,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   final Map<_ReimbursementExportBasis, Future<void>> _basisOperationTails = {};
   final Set<_ReimbursementExportBasis> _queuedAutomaticReloads = {};
   AppNoticeHandle? _cascadeNoticeHandle;
+  Object? _pendingContinue;
   bool _isDisposed = false;
 
   @override
@@ -150,6 +151,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
 
   void _handleSourceDataChanged() {
     if (_isDisposed) return;
+    _pendingContinue = null;
 
     for (final basis in _loadedBases.toList(growable: false)) {
       _queueAutomaticReload(basis);
@@ -201,6 +203,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
 
   void _changeBasis(_ReimbursementExportBasis basis) {
     if (_standalone || _basis == basis) return;
+    _pendingContinue = null;
     setState(() => _basis = basis);
     unawaited(_ensureBasisLoaded(basis));
   }
@@ -294,6 +297,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       if (!mounted) return;
       logService.e(LogConfig.moduleUi, '核对同票订单失败', error, stack);
       if (_basis == _ReimbursementExportBasis.orders) {
+        _pendingContinue = null;
         AppNotice.error(context, '同票订单核对失败，请重试');
       }
     }
@@ -335,26 +339,55 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     );
   }
 
-  void _continueToOptions() {
-    final (invoiceIds, orderIds) = switch (_basis) {
-      _ReimbursementExportBasis.orders => (
-        ref.read(exportProvider).selectedInvoiceIds.toList()..sort(),
-        ref.read(exportProvider).allSelectedIds.toList()..sort(),
-      ),
-      _ReimbursementExportBasis.invoices => (
-        ref.read(invoiceExportProvider).selectedInvoiceIds.toList()..sort(),
-        ref.read(invoiceExportProvider).selectedOrderIds.toList()..sort(),
-      ),
-    };
-    if (invoiceIds.isEmpty || orderIds.isEmpty) return;
-
-    context.pushNamed(
-      'export_options',
-      queryParameters: {
-        'invoiceIds': invoiceIds.join(','),
-        'orderIds': orderIds.join(','),
-      },
-    );
+  Future<void> _continueToOptions() async {
+    if (_pendingContinue != null) return;
+    final basis = _basis;
+    final request = _pendingContinue = Object();
+    try {
+      // A tap may enqueue another selection while the previous invoice group
+      // is loading. Use the final committed selection, including hidden rows.
+      while (true) {
+        final tail = _basisOperationTails[basis];
+        if (tail == null) break;
+        try {
+          await tail;
+        } catch (_) {
+          // The failed selection already reports its error. Never export the
+          // previous successful selection in its place.
+          return;
+        }
+        if (!mounted || _pendingContinue != request) return;
+      }
+      if (!mounted ||
+          !TickerMode.valuesOf(context).enabled ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final Set<int> invoiceIds;
+      final Set<int> orderIds;
+      switch (basis) {
+        case _ReimbursementExportBasis.orders:
+          final selection = ref.read(exportProvider);
+          if (selection.isLoading || selection.errorMessage != null) return;
+          invoiceIds = selection.selectedInvoiceIds;
+          orderIds = selection.allSelectedIds;
+        case _ReimbursementExportBasis.invoices:
+          final selection = ref.read(invoiceExportProvider);
+          if (selection.isLoading || selection.errorMessage != null) return;
+          invoiceIds = selection.selectedInvoiceIds;
+          orderIds = selection.selectedOrderIds;
+      }
+      if (invoiceIds.isEmpty || orderIds.isEmpty) return;
+      await context.pushNamed<void>(
+        'export_options',
+        queryParameters: {
+          'invoiceIds': (invoiceIds.toList()..sort()).join(','),
+          'orderIds': (orderIds.toList()..sort()).join(','),
+        },
+      );
+    } finally {
+      if (_pendingContinue == request) _pendingContinue = null;
+    }
   }
 
   Future<void> _selectHighest() async {

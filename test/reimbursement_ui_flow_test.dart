@@ -628,6 +628,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final cancel in [false, true]) {
+    testWidgets('同票联动期间点下一步，${cancel ? '切换依据后取消跳转' : '等待最后一次勾选且只跳一次'}', (
+      tester,
+    ) async {
+      _usePhoneViewport(tester);
+      final fixture = _Fixture(
+        orders: [for (var i = 1; i <= 3; i++) _order(i, '2026-07-10')],
+        invoices: [_invoice(101, '2026-07-10'), _invoice(102, '2026-07-10')],
+        invoiceIdsByOrder: const {
+          1: {101},
+          2: {102},
+          3: {102},
+        },
+        orderIdsByInvoice: const {
+          101: {1},
+          102: {2, 3},
+        },
+      );
+      final router = await _openReimbursement(tester, fixture);
+      await tester.tap(find.byKey(const ValueKey('reimbursement-order-1')));
+      await tester.pumpAndSettle();
+      final gate = fixture.invoices.nextLinksGate = Completer<void>();
+      await tester.tap(find.byKey(const ValueKey('reimbursement-order-2')));
+      await tester.pump();
+      expect(fixture.invoices.nextLinksGate, isNull);
+      await tester.tap(find.text('下一步'));
+      await tester.pump();
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExportOptionsScreen), findsNothing);
+      if (cancel) {
+        await tester.tap(find.text('按发票导出'));
+        await tester.pumpAndSettle();
+      }
+      gate.complete();
+      await tester.pumpAndSettle();
+      if (cancel) {
+        expect(find.byType(ExportOptionsScreen), findsNothing);
+        expect(
+          find.byKey(const ValueKey('reimbursement-invoice-ledger')),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byType(ExportOptionsScreen), findsOneWidget);
+        expect(find.text('2 张发票 · 3 笔订单'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(ExportOptionsScreen), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('独立清单退出后丢弃尚未完成的查询', (tester) async {
     _usePhoneViewport(tester);
     final fixture = _Fixture();
@@ -1675,6 +1728,7 @@ class _FakeInvoiceRepository extends InvoiceRepository {
 
   final List<Invoice> invoices;
   final Map<int, Set<int>> orderIdsByInvoice;
+  Completer<void>? nextLinksGate;
 
   bool failNextLoad = false;
   @override
@@ -1734,6 +1788,9 @@ class _FakeInvoiceRepository extends InvoiceRepository {
   Future<Map<int, Set<int>>> getOrderIdsForInvoices(
     List<int> invoiceIds,
   ) async {
+    final gate = nextLinksGate;
+    nextLinksGate = null;
+    if (gate != null) await gate.future;
     return <int, Set<int>>{
       for (final invoiceId in invoiceIds)
         invoiceId: Set<int>.of(orderIdsByInvoice[invoiceId] ?? const <int>{}),
