@@ -41,6 +41,7 @@ Future<void> _replay(
     await db.transaction((tx) async {
       await snapshot.check(tx);
       await tx.update('assistant_state', {'applying': 1});
+      final edits = _EditedReferences();
       for (final entry in items) {
         final ref = await _versions(tx, entry._stamp.keys);
         if (ref.entries.any((e) => e.value != entry._stamp[e.key])) {
@@ -54,6 +55,12 @@ Future<void> _replay(
         );
         if (changed != 1) throw _stale;
         if (entry._edit) {
+          edits.remember(
+            entry._payload['table'],
+            entry._id,
+            entry._payload[redo ? 'before' : 'after'],
+            entry._payload[redo ? 'after' : 'before'],
+          );
           await _replayEdit(tx, entry, redo);
         } else if (entry._link) {
           final bill = entry._payload['invoice'] as int,
@@ -142,6 +149,7 @@ Future<void> _replay(
           }
         }
       }
+      await edits.verify(tx);
       await onReplayed?.call(tx);
       await _syncOrderReminders(tx);
       await tx.update('assistant_state', {'applying': 0});
@@ -150,6 +158,53 @@ Future<void> _replay(
   } finally {
     for (final op in files) {
       await _finishFile(db, root, op);
+    }
+  }
+}
+
+/// Check only the final result of a multi-step rewind. A temporary duplicate
+/// between two edits is harmless if the second edit removes it. A manual
+/// insertion with the same normalized number has a different revision stamp.
+class _EditedReferences {
+  final _originals = <String, Map<int, String>>{};
+
+  String _column(String table) =>
+      table == 'invoices' ? 'invoice_number' : 'order_number';
+
+  String _number(String table, Map<String, Object?> row) =>
+      DuplicateDetectionService.normalizeText(
+        row[_column(table)] as String? ?? '',
+      );
+
+  void remember(
+    String table,
+    int id,
+    Map<String, Object?> before,
+    Map<String, Object?> after,
+  ) {
+    final prior = _number(table, before);
+    if (_number(table, after) == prior) return;
+    (_originals[table] ??= {}).putIfAbsent(id, () => prior);
+  }
+
+  Future<void> verify(Transaction tx) async {
+    for (final MapEntry(key: table, value: originals) in _originals.entries) {
+      final seen = <String>{};
+      final changed = <String>{};
+      for (final row in await tx.query(
+        table,
+        columns: ['id', _column(table)],
+      )) {
+        final number = _number(table, row);
+        if (number.isEmpty) continue;
+        final prior = originals[row['id']];
+        if (prior != null && number != prior) changed.add(number);
+        if (!seen.add(number) && changed.contains(number)) {
+          throw JournalConflict(
+            table == 'invoices' ? '发票号码重复，请先核对' : '订单号重复，请先核对',
+          );
+        }
+      }
     }
   }
 }

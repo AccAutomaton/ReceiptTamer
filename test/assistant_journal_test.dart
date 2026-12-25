@@ -83,6 +83,47 @@ void main() {
     await db.close();
     await root.delete(recursive: true);
   });
+  for (final bill in [false, true]) {
+    test('${bill ? '发票' : '订单'}回滚不能与手动新增的同号记录冲突，失败保留原回执', () async {
+      final table = bill ? 'invoices' : 'orders';
+      final number = bill ? 'invoice_number' : 'order_number';
+      Future<int> manual(String value) => db.insert(table, {
+        number: value,
+        'image_path': 'original.png',
+        'created_at': '2026-12-11',
+        'updated_at': '2026-12-11',
+        bill ? 'total_amount' : 'amount': 23.0,
+      });
+      final history = ChatHistory(journal);
+      final turn = await history.append('user', '修改单号');
+      final id = await manual('Old123');
+      Future<ChatEntry> edit(String value) => history.edit(
+        {'kind': bill ? 'invoice' : 'order', 'id': id, 'number': value},
+        {number: value},
+        turn.id,
+        () => false,
+      );
+      final first = await edit('intermediate');
+      final second = await edit('new');
+      final conflictId = await manual(' old 123 ');
+      await expectLater(edit('OLD123'), conflict);
+      await expectLater(history.rewind(first, second.id), conflict);
+      expect(
+        (await db.query(table, where: 'id=?', whereArgs: [id])).single[number],
+        'new',
+      );
+      expect((await history.load()).last.id, second.id);
+      expect((await journal.history()).every((e) => e.active), isTrue);
+      await db.delete(table, where: 'id=?', whereArgs: [conflictId]);
+      await manual('intermediate');
+      await history.rewind(first, second.id);
+      expect(
+        (await db.query(table, where: 'id=?', whereArgs: [id])).single[number],
+        'Old123',
+      );
+      expect((await history.load()).single.id, turn.id);
+    });
+  }
   test('分享的 GIF 仅在看图请求中转为 PNG，入账和回退保留原件', () async {
     final original = base64Decode(
       'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',

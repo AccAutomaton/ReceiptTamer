@@ -553,17 +553,9 @@ class ChatHistory {
           whereArgs: [id],
         );
       }
-      final number = after[bill ? 'invoice_number' : 'order_number'];
-      if (number is String &&
-          number.isNotEmpty &&
-          (await tx.query(
-            table,
-            where: 'id<>? AND ${bill ? 'invoice_number' : 'order_number'}=?',
-            whereArgs: [id, number],
-          )).isNotEmpty) {
-        throw const JournalConflict('单号重复');
-      }
       await tx.update(table, after, where: 'id=?', whereArgs: [id]);
+      final edits = _EditedReferences()..remember(table, id, before, after);
+      await edits.verify(tx);
       final label = '已修改${bill ? '发票' : '订单'} #$id';
       await record(
         'edit',
