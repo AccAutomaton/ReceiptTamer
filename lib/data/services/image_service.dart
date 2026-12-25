@@ -145,13 +145,11 @@ class ImageService {
   /// Check if a path is a valid image
   bool isImagePath(String? path) {
     if (path == null || path.isEmpty) return false;
-    final ext = path.toLowerCase();
-    return ext.endsWith('.jpg') ||
-        ext.endsWith('.jpeg') ||
-        ext.endsWith('.png') ||
-        ext.endsWith('.gif') ||
-        ext.endsWith('.bmp') ||
-        ext.endsWith('.webp');
+    final lower = path.toLowerCase();
+    return AppConstants.receiptImageExtensions.any(
+          (ext) => lower.endsWith('.$ext'),
+        ) ||
+        lower.endsWith('.img');
   }
 
   /// Check if a path is a PDF

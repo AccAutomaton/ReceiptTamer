@@ -6,7 +6,7 @@ File _marker(Directory root, String op) =>
     File(p.join(_archive(root).path, '$op.pending'));
 File _target(Directory root, String op, String original) {
   final ext = p.extension(original).toLowerCase();
-  if (!{'.png', '.jpg', '.jpeg', '.webp', '.pdf'}.contains(ext)) throw _changed;
+  if (!AssistantAttachment(original).supported) throw _changed;
   return File(
     p.join(
       root.path,
@@ -108,7 +108,9 @@ Future<void> _reconcile(Database db, Directory root, DateTime now) async {
   );
   final dir = _archive(root);
   if (!await dir.exists()) return;
-  final valid = RegExp(r'^([a-f0-9-]{36})\.(pending|jpg|jpeg|png|webp|pdf)$');
+  final valid = RegExp(
+    '^([a-f0-9-]{36})\\.(pending|${AssistantAttachment.storedExtensions.join('|')})\$',
+  );
   final files = await dir
       .list(followLinks: false)
       .where((e) => e is File)

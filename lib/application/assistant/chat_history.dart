@@ -225,7 +225,9 @@ class ChatHistory {
       );
       if (!await root.exists()) return;
       final ledger = await AssistantSchema.identity(db);
-      final generated = RegExp(r'^[a-f0-9-]{36}\.(png|jpg|jpeg|webp|pdf)$');
+      final generated = RegExp(
+        '^[a-f0-9-]{36}\\.(${AssistantAttachment.storedExtensions.join('|')})\$',
+      );
       await for (final dir in root.list(followLinks: false)) {
         if (dir is! Directory ||
             !Uuid.isValidUUID(fromString: p.basename(dir.path))) {

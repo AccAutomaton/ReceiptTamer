@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:dart_agent_core/dart_agent_core.dart' as core;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -6,6 +8,7 @@ import 'package:receipt_tamer/application/assistant/intake.dart';
 import 'package:receipt_tamer/application/assistant/intake_duplicates.dart';
 import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/pairing.dart';
+import 'package:receipt_tamer/application/assistant/request_images.dart';
 import 'package:receipt_tamer/application/assistant/rewind.dart';
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
@@ -79,6 +82,37 @@ void main() {
   tearDown(() async {
     await db.close();
     await root.delete(recursive: true);
+  });
+  test('分享的 GIF 仅在看图请求中转为 PNG，入账和回退保留原件', () async {
+    final original = base64Decode(
+      'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+    );
+    final source = await File(
+      p.join(root.path, '单据.GIF'),
+    ).writeAsBytes(original);
+    final images = RequestImages();
+    expect(await images.add('1', source.path), isNull);
+    final image = images.take().whereType<core.ImagePart>().single;
+    expect(image.url, startsWith('data:image/png;base64,'));
+    final draft = IntakeDraft(
+      path: source.path,
+      hash: await intakeDigest(source.path),
+      name: '餐厅',
+      number: '123',
+      amountCents: 2000,
+      isInvoice: false,
+      date: date,
+      mealType: MealTime.lunch,
+      checked: true,
+    );
+    await journal.commit(await prepare([draft], withLinks: false));
+    final entries = await journal.history();
+    expect(p.extension(entries.single.path!), '.gif');
+    expect(await File(entries.single.path!).readAsBytes(), original);
+    await journal.change(entries, redo: false);
+    final retained = (await journal.history()).single;
+    expect(await File(retained.path!).readAsBytes(), original);
+    expect(await source.readAsBytes(), original);
   });
   test('并发确认只写一次，独立解除、批次回退和离线重做同步文件', () async {
     expect(

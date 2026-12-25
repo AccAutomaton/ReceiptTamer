@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:dart_agent_core/dart_agent_core.dart' as core;
+import 'package:path/path.dart' as p;
 
 /// A single request's image parts. These never enter AgentState, storage or
 /// textual tool output. An agent can ask for another file on its next step.
@@ -24,7 +25,15 @@ class RequestImages {
       final file = File(path);
       final size = await file.length();
       if (_bytes != 0 && _bytes + size > _maxBytes) return _full;
-      final bytes = size > _maxBytes
+      // Keep the original for OCR, duplicate checks, storage and rollback.
+      // Providers receive the first frame as PNG for non-native formats.
+      final needsPreview = !const {
+        '.jpg',
+        '.jpeg',
+        '.png',
+        '.webp',
+      }.contains(p.extension(path).toLowerCase());
+      final bytes = size > _maxBytes || needsPreview
           ? await _preview(path)
           : await file.readAsBytes();
       if (bytes == null || bytes.length > _maxBytes) return '图片过大，请核对识别文字';

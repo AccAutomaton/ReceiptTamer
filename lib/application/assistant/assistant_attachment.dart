@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../../core/constants/app_constants.dart';
 import '../../core/utils/date_formatter.dart';
 import 'intake.dart';
 
@@ -17,11 +18,10 @@ typedef ReceiptPrefill = ({
 /// A local picker result. Pass this object only as route extra, never as
 /// a URL parameter, a system share, or part of the chat payload.
 class AssistantAttachment {
-  const AssistantAttachment(this.path)
+  const AssistantAttachment(this.path, {this.expectedHash})
     : _invoice = null,
       _fields = null,
-      _originalName = null,
-      expectedHash = null;
+      _originalName = null;
 
   AssistantAttachment._recorded(
     this.path,
@@ -61,7 +61,11 @@ class AssistantAttachment {
   ReceiptPrefill? fieldsFor({required bool invoice}) =>
       invoice == _invoice ? _fields : null;
 
-  static const extensions = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+  static const extensions = [...AppConstants.receiptImageExtensions, 'pdf'];
+
+  // Android assigns .img when a decoder recognizes a less common image.
+  // Keep it out of the system document picker's extension list.
+  static const storedExtensions = [...extensions, 'img'];
 
   final String path;
 
@@ -69,6 +73,7 @@ class AssistantAttachment {
   final String? expectedHash;
   String get name => _originalName ?? p.basename(path);
   bool get isPdf => p.extension(path).toLowerCase() == '.pdf';
-  bool get supported =>
-      extensions.any((ext) => p.extension(path).toLowerCase() == '.$ext');
+  bool get supported => storedExtensions.contains(
+    p.extension(path).toLowerCase().replaceFirst('.', ''),
+  );
 }

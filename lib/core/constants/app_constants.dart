@@ -37,6 +37,17 @@ class AppConstants {
   // File storage
   static const String imagesFolder = 'receipt_images';
   static const String pdfsFolder = 'receipt_pdfs';
+  static const receiptImageExtensions = [
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'gif',
+    'bmp',
+    'heic',
+    'heif',
+    'avif',
+  ];
 
   // Date formats
   static const String dateFormatDisplay = 'yyyy年MM月dd日';
