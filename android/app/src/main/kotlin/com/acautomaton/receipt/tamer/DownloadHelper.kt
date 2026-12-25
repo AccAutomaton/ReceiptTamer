@@ -12,7 +12,8 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.OutputStream
+import java.io.InputStream
+import androidx.annotation.RequiresApi
 
 /**
  * DownloadHelper - 文件下载辅助类
@@ -24,81 +25,32 @@ import java.io.OutputStream
 object DownloadHelper {
     private const val BASE_DIR = "ReceiptTamer"
 
-    // 保存最后一次成功保存的文件 Uri，用于打开文件管理器
-    private var lastSavedFileUri: Uri? = null
-    private var lastSavedFilePath: String? = null
-
-    /**
-     * 保存字节数据到 Download/ReceiptTamer/[subDir] 目录
-     *
-     * @param context Application context
-     * @param fileName 文件名
-     * @param bytes 文件字节数据
-     * @param subDir 子目录路径，如 "materials/20260331" 或 "backup/20260331"
-     * @return 保存结果 Map，包含 success、path、error 字段
-     */
     fun saveToDownloadDirectory(
-        context: Context,
-        fileName: String,
-        bytes: ByteArray,
-        subDir: String = ""
+        context: Context, fileName: String, bytes: ByteArray, subDir: String = ""
+    ) = save(context, fileName, subDir) { bytes.inputStream() }
+
+    fun copyToDownloadDirectory(
+        context: Context, sourcePath: String, customFileName: String? = null, subDir: String = ""
     ): Map<String, Any?> {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10+: 使用 MediaStore API
-                saveWithMediaStore(context, fileName, bytes, subDir)
-            } else {
-                // Android 9及以下: 使用传统文件操作
-                saveWithTraditionalMethod(context, fileName, bytes, subDir)
-            }
-        } catch (e: Exception) {
-            LogHelper.e("FILE", "保存文件失败: ${e.message}", e)
-            mapOf(
-                "success" to false,
-                "error" to e.message
-            )
-        }
+        val source = File(sourcePath)
+        return save(context, customFileName ?: source.name, subDir) { source.inputStream() }
     }
 
-    /**
-     * 复制文件到 Download/ReceiptTamer/[subDir] 目录
-     *
-     * @param context Application context
-     * @param sourcePath 源文件路径
-     * @param customFileName 自定义文件名（可选）
-     * @param subDir 子目录路径，如 "materials/20260331" 或 "backup/20260331"
-     * @return 保存结果 Map，包含 success、path、error 字段
-     */
-    fun copyToDownloadDirectory(
-        context: Context,
-        sourcePath: String,
-        customFileName: String? = null,
-        subDir: String = ""
-    ): Map<String, Any?> {
-        return try {
-            val sourceFile = File(sourcePath)
-            if (!sourceFile.exists()) {
-                return mapOf(
-                    "success" to false,
-                    "error" to "源文件不存在"
-                )
-            }
-
-            val fileName = customFileName ?: sourceFile.name
-            val bytes = sourceFile.readBytes()
-
+    private fun save(
+        context: Context, name: String, subDir: String, source: () -> InputStream
+    ): Map<String, Any?> = try {
+        require(name.isNotBlank() && File(name).name == name && name != "." && name != "..")
+        require(subDir.isEmpty() || subDir.split('/').all { it.isNotBlank() && it != "." && it != ".." })
+        source().use { input ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveWithMediaStore(context, fileName, bytes, subDir)
+                saveWithMediaStore(context, name, input, subDir)
             } else {
-                saveWithTraditionalMethod(context, fileName, bytes, subDir)
+                saveWithTraditionalMethod(context, name, input, subDir)
             }
-        } catch (e: Exception) {
-            LogHelper.e("FILE", "复制文件失败: ${e.message}", e)
-            mapOf(
-                "success" to false,
-                "error" to e.message
-            )
         }
+    } catch (e: Exception) {
+        LogHelper.e("FILE", "下载目录保存失败")
+        mapOf("success" to false, "error" to "无法保存文件，请检查可用空间和权限")
     }
 
     /**
@@ -187,159 +139,64 @@ object DownloadHelper {
         return false
     }
 
-    /**
-     * Android 10+: 使用 MediaStore API 保存文件
-     */
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveWithMediaStore(
-        context: Context,
-        fileName: String,
-        bytes: ByteArray,
-        subDir: String
+        context: Context, fileName: String, input: InputStream, subDir: String
     ): Map<String, Any?> {
         val resolver = context.contentResolver
-
-        // 确定 MIME 类型
-        val mimeType = getMimeType(fileName)
-
-        // 构建完整的相对路径
-        val relativePath = if (subDir.isNotEmpty()) {
-            "${Environment.DIRECTORY_DOWNLOADS}/$BASE_DIR/$subDir"
-        } else {
-            "${Environment.DIRECTORY_DOWNLOADS}/$BASE_DIR"
-        }
-
-        // 创建 ContentValues
-        val contentValues = ContentValues().apply {
+        val folder = listOf(Environment.DIRECTORY_DOWNLOADS, BASE_DIR, subDir)
+            .filter { it.isNotEmpty() }.joinToString("/")
+        val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, mimeType)
-            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
-            // 设置文件在下载目录中可见
+            put(MediaStore.Downloads.MIME_TYPE, getMimeType(fileName))
+            put(MediaStore.Downloads.RELATIVE_PATH, folder)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-
-        // 插入文件记录
-        val uri: Uri? = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-
-        if (uri == null) {
-            return mapOf(
-                "success" to false,
-                "error" to "无法创建文件记录"
-            )
-        }
-
-        // 写入文件内容
-        var outputStream: OutputStream? = null
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
         try {
-            outputStream = resolver.openOutputStream(uri)
-            if (outputStream == null) {
-                return mapOf(
-                    "success" to false,
-                    "error" to "无法打开输出流"
-                )
+            checkNotNull(resolver.openOutputStream(uri)).use { output -> input.copyTo(output) }
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            check(resolver.update(uri, values, null, null) == 1)
+            // MediaStore resolves collisions itself and can also normalize a display name.
+            val columns = arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.IS_PENDING)
+            val name = checkNotNull(resolver.query(uri, columns, null, null, null)).use { row ->
+                check(row.moveToFirst() && row.getInt(1) == 0)
+                checkNotNull(row.getString(0)).also { check(it.isNotBlank()) }
             }
-            outputStream.write(bytes)
-            outputStream.flush()
-
-            // 标记文件写入完成
-            contentValues.clear()
-            contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, contentValues, null, null)
-
-            val savedPath = getDownloadDirectoryPath(subDir) + "/" + fileName
-            LogHelper.i("FILE", "文件保存成功: $savedPath")
-
-            // 保存 Uri 用于后续打开文件管理器
-            lastSavedFileUri = uri
-            lastSavedFilePath = savedPath
-
-            return mapOf(
-                "success" to true,
-                "path" to savedPath,
-                "uri" to uri.toString(),
-                "fileName" to fileName
-            )
+            return saved(File(getDownloadDirectoryPath(subDir), name), uri)
         } catch (e: Exception) {
-            LogHelper.e("FILE", "写入文件失败: ${e.message}", e)
-            // 删除失败的文件记录
-            resolver.delete(uri, null, null)
-            return mapOf(
-                "success" to false,
-                "error" to e.message
-            )
-        } finally {
-            outputStream?.close()
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
         }
     }
 
-    /**
-     * Android 9及以下: 使用传统文件操作保存文件
-     */
     private fun saveWithTraditionalMethod(
-        context: Context,
-        fileName: String,
-        bytes: ByteArray,
-        subDir: String
+        context: Context, fileName: String, input: InputStream, subDir: String
     ): Map<String, Any?> {
-        // 获取公共 Download 目录
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val subPath = if (subDir.isNotEmpty()) {
-            "$BASE_DIR/$subDir"
-        } else {
-            BASE_DIR
+        val dir = File(getDownloadDirectoryPath(subDir))
+        check(dir.isDirectory || dir.mkdirs())
+        val original = File(dir, fileName)
+        var target = original
+        var n = 0
+        val extension = original.extension.let { if (it.isEmpty()) "" else ".$it" }
+        // Reserve a new path atomically. Never truncate an existing export.
+        while (!target.createNewFile()) {
+            target = File(dir, "${original.nameWithoutExtension} (${++n})$extension")
         }
-        val targetDir = File(downloadDir, subPath)
-
-        // 创建子目录
-        if (!targetDir.exists()) {
-            if (!targetDir.mkdirs()) {
-                return mapOf(
-                    "success" to false,
-                    "error" to "无法创建目录"
-                )
-            }
-        }
-
-        // 处理文件名冲突
-        var targetFile = File(targetDir, fileName)
-        if (targetFile.exists()) {
-            // 添加时间戳后缀
-            val timestamp = System.currentTimeMillis()
-            val name = fileName.substringBeforeLast(".")
-            val ext = fileName.substringAfterLast(".", "")
-            val newFileName = if (ext.isNotEmpty()) {
-                "${name}_$timestamp.$ext"
-            } else {
-                "${name}_$timestamp"
-            }
-            targetFile = File(targetDir, newFileName)
-        }
-
-        // 写入文件
         try {
-            targetFile.writeBytes(bytes)
-            LogHelper.i("FILE", "文件保存成功: ${targetFile.absolutePath}")
-
-            // 保存路径用于后续打开文件管理器
-            lastSavedFilePath = targetFile.absolutePath
-
-            return mapOf(
-                "success" to true,
-                "path" to targetFile.absolutePath,
-                "uri" to FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    targetFile
-                ).toString(),
-                "fileName" to targetFile.name
-            )
+            target.outputStream().use { output -> input.copyTo(output) }
+            return saved(target, FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target))
         } catch (e: Exception) {
-            LogHelper.e("FILE", "写入文件失败: ${e.message}", e)
-            return mapOf(
-                "success" to false,
-                "error" to e.message
-            )
+            target.delete()
+            throw e
         }
     }
+
+    private fun saved(file: File, uri: Uri) = mapOf(
+        "success" to true, "path" to file.absolutePath,
+        "uri" to uri.toString(), "fileName" to file.name
+    )
 
     /**
      * 根据文件扩展名获取 MIME 类型
@@ -372,7 +229,7 @@ object DownloadHelper {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             listFilesWithMediaStore(context, subDir)
         } else {
-            listFilesWithTraditionalMethod(subDir)
+            listFilesWithTraditionalMethod(context, subDir)
         }
     }
 
@@ -402,6 +259,7 @@ object DownloadHelper {
     /**
      * Android 10+: 使用 MediaStore 查询文件列表
      */
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun listFilesWithMediaStore(context: Context, subDir: String): List<Map<String, Any?>> {
         val resolver = context.contentResolver
 
@@ -472,7 +330,7 @@ object DownloadHelper {
     /**
      * Android 9及以下: 使用传统文件操作列出文件
      */
-    private fun listFilesWithTraditionalMethod(subDir: String): List<Map<String, Any?>> {
+    private fun listFilesWithTraditionalMethod(context: Context, subDir: String): List<Map<String, Any?>> {
         val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val subPath = if (subDir.isNotEmpty()) {
             "$BASE_DIR/$subDir"
@@ -496,7 +354,7 @@ object DownloadHelper {
                     "path" to file.absolutePath,
                     "size" to file.length(),
                     "date" to file.lastModified(),
-                    "uri" to Uri.fromFile(file).toString()
+                    "uri" to FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).toString()
                 )
             }
     }
@@ -518,6 +376,7 @@ object DownloadHelper {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun listSubDirsWithMediaStore(context: Context, basePath: String): List<Map<String, Any?>> {
         val resolver = context.contentResolver
         val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$basePath"

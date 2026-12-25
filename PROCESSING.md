@@ -423,6 +423,8 @@ tools/
 
 ## 文件存储说明
 
+诊断日志默认写入应用内部支持目录的 `logs/private_v2`，不进入系统备份或设备迁移。启动遇到日志目录不可用时自动降级到内存。仅用户主动导出的脱敏 ZIP 进入公共下载目录。详见 `LOG_STANDARD.md`。
+
 ### 自动保存目录
 
 导出的报销材料、备份数据会自动保存到系统的公共下载目录，并按日期分类：
@@ -444,7 +446,11 @@ tools/
 | Android 版本 | 存储方式 | 权限需求 |
 |-------------|---------|---------|
 | Android 10+ | MediaStore API | 无需权限 |
-| Android 9及以下 | 传统文件操作 | WRITE_EXTERNAL_STORAGE |
+| Android 7–9 | 按需申请后读写公共目录 | 读取用 READ_EXTERNAL_STORAGE，保存另需 WRITE_EXTERNAL_STORAGE |
+
+公共目录复制在后台流式执行。Android 10 及以上先关闭输出流并确认发布成功，再查询系统分配的文件名。旧系统以独占创建解决重名。导出结果、归档列表和再次打开使用同一份实际名称与内容 URI。可在专用测试设备启用 `DOWNLOAD_STORAGE_TEST` 运行 `integration_test/download_storage_test.dart` 核对重名文件和内容。
+
+系统自动备份及设备迁移均排除账本库、订单与发票原件、助手历史和任务目录。应用内手动 ZIP 仍携带账本引用的原件。
 
 ### 保存的文件类型
 

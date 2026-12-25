@@ -5,7 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
-import androidx.annotation.NonNull
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -201,7 +202,61 @@ class MainActivity : FlutterActivity() {
         LogHelper.d("APP", "onStop: Activity停止")
     }
 
+    // All storage requests arrive on the main thread. Coalesce requests from a
+    // three-material export, and never ask on startup or on scoped storage.
+    private val downloads = Executors.newSingleThreadExecutor()
+    private val legacyAccess = mutableListOf<(Boolean) -> Unit>()
+    private val downloadPermissionCode = 6421
+
+    private fun withDownloads(
+        result: MethodChannel.Result, write: Boolean = false, run: () -> Any?
+    ) {
+        fun dispatch() {
+            downloads.execute {
+                try {
+                    result.success(run())
+                } catch (e: Exception) {
+                    result.error("DOWNLOAD_FAILED", "无法访问下载目录", null)
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dispatch()
+            return
+        }
+        val required = if (write) Manifest.permission.WRITE_EXTERNAL_STORAGE
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (checkSelfPermission(required) == PackageManager.PERMISSION_GRANTED) {
+            dispatch()
+            return
+        }
+        legacyAccess.add { active ->
+            if (active && checkSelfPermission(required) == PackageManager.PERMISSION_GRANTED) {
+                dispatch()
+            } else {
+                result.error("STORAGE_PERMISSION", "需要存储权限才能访问下载目录", null)
+            }
+        }
+        if (legacyAccess.size == 1) {
+            try {
+                val permissions = if (write) arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, required)
+                    else arrayOf(required)
+                requestPermissions(permissions, downloadPermissionCode)
+            } catch (e: Exception) {
+                finishDownloadPermission(false)
+            }
+        }
+    }
+
+    private fun finishDownloadPermission(active: Boolean) {
+        val requests = legacyAccess.toList()
+        legacyAccess.clear()
+        requests.forEach { it(active) }
+    }
+
     override fun onDestroy() {
+        finishDownloadPermission(false)
+        downloads.shutdown()
         inbox?.detach()
         inbox = null
         AssistantProgress.detach()
@@ -221,6 +276,10 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
+        if (requestCode == downloadPermissionCode) {
+            finishDownloadPermission(!isFinishing && !isDestroyed)
+            return
+        }
         if (AssistantProgress.permissionResult(requestCode)) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
@@ -237,7 +296,7 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
     }
 
-    override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         inbox = ReceiptShareInbox(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         DeepSeekVault.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
@@ -424,13 +483,15 @@ class MainActivity : FlutterActivity() {
                     val bytes = call.argument<ByteArray>("bytes")
                     val subDir = call.argument<String>("subDir") ?: ""
                     if (fileName != null && bytes != null) {
-                        val saveResult = DownloadHelper.saveToDownloadDirectory(
-                            applicationContext,
-                            fileName,
-                            bytes,
-                            subDir
-                        )
-                        result.success(saveResult)
+                        val app = applicationContext
+                        withDownloads(result, write = true) {
+                            DownloadHelper.saveToDownloadDirectory(
+                                app,
+                                fileName,
+                                bytes,
+                                subDir
+                            )
+                        }
                     } else {
                         result.error("INVALID_ARGUMENT", "fileName or bytes is null", null)
                     }
@@ -440,13 +501,15 @@ class MainActivity : FlutterActivity() {
                     val customFileName = call.argument<String>("customFileName")
                     val subDir = call.argument<String>("subDir") ?: ""
                     if (sourcePath != null) {
-                        val saveResult = DownloadHelper.copyToDownloadDirectory(
-                            applicationContext,
-                            sourcePath,
-                            customFileName,
-                            subDir
-                        )
-                        result.success(saveResult)
+                        val app = applicationContext
+                        withDownloads(result, write = true) {
+                            DownloadHelper.copyToDownloadDirectory(
+                                app,
+                                sourcePath,
+                                customFileName,
+                                subDir
+                            )
+                        }
                     } else {
                         result.error("INVALID_ARGUMENT", "sourcePath is null", null)
                     }
@@ -465,31 +528,16 @@ class MainActivity : FlutterActivity() {
                     val name = call.argument<String>("fileName").orEmpty()
                     val uri = call.argument<String>("fileUri").orEmpty()
                     val app = applicationContext
-                    Thread {
-                        try {
-                            result.success(DownloadHelper.stageSavedDocument(app, dir, name, uri))
-                        } catch (e: Exception) {
-                            LogHelper.w("FILE", "无法读取本机文件")
-                            result.error("READ_DOCUMENT_FAILED", "无法读取本机文件", null)
-                        }
-                    }.start()
+                    withDownloads(result) { DownloadHelper.stageSavedDocument(app, dir, name, uri) }
                 }
                 "listFilesInDirectory", "listSubDirectories" -> {
                     val files = call.method == "listFilesInDirectory"
                     val dir = call.argument<String>(if (files) "subDir" else "parentDir").orEmpty()
                     val app = applicationContext
-                    Thread {
-                        try {
-                            val entries = if (files) {
-                                DownloadHelper.listFilesInDirectory(app, dir)
-                            } else {
-                                DownloadHelper.listSubDirectories(app, dir)
-                            }
-                            result.success(entries)
-                        } catch (e: Exception) {
-                            result.error("READ_DIRECTORY_FAILED", "无法读取目录", null)
-                        }
-                    }.start()
+                    withDownloads(result) {
+                        if (files) DownloadHelper.listFilesInDirectory(app, dir)
+                        else DownloadHelper.listSubDirectories(app, dir)
+                    }
                 }
                 "shareFile" -> {
                     val fileUri = call.argument<String>("fileUri")

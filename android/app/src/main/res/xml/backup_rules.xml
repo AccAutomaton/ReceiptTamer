@@ -2,8 +2,11 @@
 <!-- Legacy preferences may still contain credentials before migration. -->
 <full-backup-content>
     <exclude domain="file" path="assistant_tasks" />
+    <exclude domain="file" path="logs" />
     <exclude domain="database" path="." />
     <exclude domain="root" path="app_flutter/assistant_history" />
+    <exclude domain="root" path="app_flutter/receipt_images" />
+    <exclude domain="root" path="app_flutter/receipt_pdfs" />
     <exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />
     <exclude domain="sharedpref" path="assistant_progress.xml" />
 </full-backup-content>
