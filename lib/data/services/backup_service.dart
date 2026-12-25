@@ -15,10 +15,13 @@ import '../../application/assistant/journal.dart' show ChatAgentStorage;
 import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
+import '../../core/utils/date_formatter.dart';
 import '../datasources/database/database_helper.dart';
 import '../datasources/database/assistant_schema.dart';
 import 'ledger_coordinator.dart';
 import '../models/backup_metadata.dart';
+import '../models/invoice.dart';
+import '../models/order.dart';
 
 /// Helper class for passing archive data to isolate
 class _ArchiveData {
@@ -370,58 +373,145 @@ class BackupService {
     required bool legacy,
     required bool live,
   }) async {
-    Future<Map<String, List<Map<String, Object?>>>> read(
-      DatabaseExecutor db,
-    ) async {
-      final rows = <String, List<Map<String, Object?>>>{};
-      for (final table in _businessColumns.entries) {
-        if (legacy && table.key == AppConstants.invoiceOrderRelationsTable) {
-          // v1 allowed orphan rows and several invoices for a single order.
-          // Keep the newest valid invoice, as in the live v1 -> v2 migration.
-          final seen = <int>{};
-          rows[table.key] = [
-            for (final row in await db.rawQuery(_validRelations))
-              if (seen.add(row[AppConstants.colOrderId] as int)) row,
-          ];
-        } else {
-          rows[table.key] = await db.query(table.key, columns: table.value);
-        }
-      }
-      return rows;
-    }
-
-    // Imported databases are immutable isolated files opened read-only.
-    final data = live ? await source.transaction(read) : await read(source);
-    Database? clean;
+    final clean = await openDatabase(
+      output.path,
+      singleInstance: false,
+      version: AppConstants.databaseVersion,
+      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      onCreate: (db, _) => DatabaseHelper.createBusinessSchema(db),
+    );
     try {
-      clean = await openDatabase(
-        output.path,
-        singleInstance: false,
-        version: AppConstants.databaseVersion,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, _) => DatabaseHelper.createBusinessSchema(db),
-      );
-      await clean.transaction((txn) async {
-        final batch = txn.batch();
-        for (final table in data.entries) {
-          for (final row in table.value) {
-            final media = row[AppConstants.colImagePath];
-            final record = Map<String, Object?>.of(row);
-            if (media is String && media.isNotEmpty) {
-              final name = _portableBasename(media);
-              if (name.isEmpty) {
-                throw const _BackupValidationException('附件路径无效');
-              }
-              record[AppConstants.colImagePath] = name;
+      Future<void> copy(DatabaseExecutor reader) =>
+          clean.transaction((writer) async {
+            for (final table in _businessColumns.entries) {
+              await _copyTable(
+                reader,
+                writer,
+                table.key,
+                table.value,
+                legacy: legacy,
+              );
             }
-            batch.insert(table.key, record);
-          }
-        }
-        await batch.commit(noResult: true);
-      });
+          });
+
+      // Keep all pages in a single snapshot. A staged import is read-only.
+      if (live) {
+        await source.transaction(copy);
+      } else {
+        await copy(source);
+      }
     } finally {
-      await clean?.close();
+      await clean.close();
     }
+  }
+
+  Future<void> _copyTable(
+    DatabaseExecutor reader,
+    Transaction writer,
+    String table,
+    List<String> columns, {
+    required bool legacy,
+  }) async {
+    const pageSize = 256;
+    final relation = table == AppConstants.invoiceOrderRelationsTable;
+    final legacyLinks = relation && legacy;
+    int? previousOrder;
+    for (var offset = 0; ; offset += pageSize) {
+      final rows = legacyLinks
+          ? await reader.rawQuery('$_validRelations LIMIT ? OFFSET ?', [
+              pageSize,
+              offset,
+            ])
+          : await reader.query(
+              table,
+              columns: columns,
+              orderBy: relation ? AppConstants.colOrderId : AppConstants.colId,
+              limit: pageSize,
+              offset: offset,
+            );
+      final batch = writer.batch();
+      for (final row in rows) {
+        if (relation) {
+          final orderId = row[AppConstants.colOrderId];
+          if (!_validId(orderId) || !_validId(row[AppConstants.colInvoiceId])) {
+            throw const _BackupValidationException('备份中的关联编号无效');
+          }
+          // Legacy records are ordered by order ID and newest invoice first.
+          if (legacyLinks && previousOrder == orderId) continue;
+          previousOrder = orderId as int;
+          batch.insert(table, row);
+          continue;
+        }
+        _validateReceipt(table, row);
+        final record = Map<String, Object?>.of(row);
+        final media = row[AppConstants.colImagePath] as String;
+        if (media.isNotEmpty) {
+          final name = _portableBasename(media);
+          if (name.isEmpty) {
+            throw const _BackupValidationException('附件路径无效');
+          }
+          record[AppConstants.colImagePath] = name;
+        }
+        batch.insert(table, record);
+      }
+      if (batch.length > 0) await batch.commit(noResult: true);
+      if (rows.length < pageSize) return;
+    }
+  }
+
+  static bool _validId(Object? value) => value is int && value > 0;
+
+  // A well-formed SQLite database may still store TEXT in a REAL column.
+  // Validate before insertion can coerce the type or replace a missing ID.
+  static void _validateReceipt(String table, Map<String, Object?> row) {
+    final order = table == AppConstants.ordersTable;
+    final kind = order ? '订单' : '发票';
+    final id = row[AppConstants.colId];
+    if (!_validId(id)) throw _BackupValidationException('备份中的$kind编号无效');
+    Never invalid(String field) =>
+        throw _BackupValidationException('备份中的$kind #$id 的$field无效');
+    if (row[AppConstants.colImagePath] is! String) invalid('附件路径');
+    final amount =
+        row[order ? AppConstants.colAmount : AppConstants.colTotalAmount];
+    if (amount is! num ||
+        !amount.isFinite ||
+        amount <= 0 ||
+        amount * 100 > 0x1fffffffffffff ||
+        double.parse(amount.toStringAsFixed(2)) != amount) {
+      invalid('金额');
+    }
+    try {
+      if (order) {
+        final item = Order.fromJson(row);
+        if (!_validDate(item.orderDate, dateOnly: true)) invalid('订单日期');
+        if (!MealTime.values.any((meal) => meal.name == item.mealTime)) {
+          invalid('用餐时段');
+        }
+      } else {
+        final item = Invoice.fromJson(row);
+        if (!_validDate(item.invoiceDate)) invalid('开票日期');
+      }
+      if (!_validDate(row[AppConstants.colCreatedAt] as String?)) {
+        invalid('录入时间');
+      }
+      if (!_validDate(row[AppConstants.colUpdatedAt] as String?)) {
+        invalid('更新时间');
+      }
+    } on TypeError {
+      invalid('字段类型');
+    }
+  }
+
+  static final _timestamp = RegExp(
+    r'^(\d{4}-\d{2}-\d{2})(?:[T ]([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$',
+  );
+
+  static bool _validDate(String? value, {bool dateOnly = false}) {
+    if (value == null || (dateOnly && value.length != 10)) return false;
+    final match = _timestamp.firstMatch(value);
+    return match != null &&
+        DateFormatter.parseReceiptTimestamp(match[1]!) != null &&
+        DateTime.tryParse(value) != null;
   }
 
   Future<List<_FileData>> _collectFiles(

@@ -237,6 +237,71 @@ void main() {
       },
     );
 
+    test('备份不能用现有的异常账目覆盖一份可还原备份', () async {
+      final original = await File(backupPath).readAsBytes();
+      final db = await liveDatabase.open();
+      await db.update('orders', {'amount': 'bad amount'});
+      final result = await service.createBackup(backupPath);
+      expect(result.success, isFalse);
+      expect(result.errorMessage, contains('金额'));
+      expect(await File(backupPath).readAsBytes(), original);
+    });
+
+    test('拒绝 SQLite 结构正常但业务字段损坏的单据，两种还原均保留原账本和附件', () async {
+      final source = ZipDecoder().decodeBytes(
+        await File(backupPath).readAsBytes(),
+      );
+      final original = source
+          .findFile('database/${AppConstants.databaseName}')!
+          .content;
+      final file = File(p.join(rootDirectory.path, 'damaged.db'));
+      final zip = p.join(rootDirectory.path, 'damaged.zip');
+      final live = await liveDatabase.open();
+      final generation = LedgerCoordinator.generation;
+      final identity = await AssistantSchema.identity(live);
+      await _addPrivateReceipt(live);
+      for (final (table, column, value, reason) in [
+        ('orders', 'amount', 'bad amount', '金额'),
+        ('orders', 'order_date', null, '订单日期'),
+        ('orders', 'order_date', '2026-02-29', '订单日期'),
+        ('orders', 'meal_time', 'unknown', '用餐时段'),
+        ('invoices', 'invoice_date', '2026-07-01T25:00:00', '开票日期'),
+        ('invoices', 'total_amount', -1.0, '金额'),
+        ('invoices', 'total_amount', 12.345, '金额'),
+        ('invoices', 'seller_name', utf8.encode('unexpected blob'), '字段类型'),
+      ]) {
+        await file.writeAsBytes(original);
+        final broken = await databaseFactoryFfi.openDatabase(
+          file.path,
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+        await broken.update(table, {column: value});
+        await broken.close();
+        await _writeArchiveVariant(
+          backupPath,
+          zip,
+          replacementDatabase: await file.readAsBytes(),
+        );
+        final result = await service.validateBackup(zip);
+        expect(result.isValid, isFalse, reason: column);
+        expect(result.errorMessage, contains(reason));
+        for (final mode in RestoreMode.values) {
+          final restored = await service.restoreBackup(zip, mode);
+          expect(restored.success, isFalse, reason: column);
+          expect(restored.errorMessage, contains(reason));
+        }
+      }
+      expect(LedgerCoordinator.generation, generation);
+      expect(await AssistantSchema.identity(live), identity);
+      expect(await _count(live, 'assistant_journal'), 1);
+      expect((await live.query('orders')).single['amount'], 12.5);
+      expect(
+        await File(p.join(imagesDirectory.path, 'receipt.png')).readAsBytes(),
+        [1, 2, 3, 4],
+      );
+      expect(await tempDirectory.list().toList(), isEmpty);
+    });
+
     test(
       'create backup fails and removes output for a missing media reference',
       () async {
