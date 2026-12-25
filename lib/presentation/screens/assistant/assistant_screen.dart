@@ -287,7 +287,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
     if (!mounted || generation != LedgerCoordinator.generation) return;
     if (sent) _bottom(following: true);
-    if (!sent && continuation == null) {
+    // A rejected credential must not linger in the composer and become a
+    // normal message after a provider change.
+    if (!sent && continuation == null && !_session.blockedInput) {
       _draft.text = text;
       _addAttachments(files);
       _pruneShares();

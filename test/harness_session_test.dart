@@ -11,11 +11,15 @@ import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
 import 'package:receipt_tamer/data/datasources/database/database_helper.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/chat_fakes.dart' show fakeCompletion;
+import 'support/deepseek_fakes.dart';
 
 class _Model extends DeepSeekAdapter {
+  @override
+  Future<void Function(Object?)> chatContentGuard(String id) async => (_) {};
   final prompts = <List<Map<String, Object?>>>[];
   final replies = <Map<String, dynamic> Function(String)>[];
   int summaries = 0;
@@ -99,6 +103,94 @@ void main() {
     model.dispose();
     await db.close();
     await root.delete(recursive: true);
+  });
+  test('误粘贴或识别到当前密钥时拒绝整轮，不落聊天、附件、快照或后续请求', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fx = DeepSeekFixture();
+    addTearDown(fx.adapter.dispose);
+    const marker = 'synthetic-key-abcd';
+    await fx.adapter.connect(marker);
+    final chat = HarnessSession(
+      fx.adapter,
+      journal,
+      reader: _Reader(evidence: '${'字' * 13000}$marker'),
+    );
+    addTearDown(chat.dispose);
+    await chat.ready;
+    await chat.refresh();
+    final source = await File('${root.path}/a.png').writeAsBytes([1]);
+    expect(await chat.send('测试 $marker', []), isFalse);
+    expect(chat.blockedInput, isTrue);
+    expect(chat.issue, contains('API Key'));
+    expect(await chat.send('识别', [AssistantAttachment(source.path)]), isFalse);
+    expect(chat.blockedInput, isTrue);
+    final history = ChatHistory(journal);
+    expect(await (await history.attachmentFolder()).list().toList(), isEmpty);
+    expect(await history.load(), isEmpty);
+    expect((await db.query('assistant_runtime')).single['snapshot'], isNull);
+    expect(fx.requests.any((r) => r.url.path.endsWith('completions')), isFalse);
+    expect(await chat.send('正常提问', []), isTrue);
+    expect(chat.entries.last.kind, 'assistant');
+    expect(chat.blockedInput, isFalse);
+    await fx.adapter.configure(
+      const ModelProviderConfig(
+        isDeepSeek: false,
+        endpoint: 'https://example.test',
+      ),
+      key: 'new-synthetic-key',
+    );
+    await chat.refresh();
+    await chat.send('换连接后提问', []);
+    final requests = fx.requests.where(
+      (r) => r.url.path.endsWith('completions'),
+    );
+    expect(requests, hasLength(2));
+    expect(requests.last.url.host, 'example.test');
+    for (final r in requests) {
+      expect(utf8.decode(r.bodyBytes), isNot(contains(marker)));
+    }
+    for (final table in ['assistant_timeline', 'assistant_runtime']) {
+      expect(jsonEncode(await db.query(table)), isNot(contains(marker)));
+    }
+  });
+
+  test('升级后隔离已被密钥拦截的旧轮次和摘要，保留无关聊天', () async {
+    const marker = 'retired-credential';
+    final history = ChatHistory(journal);
+    await history.append('user', '上一条正常消息');
+    await history.append('assistant', '收到');
+    final bad = await history.append('user', marker);
+    await history.append('tool', '读取附件', {
+      'result': {'text': marker},
+    });
+    await history.append('error', '请从内容中移除 API Key 后再发送');
+    await history.append('summary', '上下文已自动压缩', {
+      'summary': marker,
+      'through': bad.id,
+    });
+    await db.update('assistant_runtime', {'snapshot': marker});
+    await db.insert('assistant_episodes', {
+      'session': 'old',
+      'episode': 'old',
+      'part': 0,
+      'payload': utf8.encode(marker),
+    });
+    final restarted = HarnessSession(model, journal);
+    addTearDown(restarted.dispose);
+    await restarted.ready;
+    expect(await db.query('assistant_episodes'), isEmpty);
+    expect((await db.query('assistant_runtime')).single['snapshot'], isNull);
+    expect(
+      jsonEncode(await db.query('assistant_timeline')),
+      isNot(contains(marker)),
+    );
+    await restarted.send('正常提问', []);
+    final prompt = jsonEncode(model.prompts.single);
+    expect(prompt, contains('上一条正常消息'));
+    expect(prompt, isNot(contains(marker)));
+    expect(prompt, isNot(contains('已移除可能')));
+    await history.load();
+    expect((await db.query('assistant_runtime')).single['snapshot'], isNotNull);
   });
   test('仅在工具执行时记录一次脱敏参数，保留模型需要的原始结果', () async {
     final logs = <String>[];

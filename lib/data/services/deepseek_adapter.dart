@@ -41,6 +41,7 @@ class DeepSeekAdapter extends ChangeNotifier {
   static const _storage = DeepSeekException('无法读写设备安全存储，请稍后重试');
   static const _funds = DeepSeekException('DeepSeek 余额不足，请前往开放平台充值');
   static const _cancelled = DeepSeekException('已停止请求，已发出的内容可能产生费用');
+  static const blockedContent = DeepSeekException('请从内容中移除 API Key 后再发送');
 
   final DeepSeekVault _vault;
   final http.Client Function() _client;
@@ -78,6 +79,17 @@ class DeepSeekAdapter extends ChangeNotifier {
 
   Future<DeepSeekAccount> account() =>
       _local((store) async => store.view(_clock()));
+
+  /// One connection, one turn. Callers can reject unsafe content before
+  /// persisting it without obtaining credentials or rereading the vault.
+  Future<void Function(Object?)> chatContentGuard(String id) =>
+      _local((store) async {
+        final key = store.key;
+        if (store.id != id || key == null) throw _changed;
+        return (value) {
+          if (_containsKey(value, key)) throw blockedContent;
+        };
+      });
 
   Future<DeepSeekAccount> connect(String key) =>
       configure(const ModelProviderConfig(), key: key);
@@ -370,7 +382,7 @@ class DeepSeekAdapter extends ChangeNotifier {
       // A key pasted into the composer or present in OCR output may only be
       // used as the Authorization header, never as a model input.
       if (_containsKey(body, store.key!)) {
-        throw const DeepSeekException('请从内容中移除 API Key 后再发送');
+        throw blockedContent;
       }
       if (image && !store.supportsImages) {
         throw const DeepSeekException('当前连接不支持图片，请先在本机提取文字');

@@ -61,6 +61,7 @@ class ChatAgentStorage implements core.StateStorage {
   /// A different process can only report an interruption. A new model request
   /// requires a new user message, even if the last saved batch was incomplete.
   static Future<void> recover(ChatHistory history, Database db) async {
+    await _retireRejectedTurns(db);
     const orphan = "status='running' AND (owner IS NULL OR owner<>?)";
     if ((await db.query(
       _table,
@@ -79,6 +80,49 @@ class ChatAgentStorage implements core.StateStorage {
       if (changed == 1) {
         await history._insert(tx, 'error', '处理已中断，已保留完成的操作', const {});
       }
+    });
+  }
+
+  // Older builds committed the prompt and read receipts before the request
+  // boundary rejected a credential. Identify those failures even when the
+  // user has replaced the key. Keep unrelated turns and committed writes.
+  static Future<void> _retireRejectedTurns(Database db) async {
+    final rejected = await db.rawQuery(
+      """
+      SELECT failed.id AS last_id,
+        (SELECT MAX(id) FROM $_timeline
+         WHERE id < failed.id AND kind='user') AS first_id
+      FROM $_timeline failed
+      WHERE failed.kind='error' AND failed.body=? ORDER BY failed.id
+    """,
+      ['请从内容中移除 API Key 后再发送'],
+    );
+    if (rejected.isEmpty) return;
+    await db.transaction((tx) async {
+      for (final row in rejected) {
+        final first = row['first_id'] ?? row['last_id'];
+        final last = row['last_id'];
+        await tx.update(
+          _timeline,
+          {'body': '已移除可能包含 API Key 的内容', 'data': '{"blocked":true}'},
+          where: "id BETWEEN ? AND ? AND kind IN ('user','error')",
+          whereArgs: [first, last],
+        );
+        await tx.update(
+          _timeline,
+          {'kind': 'error', 'body': '已移除相关查询结果', 'data': '{"blocked":true}'},
+          where: "id BETWEEN ? AND ? AND kind='tool' AND batch IS NULL",
+          whereArgs: [first, last],
+        );
+        await tx.delete(_preferences, where: 'source=?', whereArgs: [first]);
+      }
+      await tx.update(
+        _timeline,
+        {'data': '{}'},
+        where: "kind='summary' AND id>=?",
+        whereArgs: [rejected.first['first_id'] ?? rejected.first['last_id']],
+      );
+      await invalidate(tx, floor: await floor(tx));
     });
   }
 
@@ -348,6 +392,7 @@ class ChatAgentStorage implements core.StateStorage {
     if (usage.length > 32) {
       snapshot['usages'] = usage.sublist(usage.length - 32);
     }
+    history.checkContent?.call(snapshot);
     return _detachEpisodes(snapshot);
   }
 
@@ -491,6 +536,7 @@ extension ChatModelInput on ChatEntry {
   /// Legacy tool receipts have no provider call ID. Rebuild as facts instead
   /// of fabricating a runnable call, including after a partial batch rewind.
   core.LLMMessage? toModelInput(String model) {
+    if (data['blocked'] == true) return null;
     final meta = {'entry': id};
     String clip(String text, int max) =>
         text.length <= max ? text : '${text.substring(0, max)}…';

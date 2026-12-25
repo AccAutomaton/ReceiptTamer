@@ -40,9 +40,14 @@ class ChatEntry {
 /// Each successful mutation publishes its tool message in the same transaction.
 /// The timeline is local to the ledger, including when restoring an older ZIP.
 class ChatHistory {
-  ChatHistory(this.journal) : generation = LedgerCoordinator.generation;
+  ChatHistory(this.journal, {this.checkContent})
+    : generation = LedgerCoordinator.generation;
   final AssistantJournal journal;
   final int generation;
+  final void Function(Object?)? checkContent;
+
+  ChatHistory forTurn(void Function(Object?) check) =>
+      ChatHistory(journal, checkContent: check);
 
   Future<Directory> attachmentFolder() => run((db) async {
     final ledger = await AssistantSchema.identity(db);
@@ -293,6 +298,7 @@ class ChatHistory {
     ChatData data, {
     String? batch,
   }) async {
+    checkContent?.call([body, data]);
     final now = journal._now();
     final id = await tx.insert(_timeline, {
       'kind': kind,

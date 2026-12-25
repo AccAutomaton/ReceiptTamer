@@ -24,6 +24,7 @@ extension _AttachmentQueries on HarnessTools {
       if (draft.hash != info['hash'] || draft.originalReadable == false) {
         throw changed;
       }
+      history.checkContent?.call(draft.evidence);
       if (draft.evidence.isEmpty) throw const FormatException('文字提取失败，请核对原件');
       text = draft.evidence;
       truncated = false;

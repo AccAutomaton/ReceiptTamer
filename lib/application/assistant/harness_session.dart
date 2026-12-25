@@ -59,6 +59,7 @@ class HarnessSession extends ChangeNotifier {
   int _filterRequest = 0;
   DeepSeekAccount? account;
   String? issue, stage;
+  bool blockedInput = false;
   final _preview = ValueNotifier('');
   ValueListenable<String> get preview => _preview;
   List<core.PlanStep> steps = const [];
@@ -261,6 +262,7 @@ class HarnessSession extends ChangeNotifier {
     Directory folder,
     List<File> staging,
     int evidenceLimit,
+    void Function(Object?) check,
   ) async {
     final id = const Uuid().v4();
     final ext = p.extension(file.path).toLowerCase();
@@ -273,6 +275,7 @@ class HarnessSession extends ChangeNotifier {
       throw JournalConflict('无法读取 ${file.name}，请重新选择');
     }
     final d = await _reader.read(AssistantAttachment(copy.path));
+    check(d.evidence);
     if (file.expectedHash != null && d.hash != file.expectedHash) {
       throw JournalConflict('无法读取 ${file.name}，请重新选择');
     }
@@ -364,7 +367,7 @@ class HarnessSession extends ChangeNotifier {
     }
 
     ChatAgentStorage? storage;
-    final history = _history;
+    late final ChatHistory history;
     Future<ChatEntry> append(
       String kind,
       String body,
@@ -375,10 +378,15 @@ class HarnessSession extends ChangeNotifier {
         history.append(kind, body, data);
     final staging = <File>[];
     bool sent = false, success = false;
+    blockedInput = false;
     issue = null;
     stage = attachments.isEmpty ? '思考中' : '正在读取附件';
     _emit();
     try {
+      final check = await adapter.chatContentGuard(id);
+      if (cancelled()) return false;
+      history = _history.forTurn(check);
+      check([text, for (final f in attachments) f.name]);
       try {
         notification = await tasks?.startChat(() {
           if (_cancel == cancel) stop();
@@ -410,7 +418,13 @@ class HarnessSession extends ChangeNotifier {
           await tasks?.attachmentProgress(notification, i, attachments.length);
         }
         if (cancelled()) return false;
-        final saved = await _prepare(file, folder, staging, evidenceLimit);
+        final saved = await _prepare(
+          file,
+          folder,
+          staging,
+          evidenceLimit,
+          check,
+        );
         incoming.add(saved.info);
         files[saved.info['file_id']] = saved;
         if (images != null && !file.isPdf && saved.info['unreadable'] != true) {
@@ -519,6 +533,8 @@ ${images == null ? '当前模型只能看文字。' : '仅本次请求附上的�
       }
     } catch (error) {
       if (!cancelled()) {
+        blockedInput =
+            !sent && identical(error, DeepSeekAdapter.blockedContent);
         issue = switch (error) {
           DeepSeekException e => e.message,
           JournalConflict e => e.message,

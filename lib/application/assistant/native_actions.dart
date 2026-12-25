@@ -22,6 +22,7 @@ class NativeActions extends core.AgentHook {
     final title = titles[name];
     if (title != null && !tools.cancelled()) {
       final args = jsonDecode(context.call.arguments) as ChatData;
+      tools.history.checkContent?.call(args);
       tools._logSink(
         'I',
         LogConfig.moduleLlm,

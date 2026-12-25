@@ -261,6 +261,7 @@ class HarnessTools {
 
   Future<ChatData> execute(String tool, ChatData args) async {
     if (cancelled()) throw const JournalConflict('已停止');
+    history.checkContent?.call(args);
     final title = titles[tool]!;
     _logSink(
       'I',

@@ -6,6 +6,8 @@ import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 
 class MemoryChat extends ChatHistory {
   MemoryChat([this.seed = const []]) : super(AssistantJournal());
+  @override
+  ChatHistory forTurn(void Function(Object?) check) => this;
   final List<ChatEntry> seed;
   @override
   Future<ChatAgentStorage?> agentStorage() async => null;
@@ -77,6 +79,8 @@ class MemoryChat extends ChatHistory {
 }
 
 class ChatModel extends DeepSeekAdapter {
+  @override
+  Future<void Function(Object?)> chatContentGuard(String id) async => (_) {};
   String? connection = 'test';
   ModelProviderConfig provider = const ModelProviderConfig();
 
