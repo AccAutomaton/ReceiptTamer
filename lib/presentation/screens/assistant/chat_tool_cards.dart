@@ -371,12 +371,13 @@ class LedgerChangeMessage extends StatelessWidget {
                   action: entry.data['tool'] == 'edit_record' ? '已修改' : '已添加',
                 ),
         ),
-        HyperIconAction(
-          tooltip: '回滚到此处',
-          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-          icon: const HyperIcon(Icons.undo_rounded, size: 20),
-          onPressed: onRollback,
-        ),
+        if (entry.hasRollbackPoint)
+          HyperIconAction(
+            tooltip: '回滚到此处',
+            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+            icon: const HyperIcon(Icons.undo_rounded, size: 20),
+            onPressed: onRollback,
+          ),
       ],
     );
   }

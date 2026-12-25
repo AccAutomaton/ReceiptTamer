@@ -368,7 +368,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _rollback(ChatEntry point) async {
-    if (!_free || !point.hasLedgerChange) return;
+    if (!_free || !point.hasRollbackPoint) return;
     _inputFocus.unfocus();
     final generation = LedgerCoordinator.generation;
     final ChatRewindPreview preview;

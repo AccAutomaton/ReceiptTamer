@@ -5,6 +5,8 @@ typedef ChatData = Map<String, dynamic>;
 typedef ChatRewindPreview = ({int count, int lastId, List<String> writes});
 
 class ChatEntry {
+  static const archivedChangeKind = 'archived_change';
+
   const ChatEntry(
     this.id,
     this.time,
@@ -19,10 +21,11 @@ class ChatEntry {
   final String kind, body;
   final ChatData data;
   final String? batch;
-  bool get isTool => kind == 'tool';
+  bool get isTool => kind == 'tool' || kind == archivedChangeKind;
   bool get isPreference => isTool && preferenceTools.contains(data['tool']);
   // Only the transaction that commits a ledger change can attach a batch.
-  bool get hasLedgerChange => isTool && batch?.isNotEmpty == true;
+  bool get hasRollbackPoint => kind == 'tool' && batch?.isNotEmpty == true;
+  bool get hasLedgerChange => kind == archivedChangeKind || hasRollbackPoint;
   bool get boundary => kind == 'clear' || kind == 'summary';
   Iterable<ChatData> get files =>
       (data['files'] as List? ?? const []).cast<ChatData>();
@@ -62,6 +65,15 @@ class ChatHistory {
   );
 
   static const pageSize = 30;
+
+  /// Retire rollback points without rewriting the tool snapshots or treating
+  /// failed calls and read-only tools as committed changes.
+  static Future<void> archiveChanges(Transaction tx) async {
+    await tx.update(_timeline, {
+      'kind': ChatEntry.archivedChangeKind,
+      'batch': null,
+    }, where: "kind='tool' AND batch IS NOT NULL AND batch<>''");
+  }
 
   /// A transient presentation-only history may not have a persistent ledger.
   Future<ChatAgentStorage?> agentStorage() => ChatAgentStorage.open(this);
@@ -607,7 +619,7 @@ class ChatHistory {
   /// Roll back *including* the selected call. Check the exact visible suffix,
   /// so a concurrent reply or an expired receipt can never be silently lost.
   Future<void> rewind(ChatEntry point, int lastId) => run((db) async {
-    if (!point.hasLedgerChange) throw const JournalConflict('只有已写入账本的操作可以回滚');
+    if (!point.hasRollbackPoint) throw const JournalConflict('此操作无法回滚');
     final tail = await db.query(
       _timeline,
       columns: ['id', 'kind', 'batch'],

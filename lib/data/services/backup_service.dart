@@ -11,7 +11,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../../application/assistant/journal.dart' show ChatAgentStorage;
+import '../../application/assistant/journal.dart'
+    show ChatAgentStorage, ChatHistory;
 import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
@@ -1890,9 +1891,7 @@ class BackupService {
   // A merge only appends to the same ledger. Its identity owns the private
   // copies of chat attachments. Never replace it or delete the timeline.
   static Future<void> _invalidateMergedContext(Transaction transaction) async {
-    await transaction.update('assistant_timeline', {
-      'batch': null,
-    }, where: 'batch IS NOT NULL');
+    await ChatHistory.archiveChanges(transaction);
     final tail = await transaction.query(
       'assistant_timeline',
       columns: ['id', 'kind'],

@@ -562,12 +562,20 @@ void main() {
     expect(find.text('等用户确认'), findsNothing);
   });
 
-  for (final legacy in [true, false]) {
-    testWidgets('${legacy ? "旧回执补读单笔" : "合开回执快照"}展示真实开票方与各店名，可打开原单据', (
-      tester,
-    ) async {
+  for (final (legacy, archived) in [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    final scenario = archived
+        ? '合并后的只读回执'
+        : legacy
+        ? '旧回执补读单笔'
+        : '合开回执快照';
+    testWidgets('$scenario展示真实开票方与各店名，可打开原单据', (tester) async {
       var reads = 0;
-      final entry = ChatEntry(8, DateTime(2026), 'tool', '已关联', {
+      final kind = archived ? ChatEntry.archivedChangeKind : 'tool';
+      final entry = ChatEntry(8, DateTime(2026), kind, '已关联', {
         'tool': 'link_orders',
         'result': {
           'invoice_id': 62,
@@ -584,7 +592,7 @@ void main() {
             },
           },
         },
-      }, 'receipt');
+      }, archived ? null : 'receipt');
       final router = GoRouter(
         routes: [
           GoRoute(
@@ -615,6 +623,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(reads, 0);
       final label = legacy ? '已关联 1 笔订单' : '已关联 2 笔订单';
+      expect(find.byTooltip('回滚到此处'), archived ? findsNothing : findsOneWidget);
       expect(find.text('票面 ¥40.80'), findsOneWidget);
       expect(find.text(legacy ? '实付 ¥40.80' : '实付 ¥43.80'), findsOneWidget);
       await tester.tap(find.text(label));

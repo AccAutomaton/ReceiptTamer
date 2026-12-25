@@ -672,7 +672,10 @@ void main() {
         'kind': 'tool',
         'body': '已保存',
         'at_ms': 2,
-        'data': '{}',
+        'data': jsonEncode({
+          'tool': 'add_order',
+          'result': {'id': 1, 'name': '面馆', 'amount_cents': 2750},
+        }),
         'batch': 'b',
       });
       await db.execute(
@@ -731,9 +734,21 @@ void main() {
         ),
       );
       final messages = await reopened.load();
-      expect(messages.map((entry) => entry.kind), ['user', 'tool', 'clear']);
+      expect(messages.map((entry) => entry.kind), [
+        'user',
+        ChatEntry.archivedChangeKind,
+        'clear',
+      ]);
       expect(messages.first.body, '保留这段对话');
-      expect(messages[1].hasLedgerChange, isFalse);
+      final archived = messages[1];
+      expect(archived.isTool, isTrue);
+      expect(archived.hasLedgerChange, isTrue);
+      expect(archived.data['result']['amount_cents'], 2750);
+      expect(archived.hasRollbackPoint, isFalse);
+      await expectLater(
+        reopened.rewind(archived, messages.last.id),
+        throwsA(isA<JournalConflict>()),
+      );
       expect(await file.exists(), isTrue);
       expect(await reopened.context(), isEmpty);
     });
