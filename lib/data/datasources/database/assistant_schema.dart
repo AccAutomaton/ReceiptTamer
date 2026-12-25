@@ -30,6 +30,19 @@ abstract final class AssistantSchema {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS assistant_by_time ON assistant_timeline(at_ms)',
     );
+    await db.execute('''CREATE TABLE IF NOT EXISTS assistant_query_pages (
+      entry_id INTEGER NOT NULL, page INTEGER NOT NULL, data TEXT NOT NULL,
+      PRIMARY KEY(entry_id, page))''');
+    // A rewind, overwrite or credential redaction retires its result pages
+    // in the same transaction, including on connections without foreign keys.
+    await db.execute('''CREATE TRIGGER IF NOT EXISTS rt_delete_query_pages
+      AFTER DELETE ON assistant_timeline WHEN OLD.kind='tool' BEGIN
+      DELETE FROM assistant_query_pages WHERE entry_id=OLD.id;
+    END''');
+    await db.execute('''CREATE TRIGGER IF NOT EXISTS rt_retire_query_pages
+      AFTER UPDATE OF kind ON assistant_timeline WHEN OLD.kind='tool' AND NEW.kind!='tool' BEGIN
+      DELETE FROM assistant_query_pages WHERE entry_id=OLD.id;
+    END''');
     // The clear watermark outlives a rewind that removes the visible marker.
     // A snapshot is replaceable. Neither it nor this cursor belongs in a ZIP.
     await db.execute(

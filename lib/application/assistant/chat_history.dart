@@ -70,6 +70,7 @@ class ChatHistory {
   Future<List<ChatEntry>> load({int? before, DateTime? day}) => run((db) async {
     if (before == null && day == null) {
       await ChatAgentStorage.recover(this, db);
+      await _QueryPages.migrate(db);
     }
     final conditions = <String>[];
     final args = <int>[];
@@ -315,12 +316,36 @@ class ChatHistory {
     String body, [
     ChatData data = const {},
   ]) => run((db) async {
+    final rows = kind == 'tool' ? _QueryPages.records(data) : null;
+    if (rows != null) {
+      checkContent?.call(data);
+      return db.transaction((tx) async {
+        final entry = await _insert(
+          tx,
+          kind,
+          body,
+          _QueryPages.preview(data, rows),
+        );
+        await _QueryPages.write(tx, entry.id, rows);
+        return entry;
+      });
+    }
     if (kind != 'clear') return _insert(db, kind, body, data);
     return db.transaction((tx) async {
       final marker = await _insert(tx, kind, body, data);
       await ChatAgentStorage.invalidate(tx, floor: marker.id);
       return marker;
     });
+  });
+
+  Future<ChatData> querySnapshot(ChatEntry entry) => run((db) async {
+    final result = entry.data['result'] as ChatData;
+    final records = await _QueryPages.read(
+      db,
+      entry.id,
+      result['count'],
+    ).toList();
+    return {...result, 'records': records}..remove('next_offset');
   });
 
   Future<ChatEntry> _receipt(

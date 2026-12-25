@@ -730,6 +730,89 @@ void main() {
     expect(session.entries.any((e) => e.hasLedgerChange), isFalse);
   });
 
+  test('大批重复附件按页落库，按日期查找和重启后仍可查看原始匹配', () async {
+    final files = <AssistantAttachment>[];
+    const n = 150;
+    const pairs = n * (n - 1) ~/ 2;
+    for (var i = 0; i < n; i++) {
+      final file = await File('${root.path}/重复票据-$i.pdf').writeAsBytes([42]);
+      files.add(AssistantAttachment(file.path));
+    }
+    model.tool('find_duplicates', (_) => {'offset': pairs - 3});
+    model.tool('list_attachments', (_) => {'offset': n - 2});
+    await session.send('核对重复', files);
+    final queries = session.entries.where((e) => e.isTool).toList();
+    expect(queries, hasLength(2));
+    final duplicate = queries.first;
+    expect(duplicate.data['result']['count'], pairs);
+    expect(duplicate.data['result']['records'], hasLength(3));
+    final calls = model.prompts.last
+        .where((m) => m['role'] == 'tool')
+        .map((m) => jsonDecode(m['content'] as String))
+        .toList();
+    expect(calls.first['records'], hasLength(3));
+    expect(calls.first['records'].last['source'], '重复票据-149.pdf');
+    expect(calls.last['records'], hasLength(2));
+    expect(calls.last['records'].last['status'], 'duplicate');
+    for (final table in ['assistant_timeline', 'assistant_query_pages']) {
+      final size = (await db.rawQuery(
+        "SELECT MAX(length(CAST(data AS BLOB))) AS bytes FROM $table",
+      )).single['bytes'];
+      expect(size, lessThan(256 * 1024));
+    }
+    final restored = HarnessSession(model, journal);
+    addTearDown(restored.dispose);
+    await restored.ready;
+    await restored.showDay(duplicate.time);
+    final old = restored.visible.entries.firstWhere(
+      (e) => e.id == duplicate.id,
+    );
+    final requests = model.prompts.length;
+    final all = await restored.allResults(old);
+    expect(all['records'], hasLength(pairs));
+    expect(all['records'].first['source'], '重复票据-1.pdf');
+    expect(all['records'].last['source'], '重复票据-149.pdf');
+    expect(model.prompts, hasLength(requests));
+    await restored.clearContext();
+    expect((await restored.allResults(old))['records'], hasLength(pairs));
+    final history = ChatHistory(journal);
+    expect(await history.attachmentIndex(all: true, turn: 0), isEmpty);
+    await AssistantSchema.reset(db);
+    expect(await db.query('assistant_query_pages'), isEmpty);
+  });
+
+  test('旧聊天超大查重行按字节分段迁移，不截断中文或重复生成页面', () async {
+    final rows = List.generate(
+      3200,
+      (i) => {
+        'source': '中文票据-$i.pdf',
+        'reason': '名称、日期与金额相同，疑似重复',
+        'file_id': 'file-$i',
+      },
+    );
+    final data = jsonEncode({
+      'tool': 'find_duplicates',
+      'args': {'offset': 100},
+      'result': {'count': rows.length, 'records': rows},
+    });
+    expect(utf8.encode(data).length, greaterThan(256 * 1024));
+    await db.insert('assistant_timeline', {
+      'kind': 'tool',
+      'body': '检查重复',
+      'at_ms': 12345,
+      'data': data,
+    });
+    final history = ChatHistory(journal);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final entry = (await history.load()).single;
+      expect(entry.data['result']['records'], hasLength(20));
+      expect(entry.data['result']['next_offset'], 120);
+      expect((await history.querySnapshot(entry))['records'], rows);
+    }
+    await db.delete('assistant_timeline');
+    expect(await db.query('assistant_query_pages'), isEmpty);
+  });
+
   test('附件快照跨页可查，模型只接收本页，清除不会重新暴露旧文件', () async {
     final files = <AssistantAttachment>[];
     for (var i = 0; i < 23; i++) {

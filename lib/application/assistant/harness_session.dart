@@ -129,6 +129,7 @@ class HarnessSession extends ChangeNotifier {
 
   /// Reuse the original filters without sending a turn or appending a tool call.
   Future<ChatData> allResults(ChatEntry entry) {
+    if (entry.data['pages'] == true) return _history.querySnapshot(entry);
     return _history.run(
       (db) => HarnessTools.query(
         db,

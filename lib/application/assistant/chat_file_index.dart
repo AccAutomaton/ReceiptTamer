@@ -28,8 +28,17 @@ extension ChatFileIndex on ChatHistory {
           final data = jsonDecode(row['data'] as String) as ChatData;
           if (row['kind'] == 'tool') {
             if (data['tool'] == 'find_duplicates') {
-              for (final record
-                  in data['result']?['records'] as List? ?? const []) {
+              final records = data['pages'] == true
+                  ? _QueryPages.read(
+                      tx,
+                      row['id'] as int,
+                      data['result']['count'],
+                    )
+                  : Stream<ChatData>.fromIterable(
+                      (data['result']?['records'] as List? ?? const [])
+                          .cast<ChatData>(),
+                    );
+              await for (final record in records) {
                 if (record['source_file_id'] case String file) {
                   matches.putIfAbsent(file, () => record);
                 }

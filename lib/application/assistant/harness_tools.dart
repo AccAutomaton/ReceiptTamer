@@ -293,6 +293,7 @@ class HarnessTools {
     }
     onEntry(entry);
     final result = entry.data['result'] as ChatData;
+    if (entry.data['pages'] == true) return result;
     return tool == 'list_attachments' || tool == 'find_duplicates'
         ? _page(result, args)
         : result;

@@ -658,6 +658,7 @@ class _ChatQueryState extends State<ChatQuery>
     final count =
         _result[_statistics ? 'group_count' : 'count'] as int? ?? rows.length;
     final paged =
+        widget.entry.data['pages'] == true ||
         !_shops && (count > rows.length || _result['next_offset'] != null);
     return [
       if (rows.isEmpty && !_duplicates)
@@ -700,12 +701,19 @@ class _ChatQueryState extends State<ChatQuery>
   Future<void> _showAll(List<ChatData> rows, bool paged) async {
     // Fully saved results remain a snapshot. Only incomplete pages need a
     // fresh read, since orders can have changed since the conversation.
-    final current = paged && widget.onAllResults != null;
-    if (current) {
+    final snapshot = widget.entry.data['pages'] == true;
+    final current = paged && !snapshot && widget.onAllResults != null;
+    if ((current || snapshot) && widget.onAllResults != null) {
       setState(() => _reading = true);
       try {
         final result = await widget.onAllResults!(widget.entry);
-        rows = (result['records'] as List).cast<ChatData>();
+        rows = [
+          if (_duplicates)
+            for (final name
+                in (result['failed'] as List? ?? const []).whereType<String>())
+              {'unchecked': name},
+          ...(result['records'] as List).cast<ChatData>(),
+        ];
       } catch (_) {
         if (mounted) AppNotice.warning(context, '暂时无法读取账本');
         return;

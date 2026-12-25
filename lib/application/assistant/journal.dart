@@ -28,6 +28,7 @@ part 'journal_automation.dart';
 part 'journal_files.dart';
 part 'journal_replay.dart';
 part 'chat_history.dart';
+part 'chat_query_pages.dart';
 part 'chat_file_index.dart';
 part 'agent_storage.dart';
 part 'agent_episodes.dart';
