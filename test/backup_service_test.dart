@@ -1084,6 +1084,86 @@ void main() {
       );
     });
 
+    test('同名原件冲突后覆盖再两次合并，复用正确图片和 PDF 并保留合法重复行', () async {
+      final db = await liveDatabase.open();
+      final order = Map<String, Object?>.of((await db.query('orders')).single)
+        ..remove('id');
+      final invoice = Map<String, Object?>.of(
+        (await db.query('invoices')).single,
+      )..remove('id');
+      final image = File(p.join(imagesDirectory.path, 'invoice.png'));
+      await image.writeAsBytes([5, 4, 3, 2, 1]);
+      invoice['image_path'] = image.path;
+      final invoiceId = await db.insert('invoices', invoice);
+      final orderId = await db.insert('orders', order);
+      await db.insert('invoice_order_relations', {
+        'invoice_id': invoiceId,
+        'order_id': orderId,
+      });
+      final backup = await service.createBackup(backupPath);
+      expect(backup.success, isTrue, reason: backup.errorMessage);
+      for (final file in [
+        File(order['image_path'] as String),
+        image,
+        File(p.join(pdfsDirectory.path, 'invoice.pdf')),
+      ]) {
+        await file.writeAsBytes([0, 0, 0]);
+      }
+      final overwrite = await service.restoreBackup(
+        backupPath,
+        RestoreMode.overwrite,
+      );
+      expect(overwrite.success, isTrue, reason: overwrite.errorMessage);
+      final restored = await liveDatabase.open();
+      final generation = LedgerCoordinator.generation;
+      final originalOrders = await restored.query('orders', orderBy: 'id');
+      final originalInvoices = await restored.query('invoices', orderBy: 'id');
+      final relations = await restored.query(
+        'invoice_order_relations',
+        orderBy: 'order_id',
+      );
+      expect(originalOrders, hasLength(2));
+      expect(originalInvoices, hasLength(2));
+      expect(relations, hasLength(2));
+      for (var i = 0; i < 2; i++) {
+        final result = await service.restoreBackup(
+          backupPath,
+          RestoreMode.incremental,
+        );
+        expect(result.success, isTrue, reason: result.errorMessage);
+        expect(result.warningMessage, isNull);
+        expect(await restored.query('orders', orderBy: 'id'), originalOrders);
+        expect(
+          await restored.query('invoices', orderBy: 'id'),
+          originalInvoices,
+        );
+        expect(
+          await restored.query('invoice_order_relations', orderBy: 'order_id'),
+          relations,
+        );
+        expect(await _fileCount(imagesDirectory), 2);
+        expect(await _fileCount(pdfsDirectory), 1);
+        expect(LedgerCoordinator.generation, generation);
+      }
+    });
+
+    test('附件同名同长度但内容不同的两笔记录仍分别保留', () async {
+      final db = await liveDatabase.open();
+      await File(
+        p.join(imagesDirectory.path, 'receipt.png'),
+      ).writeAsBytes([4, 3, 2, 1]);
+      for (var i = 0; i < 2; i++) {
+        final result = await service.restoreBackup(
+          backupPath,
+          RestoreMode.incremental,
+        );
+        expect(result.success, isTrue, reason: result.errorMessage);
+        expect(await _count(db, 'orders'), 2);
+        expect(await _count(db, 'invoices'), 1);
+        expect(await _fileCount(imagesDirectory), 2);
+      }
+    });
+
     test(
       'incremental restore is idempotent and maps conflicting media paths',
       () async {

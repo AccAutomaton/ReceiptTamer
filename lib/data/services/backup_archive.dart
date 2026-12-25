@@ -9,6 +9,34 @@ typedef _StagedArchive = ({
   Map<String, _StagedFile> pdfs,
 });
 
+String _mediaKey(String name, String digest) =>
+    '${path.extension(name).toLowerCase()}:$digest';
+
+// Never use an imported path to open a local file. Only consider currently
+// referenced originals with a size found in the incoming archive.
+Future<Map<String, String>> _indexExistingMedia(
+  ({Set<String> names, Map<String, Set<int>> folders}) job,
+) async {
+  final result = <String, String>{};
+  for (final folder in job.folders.entries) {
+    if (folder.value.isEmpty) continue;
+    final directory = Directory(folder.key);
+    final pdfs = path.basename(directory.path) == AppConstants.pdfsFolder;
+    await for (final file in directory.list(followLinks: false)) {
+      if (file is! File) continue;
+      final name = path.basename(file.path);
+      if (!job.names.contains(name) ||
+          (path.extension(name).toLowerCase() == '.pdf') != pdfs ||
+          !folder.value.contains(await file.length())) {
+        continue;
+      }
+      final digest = await sha256.bind(file.openRead()).first;
+      result[name] = _mediaKey(name, digest.toString());
+    }
+  }
+  return result;
+}
+
 // Only paths and the small manifest cross the isolate boundary. Storing
 // already compressed originals avoids building a compressed member in memory.
 void _encodeArchiveInIsolate(_ArchiveJob job) {

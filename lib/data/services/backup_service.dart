@@ -1486,15 +1486,33 @@ class BackupService {
       await imagesDir.create(recursive: true);
       await pdfsDir.create(recursive: true);
 
+      final currentDatabase = await _openCurrentDatabase();
+      final originals = await currentDatabase.rawQuery(
+        'SELECT image_path FROM orders UNION SELECT image_path FROM invoices',
+      );
+      final mediaKeys = await compute(_indexExistingMedia, (
+        names: {
+          for (final row in originals)
+            _portableBasename(row['image_path'] as String),
+        },
+        folders: {
+          imagesDir.path: prepared.images.values
+              .map((item) => item.size)
+              .toSet(),
+          pdfsDir.path: prepared.pdfs.values.map((item) => item.size).toSet(),
+        },
+      ));
       final imagePaths = await _restoreMediaIncrementally(
         prepared.images,
         imagesDir,
         createdFiles,
+        mediaKeys: mediaKeys,
       );
       final pdfPaths = await _restoreMediaIncrementally(
         prepared.pdfs,
         pdfsDir,
         createdFiles,
+        mediaKeys: mediaKeys,
       );
       onProgress?.call(0.48);
 
@@ -1503,11 +1521,10 @@ class BackupService {
         readOnly: true,
         singleInstance: false,
       );
-      final currentDatabase = await _openCurrentDatabase();
-
       final summary = await _mergeDatabaseData(
         sourceDatabase,
         currentDatabase,
+        mediaKeys: mediaKeys,
         imagesDir: imagesDir,
         pdfsDir: pdfsDir,
         imagePaths: imagePaths,
@@ -1582,13 +1599,27 @@ class BackupService {
   Future<Map<String, String>> _restoreMediaIncrementally(
     Map<String, _StagedFile> sourceFiles,
     Directory destinationDirectory,
-    List<File> createdFiles,
-  ) async {
+    List<File> createdFiles, {
+    Map<String, String>? mediaKeys,
+  }) async {
     final restoredPaths = <String, String>{};
     final entries = sourceFiles.entries.toList()
       ..sort((left, right) => left.key.compareTo(right.key));
+    final byContent = <String, String>{
+      if (mediaKeys != null)
+        for (final item in mediaKeys.entries) item.value: item.key,
+    };
 
     for (final entry in entries) {
+      final key = _mediaKey(entry.key, entry.value.digest);
+      final existing = byContent[key];
+      if (existing != null) {
+        // A prior overwrite may have had to rename the original. Reuse it
+        // even after its unsuffixed name becomes available again.
+        final name = mediaKeys![entry.key] == key ? entry.key : existing;
+        restoredPaths[entry.key] = path.join(destinationDirectory.path, name);
+        continue;
+      }
       final destination = await _selectIncrementalMediaDestination(
         destinationDirectory,
         entry.key,
@@ -1608,6 +1639,7 @@ class BackupService {
         }
       }
       restoredPaths[entry.key] = destination.path;
+      mediaKeys?[path.basename(destination.path)] = key;
     }
     return restoredPaths;
   }
@@ -1681,6 +1713,7 @@ class BackupService {
   Future<_MergeSummary> _mergeDatabaseData(
     Database sourceDb,
     Database destDb, {
+    required Map<String, String> mediaKeys,
     required Directory imagesDir,
     required Directory pdfsDir,
     required Map<String, String> imagePaths,
@@ -1729,7 +1762,11 @@ class BackupService {
       final availableInvoiceIds = <String, ListQueue<int>>{};
 
       for (final order in existingOrders) {
-        final fingerprint = _recordFingerprint(order, orderFingerprintColumns);
+        final fingerprint = _recordFingerprint(
+          order,
+          orderFingerprintColumns,
+          mediaKeys,
+        );
         availableOrderIds
             .putIfAbsent(fingerprint, ListQueue<int>.new)
             .add((order[AppConstants.colId] as num).toInt());
@@ -1738,6 +1775,7 @@ class BackupService {
         final fingerprint = _recordFingerprint(
           invoice,
           invoiceFingerprintColumns,
+          mediaKeys,
         );
         availableInvoiceIds
             .putIfAbsent(fingerprint, ListQueue<int>.new)
@@ -1761,6 +1799,7 @@ class BackupService {
         final fingerprint = _recordFingerprint(
           restoredOrder,
           orderFingerprintColumns,
+          mediaKeys,
         );
         final availableIds = availableOrderIds[fingerprint];
         if (availableIds != null && availableIds.isNotEmpty) {
@@ -1788,6 +1827,7 @@ class BackupService {
         final fingerprint = _recordFingerprint(
           restoredInvoice,
           invoiceFingerprintColumns,
+          mediaKeys,
         );
         final availableIds = availableInvoiceIds[fingerprint];
         if (availableIds != null && availableIds.isNotEmpty) {
@@ -1878,11 +1918,18 @@ class BackupService {
     await transaction.delete('assistant_pending_links');
   }
 
-  String _recordFingerprint(Map<String, dynamic> record, List<String> columns) {
+  String _recordFingerprint(
+    Map<String, dynamic> record,
+    List<String> columns,
+    Map<String, String> mediaKeys,
+  ) {
+    final media = _portableBasename(
+      record[AppConstants.colImagePath] as String,
+    );
     return jsonEncode([
       for (final column in columns)
         if (column == AppConstants.colImagePath)
-          _portableBasename((record[column] ?? '').toString())
+          mediaKeys[media] ?? ['name', media]
         else if (record[column] is num)
           (record[column] as num).toDouble()
         else
