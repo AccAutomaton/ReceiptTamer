@@ -626,10 +626,6 @@ class LogService {
       final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
       final zipFileName = '${LogConfig.exportFilePrefix}$timestamp.zip';
 
-      // 创建临时ZIP文件
-      final tempDir = await getTemporaryDirectory();
-      final zipPath = path.join(tempDir.path, zipFileName);
-
       // 创建ZIP归档
       final archive = Archive();
 
