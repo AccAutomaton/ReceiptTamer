@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.io.InputStream
 import androidx.annotation.RequiresApi
@@ -246,7 +247,7 @@ object DownloadHelper {
 
         val target = File.createTempFile("receipt_document_", ".$suffix", context.cacheDir)
         try {
-            requireNotNull(context.contentResolver.openInputStream(Uri.parse(uri))).use { source ->
+            requireNotNull(context.contentResolver.openInputStream(uri.toUri())).use { source ->
                 target.outputStream().use { output -> source.copyTo(output) }
             }
             return target.path
@@ -544,7 +545,7 @@ object DownloadHelper {
     }
 
     private fun resolveShareUri(context: Context, value: String): Uri {
-        val parsed = Uri.parse(value)
+        val parsed = value.toUri()
         if (parsed.scheme == "content") return parsed
         val file = if (parsed.scheme == "file") {
             File(requireNotNull(parsed.path))
