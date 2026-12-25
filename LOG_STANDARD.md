@@ -50,9 +50,9 @@ logService.diag(LogConfig.moduleLlm, 'Processing time', '1250ms');
 ### 示例
 
 ```
-[2026-04-04 14:30:15] [INFO] [DB] Order created: id=123, shop="美团外卖"
-[2026-04-04 14:30:16] [ERROR] [OCR] Recognition failed: timeout
-[2026-04-04 14:30:17] [DIAG] [LLM] Extraction time: 1250ms
+[2026-04-04 14:30:15] [INFO] [DB] 订单已插入
+[2026-04-04 14:30:16] [ERROR] [OCR] OCR (超时)
+[2026-04-04 14:30:17] [DIAG] [LLM] extraction_ms: 1250
 ```
 
 ### 诊断日志格式
@@ -60,8 +60,8 @@ logService.diag(LogConfig.moduleLlm, 'Processing time', '1250ms');
 诊断日志用于记录性能指标和技术调试数据：
 
 ```dart
-logService.diag(LogConfig.moduleLlm, 'Processing time', '${stopwatch.elapsedMilliseconds}ms');
-logService.diag(LogConfig.moduleOcr, 'Text blocks', textBlocks.length);
+logService.diag(LogConfig.moduleLlm, 'processing_ms', stopwatch.elapsedMilliseconds);
+logService.diag(LogConfig.moduleOcr, 'text_blocks_count', textBlocks.length);
 ```
 
 ---
@@ -90,16 +90,16 @@ logService.diag(LogConfig.moduleOcr, 'Text blocks', textBlocks.length);
 
 ```dart
 // 插入
-logService.i(LogConfig.moduleDb, 'Order inserted: id=$id, shop="$shopName"');
+logService.i(LogConfig.moduleDb, '订单已插入');
 
 // 更新
-logService.i(LogConfig.moduleDb, 'Order updated: id=$id, rowsAffected=$count');
+logService.i(LogConfig.moduleDb, '订单已更新');
 
 // 删除
-logService.i(LogConfig.moduleDb, 'Order deleted: id=$id, rowsAffected=$count');
+logService.i(LogConfig.moduleDb, '订单已删除');
 
 // 初始化/升级
-logService.i(LogConfig.moduleDb, 'Database initialized, version: $version');
+logService.i(LogConfig.moduleDb, '数据库初始化');
 ```
 
 ### 5.2 OCR/LLM 处理
@@ -109,33 +109,32 @@ logService.i(LogConfig.moduleDb, 'Database initialized, version: $version');
 logService.i(LogConfig.moduleOcr, '========== OCR Pipeline Start ==========');
 
 // 诊断信息
-logService.diag(LogConfig.moduleOcr, 'Image size', '${bytes.length} bytes');
-logService.diag(LogConfig.moduleOcr, 'Recognition time', '${time}ms');
+logService.diag(LogConfig.moduleOcr, 'image_bytes', bytes.length);
+logService.diag(LogConfig.moduleOcr, 'recognition_ms', time);
 
 // 错误处理
 logService.e(LogConfig.moduleOcr, 'Recognition failed', error, stackTrace);
 ```
 
-- MNN ABI 兼容性问题使用 `WARN` 或 `ERROR` 级别记录，并包含 `installedNativeAbi`、`supportedAbis` 或 `nativeLibraryDir` 等定位信息。
-- x86_64 AVD 的 `flutter run` 构建期 MNN 提示只输出为 Gradle 警告，不应作为应用运行日志写入。
-- OpenAI-compatible 云端模型日志不得记录 API key、Authorization header、完整请求体或完整图片 base64；可记录端点主机、模型名、是否多模态、HTTP 状态码和耗时。
-- 本地模型下载/导入日志使用 `LLM` 或 `FILE` 模块记录关键节点：下载源、逐文件下载进度、是否断点续传、HTTP Range/206/200 行为、解压校验、原子替换、删除模型。不得记录用户选择的外部压缩包完整路径以外的敏感内容；失败时记录错误类型和必要堆栈。
+- 日志打印器只输出固定模块、已登记的操作名称、受限的数字诊断指标与异常类别。未登记的正文归为模块事件，原始错误和堆栈不进入文件或导出包。
+- 不在调用处拼接门店、票号、金额、原图、接口地址、密钥、请求、文件路径或模型正文。新增可观测操作应同步登记安全事件名，指标用 `_ms`、`_count`、`_bytes`、`_pages`、`_items` 后缀和非负整数。
+- MNN ABI 和 Gradle 构建兼容性排查使用开发工具，避免记录本机路径。
 
 ### 5.3 文件操作
 
 ```dart
 // 导出成功
-logService.i(LogConfig.moduleFile, 'File exported: $filePath');
+logService.i(LogConfig.moduleFile, '导出报销');
 
 // 下载进度（关键节点）
-logService.i(LogConfig.moduleUpdate, 'Download complete: $filePath');
+logService.i(LogConfig.moduleUpdate, '模型下载');
 ```
 
 ### 5.4 错误处理
 
 ```dart
-// 带异常栈的错误日志
-logService.e(LogConfig.moduleDb, 'Database operation failed', error, stackTrace);
+// 输出仅保留错误类别
+logService.e(LogConfig.moduleDb, '数据库操作失败', error, stackTrace);
 
 // 简单错误
 logService.w(LogConfig.moduleOcr, 'Model not available, using fallback');
@@ -148,11 +147,13 @@ logService.w(LogConfig.moduleOcr, 'Model not available, using fallback');
 ### 存储路径
 
 ```
-Download/ReceiptTamer/logs/
+应用内部支持目录/logs/private_v2/
 ├── app_2026-04-04.log      # 当天日志
 ├── app_2026-04-03.log      # 昨天日志
 └── ...
 ```
+
+文件创建、清理、轮转或写入失败时仅停用文件输出，保留内存最近日志，启动和业务操作继续。新目录与老版本日志隔离，不导出旧文件。仅手动导出的 ZIP 写入公共下载目录。
 
 ### 轮转策略
 
@@ -174,8 +175,8 @@ Download/ReceiptTamer/logs/
 ### 导出内容
 
 导出ZIP文件包含：
-- 所有日志文件（`app_*.log`）
-- `system_info.json` - 设备信息、应用版本
+- 本版内部目录中的脱敏日志（`app_*.log`），文件不可用时导出内存中的 `session.log`
+- `system_info.json` - 平台、运行时版本和构建模式
 
 ### 导出路径
 
@@ -191,7 +192,7 @@ Download/ReceiptTamer/logs/logs_export_20260404_143015.zip
 
 Android原生层日志通过MethodChannel异步发送到Flutter层，与Flutter日志**统一写入同一个文件**，格式完全一致。
 
-**注意**：Android层日志不再直接输出到Logcat，而是通过Flutter层统一输出到控制台。在开发调试时，可在Flutter运行的终端中查看所有日志。
+**注意**：Android 层日志交给 Flutter 统一过滤。仅调试构建开启控制台输出。
 
 ### 格式说明
 
@@ -266,7 +267,7 @@ LOGD("Debug info: %s", value);
 4. **包含上下文**：日志消息应包含足够的上下文信息便于问题定位
 5. **异常必须带栈**：ERROR级别日志如有异常必须包含堆栈信息
 6. **助手和模型供应商** 用户在聊天中查看的工具回执、上下文摘要与回滚记录属于业务数据，不写入诊断日志。允许记录匿名请求标识、阶段、耗时、计数和脱敏错误类别。禁止记录密钥、剪贴板、授权头、连接凭据、自定义 API 地址与模型列表、余额明细、对话、附件内容、OCR 原文、未经脱敏的工具参数、工具结果、提示词或原始请求及响应。禁用框架对原始模型输出的日志。流式事件同样禁止输出正文片段、推理内容、工具分片与原始 SSE 行。异常及其堆栈也要先脱敏。Android 原生层和导出日志遵守相同规则。
-   助手在每次工具执行开始时写入一条 `INFO` 级别的 `LLM` 日志，包含工具名与脱敏参数。仅保留标准日期、单据类型、餐次、关联状态和分页偏移量。订单 ID 列表仅记数量，其余参数值统一遮蔽。重绘消息和读取历史时不写入调用日志。
+   工具在界面中提供可回看的回执。禁止将参数和结果发送到诊断输出。
    保持 `StatefulAgent`、`OpenAIClient`、循环检测、压缩器、技能和规划器的原始日志关闭。不得转存 SDK 事件、Dio 请求对象、状态快照、记忆原文分块或内部推理。Eval 录制仅用于隔离的合成任务，测试输出限任务名和计时等指标。
    系统通知只展示通用阶段和进度计数。日志不得包含文件摘要、文件名、私有路径、通知操作凭据或可还原用户业务活动的历史快照。
    历史匹配的销售方、店铺、样本内容、关联组合、学习标记和授权指纹仅供本机核对。排查问题只能记录汇总数量、耗时和不含原文的失败类型。
@@ -324,7 +325,7 @@ class LogConfig {
 | `Config file not found: %s` | `配置文件未找到: %s` |
 | `Order inserted: id=$id` | `订单已插入: id=$id` |
 | `Share handler initialized` | `分享处理器初始化完成` |
-| `Database initialized, version: $version` | `数据库初始化完成, 版本: $version` |
+| `数据库初始化` | `数据库初始化完成, 版本: $version` |
 
 ### 特殊说明
 

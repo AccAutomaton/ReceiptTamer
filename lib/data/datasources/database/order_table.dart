@@ -76,10 +76,7 @@ class OrderTable {
         order.toJson(),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-      logService.i(
-        LogConfig.moduleDb,
-        '订单已插入: id=$id, shop="${order.shopName}", amount=${order.amount}',
-      );
+      logService.i(LogConfig.moduleDb, '订单已插入');
       return id;
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleDb, '订单插入失败', e, stackTrace);
@@ -277,12 +274,7 @@ class OrderTable {
 
       return maps.map((map) => Order.fromJson(map)).toList();
     } catch (e, stackTrace) {
-      logService.e(
-        LogConfig.moduleDb,
-        '按店铺名称查询订单失败: shopName="$shopName"',
-        e,
-        stackTrace,
-      );
+      logService.e(LogConfig.moduleDb, '按店铺名称查询订单失败', e, stackTrace);
       rethrow;
     }
   }

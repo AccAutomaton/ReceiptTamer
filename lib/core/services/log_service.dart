@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -44,6 +45,93 @@ void defaultServiceLogSink(
 
 /// 自定义日志打印器 - 统一格式
 class AppLogPrinter extends LogPrinter {
+  // Production and exported logs accept only known operation labels. Never
+  // infer "safe" content by trying to mask arbitrary OCR, paths or exceptions.
+  static const _modules = {
+    'APP',
+    'DB',
+    'FILE',
+    'LLM',
+    'OCR',
+    'BACKUP',
+    'SHARE',
+    'UPDATE',
+    'UI',
+  };
+  static const _actions = [
+    'Flutter 应用启动',
+    'LogService 初始化完成',
+    '订单已插入',
+    '订单已更新',
+    '订单已删除',
+    '发票已插入',
+    '发票已更新',
+    '发票已删除',
+    '所有订单已删除',
+    '所有发票已删除',
+    '创建数据库表',
+    '数据库升级',
+    '数据库初始化',
+    '数据库版本',
+    '数据库已关闭',
+    '清理文件',
+    '备份验证',
+    '备份文件已保存',
+    '创建备份',
+    '覆盖还原',
+    '增量还原',
+    '备份还原',
+    '开始导出日志',
+    '日志已导出',
+    '导出日志失败',
+    '所有日志已清除',
+    '模型下载',
+    '模型加载',
+    '模型初始化',
+    '模型导入',
+    '导入模型',
+    'OCR',
+    'MNN',
+    '生成发票',
+    '生成用餐',
+    '生成明细',
+    '导出报销',
+    '保存文件',
+    '下载目录保存失败',
+    '复制文件',
+    '保存到下载目录',
+    '复制到下载目录',
+    '加载用餐证明图片',
+    '加载发票',
+    '分享文件',
+    '打开文件',
+    '清除日志',
+    '助手文件核对',
+  ];
+  static final _tag = RegExp(r'^\[([A-Z]+)\]\s*');
+  static final _metric = RegExp(
+    r'^\[DIAG\] ([a-z_]{2,64}_(?:ms|count|bytes|pages|items)): ([0-9]{1,10})$',
+  );
+
+  static String _safeMessage(LogEvent event) {
+    final raw = event.message.toString();
+    final tag = _tag.firstMatch(raw);
+    final module = _modules.contains(tag?[1]) ? tag![1] : 'APP';
+    final body = raw.substring(tag?.end ?? 0);
+    if (_metric.hasMatch(body)) return '[$module] $body';
+    final action = _actions.firstWhere(body.startsWith, orElse: () => '模块事件');
+    final category = switch (event.error) {
+      null => '',
+      FileSystemException() => ' (文件系统)',
+      PlatformException() => ' (平台)',
+      FormatException() => ' (格式)',
+      TimeoutException() => ' (超时)',
+      StateError() => ' (状态)',
+      _ => ' (异常)',
+    };
+    return '[$module] $action$category';
+  }
+
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
   static final RegExp _diagMessagePattern = RegExp(
     r'^\[([A-Z]+)\]\s+\[DIAG\]\s*(.*)$',
@@ -53,7 +141,7 @@ class AppLogPrinter extends LogPrinter {
   List<String> log(LogEvent event) {
     final timestamp = _dateFormat.format(event.time);
     var level = _levelToString(event.level);
-    var message = event.message.toString();
+    var message = _safeMessage(event);
 
     final diagMatch = _diagMessagePattern.firstMatch(message);
     if (diagMatch != null) {
@@ -65,15 +153,6 @@ class AppLogPrinter extends LogPrinter {
 
     // 格式: [时间] [级别] [模块] 消息
     final formattedMessage = '[$timestamp] [$level] $message';
-
-    // 如果有错误，添加错误信息
-    if (event.error != null) {
-      return [
-        formattedMessage,
-        'Error: ${event.error}',
-        if (event.stackTrace != null) 'StackTrace: ${event.stackTrace}',
-      ];
-    }
 
     return [formattedMessage];
   }
@@ -100,10 +179,6 @@ class AppLogPrinter extends LogPrinter {
 
 /// 文件输出器 - 支持按日期轮转和大小限制
 class FileLogOutput extends LogOutput {
-  static const MethodChannel _storageChannel = MethodChannel(
-    'com.acautomaton.receipt.tamer/storage',
-  );
-
   final String? basePath;
   final int maxFileSize;
   final int maxFiles;
@@ -125,81 +200,61 @@ class FileLogOutput extends LogOutput {
     this.bufferSize = LogConfig.writeBufferSize,
   });
 
-  /// 初始化日志目录
+  Future<void> _pending = Future.value();
+
+  /// Diagnostics are optional. The app must still open when storage is full,
+  /// the path is blocked or the platform directory provider is unavailable.
   Future<void> initialize() async {
-    if (basePath != null) {
-      _logDirPath = basePath!;
-    } else {
-      _logDirPath = await _resolveDefaultLogDirPath();
-    }
-
-    // 创建日志目录
-    final logDir = Directory(_logDirPath!);
     try {
-      if (!await logDir.exists()) {
-        await logDir.create(recursive: true);
-      }
+      _logDirPath =
+          basePath ??
+          path.join(
+            (await getApplicationSupportDirectory()).path,
+            LogConfig.logDirName,
+            'private_v2',
+          );
+      await Directory(_logDirPath!).create(recursive: true);
+      await _cleanOldLogs();
+      await _openCurrentFile();
     } catch (_) {
-      final appDir = await getApplicationSupportDirectory();
-      _logDirPath = path.join(appDir.path, LogConfig.logDirName);
-      final fallbackDir = Directory(_logDirPath!);
-      if (!await fallbackDir.exists()) {
-        await fallbackDir.create(recursive: true);
-      }
+      _disable();
     }
+  }
 
-    // 清理过期日志
-    await _cleanOldLogs();
-
-    // 打开当前日志文件
-    await _openCurrentFile();
+  void _disable() {
+    _currentFile = null;
+    _logDirPath = null;
+    _buffer.clear();
   }
 
   @override
   void output(OutputEvent event) {
-    for (final line in event.lines) {
-      _buffer.add(line);
-
-      // 达到缓冲大小时写入文件
-      if (_buffer.length >= bufferSize) {
-        _flushBuffer();
-      }
-    }
+    if (_logDirPath == null) return;
+    _buffer.addAll(event.lines);
+    if (_buffer.length >= bufferSize) unawaited(flush());
   }
 
-  /// 刷新缓冲区到文件
-  Future<void> flush() async {
-    if (_buffer.isNotEmpty) {
-      await _flushBuffer();
-    }
-  }
-
-  Future<void> _flushBuffer() async {
-    if (_currentFile == null || _buffer.isEmpty) return;
-
-    // 检查日期轮转
-    final today = _getDateString();
-    if (today != _currentDate) {
-      await _switchToDate(today);
-    }
-
-    final content = '${_buffer.join('\n')}\n';
-
-    // 检查大小轮转。先判断即将写入后的大小，避免写入后再递归轮转。
-    if (_currentFileSize > 0 &&
-        _currentFileSize + content.length > maxFileSize) {
-      await _rotateFile(today);
-    }
-
-    // 写入文件
-    await _currentFile!.writeAsString(
-      content,
-      mode: FileMode.append,
-      flush: false,
-    );
-
-    _currentFileSize += content.length;
+  // Detach each batch before async I/O so writes cannot duplicate or clear
+  // lines appended during rotation. A failed disk write only disables disk.
+  Future<void> flush() {
+    if (_buffer.isEmpty || _logDirPath == null) return _pending;
+    final bytes = utf8.encode("${_buffer.join('\n')}\n");
     _buffer.clear();
+    return _pending = _pending.then((_) async {
+      if (_logDirPath == null) return;
+      try {
+        final today = _getDateString();
+        if (today != _currentDate) await _switchToDate(today);
+        if (_currentFileSize > 0 &&
+            _currentFileSize + bytes.length > maxFileSize) {
+          await _rotateFile(today);
+        }
+        await _currentFile!.writeAsBytes(bytes, mode: FileMode.append);
+        _currentFileSize += bytes.length;
+      } catch (_) {
+        _disable();
+      }
+    });
   }
 
   /// 获取当前日期字符串
@@ -325,6 +380,7 @@ class FileLogOutput extends LogOutput {
 
   /// 获取所有日志文件路径
   Future<List<String>> getLogFiles() async {
+    if (_logDirPath == null) return [];
     final logDir = Directory(_logDirPath!);
     if (!await logDir.exists()) return [];
 
@@ -342,25 +398,6 @@ class FileLogOutput extends LogOutput {
 
   /// 获取日志目录路径
   String? get logDirPath => _logDirPath;
-
-  Future<String> _resolveDefaultLogDirPath() async {
-    if (Platform.isAndroid) {
-      try {
-        final downloadLogDir = await _storageChannel.invokeMethod<String>(
-          'getDownloadDirectoryPath',
-          {'subDir': LogConfig.logDirName},
-        );
-        if (downloadLogDir != null && downloadLogDir.trim().isNotEmpty) {
-          return downloadLogDir;
-        }
-      } catch (_) {
-        // 测试、桌面端或 MethodChannel 尚不可用时使用应用内部目录兜底。
-      }
-    }
-
-    final appDir = await getApplicationSupportDirectory();
-    return path.join(appDir.path, LogConfig.logDirName);
-  }
 
   Future<int> _latestSequenceForDate(String dateStr) async {
     final logDir = Directory(_logDirPath!);
@@ -456,7 +493,11 @@ class LogService {
     _logger = Logger(
       filter: kDebugMode ? DevelopmentFilter() : ProductionFilter(),
       printer: AppLogPrinter(),
-      output: MultiOutput([ConsoleOutput(), _fileOutput, _memoryOutput]),
+      output: MultiOutput([
+        if (kDebugMode) ConsoleOutput(),
+        _fileOutput,
+        _memoryOutput,
+      ]),
     );
 
     // 设置MethodChannel处理器，接收Android层日志
@@ -603,7 +644,11 @@ class LogService {
       }
 
       // 添加系统信息文件
-      final systemInfoBytes = systemInfo.codeUnits;
+      if (logFiles.isEmpty) {
+        final bytes = utf8.encode(_memoryOutput.getLogs().join('\n'));
+        archive.addFile(ArchiveFile('session.log', bytes.length, bytes));
+      }
+      final systemInfoBytes = utf8.encode(systemInfo);
       archive.addFile(
         ArchiveFile(
           'system_info.json',
@@ -614,9 +659,6 @@ class LogService {
 
       // 编码ZIP
       final zipData = ZipEncoder().encode(archive);
-
-      // 写入临时文件
-      await File(zipPath).writeAsBytes(zipData);
 
       // 保存到Download目录
       final fileService = FileService();
@@ -658,13 +700,14 @@ class LogService {
     try {
       await _fileOutput.flush();
 
-      final logDir = Directory(_fileOutput.logDirPath!);
+      _memoryOutput.clear();
+      final directory = _fileOutput.logDirPath;
+      if (directory == null) return true;
+      final logDir = Directory(directory);
       if (await logDir.exists()) {
         await logDir.delete(recursive: true);
         await logDir.create(recursive: true);
       }
-
-      _memoryOutput.clear();
 
       i(LogConfig.moduleApp, '所有日志已清除');
       return true;

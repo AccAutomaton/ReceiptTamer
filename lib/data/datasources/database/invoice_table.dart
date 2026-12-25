@@ -42,10 +42,7 @@ class InvoiceTable {
         invoice.toJson(),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-      logService.i(
-        LogConfig.moduleDb,
-        '发票已插入: id=$id, invoiceNum="${invoice.invoiceNumber}", amount=${invoice.totalAmount}',
-      );
+      logService.i(LogConfig.moduleDb, '发票已插入');
       return id;
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleDb, '发票插入失败', e, stackTrace);
@@ -243,12 +240,7 @@ class InvoiceTable {
 
       return maps.map((map) => Invoice.fromJson(map)).toList();
     } catch (e, stackTrace) {
-      logService.e(
-        LogConfig.moduleDb,
-        '按发票号码获取发票失败: invoiceNumber="$invoiceNumber"',
-        e,
-        stackTrace,
-      );
+      logService.e(LogConfig.moduleDb, '按发票号码获取发票失败', e, stackTrace);
       rethrow;
     }
   }
@@ -265,12 +257,7 @@ class InvoiceTable {
 
       return maps.map((map) => Invoice.fromJson(map)).toList();
     } catch (e, stackTrace) {
-      logService.e(
-        LogConfig.moduleDb,
-        '按发票号码搜索发票失败: invoiceNumber="$invoiceNumber"',
-        e,
-        stackTrace,
-      );
+      logService.e(LogConfig.moduleDb, '按发票号码搜索发票失败', e, stackTrace);
       rethrow;
     }
   }
