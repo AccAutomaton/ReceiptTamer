@@ -297,20 +297,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         DefaultTextStyle(
           style: theme.textTheme.bodySmall!.copyWith(color: muted),
           textAlign: TextAlign.center,
-          child: const Column(
-            children: [
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 6,
-                children: [Text('© 2026 acautomaton.com'), Text('保留所有权利')],
-              ),
-              SizedBox(height: 4),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 6,
-                children: [Text('协助开发'), Text('Codex · GPT-5.6')],
-              ),
-            ],
+          child: const Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            children: [Text('© 2026 acautomaton.com'), Text('保留所有权利')],
           ),
         ),
       ],
