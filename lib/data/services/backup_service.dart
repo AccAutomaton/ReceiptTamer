@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
-import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
@@ -23,48 +23,7 @@ import '../models/backup_metadata.dart';
 import '../models/invoice.dart';
 import '../models/order.dart';
 
-/// Helper class for passing archive data to isolate
-class _ArchiveData {
-  final String manifestJson;
-  final List<int> dbBytes;
-  final String dbName;
-  final List<_FileData> images;
-  final List<_FileData> pdfs;
-
-  _ArchiveData({
-    required this.manifestJson,
-    required this.dbBytes,
-    required this.dbName,
-    required this.images,
-    required this.pdfs,
-  });
-
-  Map<String, dynamic> toMap() => {
-    'manifestJson': manifestJson,
-    'dbBytes': dbBytes,
-    'dbName': dbName,
-    'images': images.map((f) => f.toMap()).toList(),
-    'pdfs': pdfs.map((f) => f.toMap()).toList(),
-  };
-}
-
-/// Helper class for file data
-class _FileData {
-  final String relativePath;
-  final List<int> bytes;
-
-  _FileData({required this.relativePath, required this.bytes});
-
-  Map<String, dynamic> toMap() => {
-    'relativePath': relativePath,
-    'bytes': bytes,
-  };
-
-  static _FileData fromMap(Map<String, dynamic> map) => _FileData(
-    relativePath: map['relativePath'] as String,
-    bytes: map['bytes'] as List<int>,
-  );
-}
+part 'backup_archive.dart';
 
 class _PreparedBackup {
   _PreparedBackup({
@@ -80,8 +39,8 @@ class _PreparedBackup {
   final BackupMetadata metadata;
   final Directory stagingDirectory;
   final File databaseFile;
-  final Map<String, List<int>> images;
-  final Map<String, List<int>> pdfs;
+  final Map<String, _StagedFile> images;
+  final Map<String, _StagedFile> pdfs;
   final bool needsVersionWarning;
   final bool canRestore;
 
@@ -168,33 +127,6 @@ class _DatabaseReplacementException implements Exception {
 
   @override
   String toString() => message;
-}
-
-/// Top-level function for zip encoding in isolate
-List<int>? _encodeArchiveInIsolate(Map<String, dynamic> data) {
-  final archive = Archive();
-  final dbBytes = data['dbBytes'] as List<int>;
-
-  archive.addFile(
-    ArchiveFile.string('manifest.json', data['manifestJson'] as String),
-  );
-  archive.addFile(
-    ArchiveFile(data['dbName'] as String, dbBytes.length, dbBytes),
-  );
-
-  _addFilesToArchive(archive, data['images'] as List);
-  _addFilesToArchive(archive, data['pdfs'] as List);
-
-  return ZipEncoder().encode(archive);
-}
-
-void _addFilesToArchive(Archive archive, List files) {
-  for (final item in files) {
-    final fileData = _FileData.fromMap(item as Map<String, dynamic>);
-    archive.addFile(
-      ArchiveFile(fileData.relativePath, fileData.bytes.length, fileData.bytes),
-    );
-  }
 }
 
 /// Restore mode for backup restoration
@@ -514,13 +446,13 @@ class BackupService {
         DateTime.tryParse(value) != null;
   }
 
-  Future<List<_FileData>> _collectFiles(
+  Future<List<_BackupEntry>> _collectFiles(
     Directory dir,
     String prefix,
     Set<String> names, {
     void Function(double progress)? onProgress,
   }) async {
-    final files = <_FileData>[];
+    final files = <_BackupEntry>[];
     for (final name in names) {
       final relativePath = '$prefix/$name';
       _validatedArchiveFileName(relativePath, '$prefix/');
@@ -529,8 +461,7 @@ class BackupService {
           FileSystemEntityType.file) {
         throw _BackupValidationException('备份未通过完整性校验，引用的附件缺失或无效：$relativePath');
       }
-      final bytes = await file.readAsBytes();
-      files.add(_FileData(relativePath: relativePath, bytes: bytes));
+      files.add((name: relativePath, path: file.path));
       onProgress?.call(files.length / names.length);
     }
     return files;
@@ -612,7 +543,6 @@ class BackupService {
       final inspection = await _inspectDatabase(snapshot);
       final orderCount = inspection.orderCount;
       final invoiceCount = inspection.invoiceCount;
-      final dbBytes = await snapshot.readAsBytes();
       onProgress?.call(0.1);
       final images = await _collectFiles(
         imagesDir,
@@ -645,33 +575,25 @@ class BackupService {
 
       onProgress?.call(0.9);
 
-      // Create archive data for isolate
-      final archiveData = _ArchiveData(
-        manifestJson: manifestString,
-        dbBytes: dbBytes,
-        dbName: 'database/${AppConstants.databaseName}',
-        images: images,
-        pdfs: pdfs,
-      );
-
-      // Encode zip in background isolate to avoid UI freeze
-      final zipBytes = await compute(
-        _encodeArchiveInIsolate,
-        archiveData.toMap(),
-      );
-      if (zipBytes == null) {
-        return BackupResult(success: false, errorMessage: '压缩备份文件失败');
-      }
-
       final outputFile = File(outputPath);
       await outputFile.parent.create(recursive: true);
       // Publish on the same volume only after validation. A failed write or
       // invalid ZIP must not destroy an existing backup with the same name.
       final pending = await outputFile.parent.createTemp('.receipt_tamer_');
       try {
-        final zip = await File(
-          path.join(pending.path, 'pending.zip'),
-        ).writeAsBytes(zipBytes, flush: true);
+        final zip = File(path.join(pending.path, 'pending.zip'));
+        await compute(_encodeArchiveInIsolate, (
+          zip: zip.path,
+          manifest: manifestString,
+          files: [
+            (
+              name: 'database/${AppConstants.databaseName}',
+              path: snapshot.path,
+            ),
+            ...images,
+            ...pdfs,
+          ],
+        ));
         _PreparedBackup? verified;
         try {
           verified = await _prepareBackup(zip.path);
@@ -776,7 +698,10 @@ class BackupService {
     }
   }
 
-  Future<_PreparedBackup> _prepareBackup(String zipPath) async {
+  Future<_PreparedBackup> _prepareBackup(
+    String zipPath, {
+    bool restore = false,
+  }) async {
     if (_currentAppVersion.isEmpty) {
       await initialize();
     }
@@ -786,123 +711,57 @@ class BackupService {
       throw const _BackupValidationException('备份文件不存在');
     }
 
-    Archive archive;
+    final tempRoot = await _getTemporaryDirectory();
+    await tempRoot.create(recursive: true);
+    final stagingDirectory = await tempRoot.createTemp(
+      'receipt_tamer_restore_',
+    );
     try {
-      archive = ZipDecoder().decodeBytes(
-        await backupFile.readAsBytes(),
-        verify: true,
-      );
-    } catch (_) {
-      throw const _BackupValidationException('文件无法解压，请选择完整的 ZIP 备份。');
-    }
+      final archive = await compute(_stageArchive, (
+        zip: zipPath,
+        root: stagingDirectory.path,
+        restore: restore,
+      ));
+      final images = archive.images;
+      final pdfs = archive.pdfs;
 
-    ArchiveFile? manifestFile;
-    ArchiveFile? databaseArchiveFile;
-    final images = <String, List<int>>{};
-    final pdfs = <String, List<int>>{};
-    final expectedDatabaseEntry = 'database/${AppConstants.databaseName}';
-
-    for (final entry in archive) {
-      if (!entry.isFile) continue;
-      final normalizedName = entry.name.replaceAll('\\', '/');
-
-      if (normalizedName == 'manifest.json') {
-        if (manifestFile != null) {
-          throw const _BackupValidationException('备份文件包含重复的 manifest.json');
+      late final BackupMetadata metadata;
+      try {
+        final decoded = jsonDecode(archive.manifest);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('manifest.json 根节点必须是对象');
         }
-        manifestFile = entry;
-        continue;
+        metadata = BackupMetadata.fromJson(decoded);
+      } catch (_) {
+        throw const _BackupValidationException('备份清单无法读取，请选择其他备份。');
       }
 
-      if (normalizedName == expectedDatabaseEntry) {
-        if (databaseArchiveFile != null) {
-          throw const _BackupValidationException('备份文件包含重复的数据库');
-        }
-        databaseArchiveFile = entry;
-        continue;
+      if (metadata.version != '1.0' && metadata.version != '2.0') {
+        throw _BackupValidationException('不支持的备份格式版本: ${metadata.version}');
+      }
+      if (metadata.databaseVersion < 1 ||
+          metadata.orderCount < 0 ||
+          metadata.invoiceCount < 0 ||
+          metadata.imageCount < 0 ||
+          metadata.pdfCount < 0) {
+        throw const _BackupValidationException('manifest.json 包含无效的版本或数量');
+      }
+      if (metadata.imageCount != images.length) {
+        throw _BackupValidationException(
+          '图片数量与 manifest.json 不符: '
+          '声明 ${metadata.imageCount}，实际 ${images.length}',
+        );
+      }
+      if (metadata.pdfCount != pdfs.length) {
+        throw _BackupValidationException(
+          'PDF 数量与 manifest.json 不符: '
+          '声明 ${metadata.pdfCount}，实际 ${pdfs.length}',
+        );
       }
 
-      if (normalizedName.startsWith('database/')) {
-        throw _BackupValidationException('备份中包含未知数据库文件: $normalizedName');
-      }
-
-      if (normalizedName.startsWith('images/')) {
-        final fileName = _validatedArchiveFileName(normalizedName, 'images/');
-        if (images.containsKey(fileName)) {
-          throw _BackupValidationException('备份中包含重复图片: $fileName');
-        }
-        images[fileName] = List<int>.from(entry.content);
-        continue;
-      }
-
-      if (normalizedName.startsWith('pdfs/')) {
-        final fileName = _validatedArchiveFileName(normalizedName, 'pdfs/');
-        if (pdfs.containsKey(fileName)) {
-          throw _BackupValidationException('备份中包含重复 PDF: $fileName');
-        }
-        pdfs[fileName] = List<int>.from(entry.content);
-      }
-    }
-
-    if (manifestFile == null) {
-      throw _BackupValidationException(
-        archive.isEmpty
-            ? '压缩包为空或已损坏，请选择完整的 ZIP 备份。'
-            : '缺少备份清单，请选择由 ReceiptTamer 创建的 ZIP 文件。',
-      );
-    }
-    if (databaseArchiveFile == null) {
-      throw _BackupValidationException('备份文件缺少 $expectedDatabaseEntry');
-    }
-
-    late final BackupMetadata metadata;
-    try {
-      final decoded = jsonDecode(utf8.decode(manifestFile.content));
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('manifest.json 根节点必须是对象');
-      }
-      metadata = BackupMetadata.fromJson(decoded);
-    } catch (_) {
-      throw const _BackupValidationException('备份清单无法读取，请选择其他备份。');
-    }
-
-    if (metadata.version != '1.0' && metadata.version != '2.0') {
-      throw _BackupValidationException('不支持的备份格式版本: ${metadata.version}');
-    }
-    if (metadata.databaseVersion < 1 ||
-        metadata.orderCount < 0 ||
-        metadata.invoiceCount < 0 ||
-        metadata.imageCount < 0 ||
-        metadata.pdfCount < 0) {
-      throw const _BackupValidationException('manifest.json 包含无效的版本或数量');
-    }
-    if (metadata.imageCount != images.length) {
-      throw _BackupValidationException(
-        '图片数量与 manifest.json 不符: '
-        '声明 ${metadata.imageCount}，实际 ${images.length}',
-      );
-    }
-    if (metadata.pdfCount != pdfs.length) {
-      throw _BackupValidationException(
-        'PDF 数量与 manifest.json 不符: '
-        '声明 ${metadata.pdfCount}，实际 ${pdfs.length}',
-      );
-    }
-
-    final databaseBytes = List<int>.from(databaseArchiveFile.content);
-    if (!_hasSqliteHeader(databaseBytes)) {
-      throw const _BackupValidationException('备份数据库不是有效的 SQLite 文件');
-    }
-
-    Directory? stagingDirectory;
-    try {
-      final tempRoot = await _getTemporaryDirectory();
-      await tempRoot.create(recursive: true);
-      stagingDirectory = await tempRoot.createTemp('receipt_tamer_restore_');
       final stagedDatabase = File(
         path.join(stagingDirectory.path, 'source.db'),
       );
-      await stagedDatabase.writeAsBytes(databaseBytes, flush: true);
 
       final inspection = await _inspectDatabase(
         stagedDatabase,
@@ -986,12 +845,12 @@ class BackupService {
         canRestore: canRestore,
       );
     } catch (_) {
-      if (stagingDirectory != null) await _deleteStaging(stagingDirectory);
+      await _deleteStaging(stagingDirectory);
       rethrow;
     }
   }
 
-  String _validatedArchiveFileName(String archivePath, String prefix) {
+  static String _validatedArchiveFileName(String archivePath, String prefix) {
     final fileName = archivePath.substring(prefix.length);
     if (fileName.isEmpty ||
         fileName == '.' ||
@@ -1005,20 +864,15 @@ class BackupService {
     return fileName;
   }
 
-  bool _hasSqliteHeader(List<int> bytes) {
-    if (bytes.length < 16) return false;
-    return String.fromCharCodes(bytes.take(16)) == 'SQLite format 3\u0000';
-  }
-
   void _validateArchiveMediaReferences(
     _DatabaseInspection inspection, {
-    required Map<String, List<int>> images,
-    required Map<String, List<int>> pdfs,
+    required Map<String, _StagedFile> images,
+    required Map<String, _StagedFile> pdfs,
   }) {
     void validate(
       String tableName,
       String mediaPath, {
-      required Map<String, List<int>> archiveFiles,
+      required Map<String, _StagedFile> archiveFiles,
       required String archiveFolder,
     }) {
       if (mediaPath.isEmpty) return;
@@ -1029,14 +883,14 @@ class BackupService {
           '备份数据库表 $tableName 包含无效附件路径: $mediaPath',
         );
       }
-      final bytes = archiveFiles[fileName];
-      if (bytes == null) {
+      final file = archiveFiles[fileName];
+      if (file == null) {
         throw _BackupValidationException(
           '备份数据库表 $tableName 引用的附件缺失: '
           '$archiveFolder/$fileName',
         );
       }
-      if (bytes.isEmpty) {
+      if (file.size == 0) {
         throw _BackupValidationException(
           '备份数据库表 $tableName 引用的附件为空: '
           '$archiveFolder/$fileName',
@@ -1186,7 +1040,7 @@ class BackupService {
       );
 
       onProgress?.call(0.02);
-      prepared = await _prepareBackup(zipPath);
+      prepared = await _prepareBackup(zipPath, restore: true);
       if (!prepared.canRestore) {
         const message = '备份文件的数据库版本高于当前应用版本';
         logService.w(LogConfig.moduleBackup, message);
@@ -1726,7 +1580,7 @@ class BackupService {
   }
 
   Future<Map<String, String>> _restoreMediaIncrementally(
-    Map<String, List<int>> sourceFiles,
+    Map<String, _StagedFile> sourceFiles,
     Directory destinationDirectory,
     List<File> createdFiles,
   ) async {
@@ -1741,8 +1595,17 @@ class BackupService {
         entry.value,
       );
       if (!await destination.exists()) {
-        await destination.writeAsBytes(entry.value, flush: true);
+        await destination.create(exclusive: true);
         createdFiles.add(destination);
+        final output = await destination.open(mode: FileMode.write);
+        try {
+          await for (final chunk in File(entry.value.path).openRead()) {
+            await output.writeFrom(chunk);
+          }
+          await output.flush();
+        } finally {
+          await output.close();
+        }
       }
       restoredPaths[entry.key] = destination.path;
     }
@@ -1752,46 +1615,31 @@ class BackupService {
   Future<File> _selectIncrementalMediaDestination(
     Directory directory,
     String fileName,
-    List<int> bytes,
+    _StagedFile source,
   ) async {
-    final original = File(path.join(directory.path, fileName));
-    if (!await original.exists() ||
-        _bytesEqual(await original.readAsBytes(), bytes)) {
-      return original;
-    }
-
     final baseName = path.basenameWithoutExtension(fileName);
     final extension = path.extension(fileName);
-    final contentToken = _stableContentToken(bytes);
-    var collisionIndex = 0;
-    while (true) {
-      final suffix = collisionIndex == 0 ? '' : '_$collisionIndex';
+    final token = source.digest.substring(0, 16);
+    for (var index = 0; ; index++) {
+      final suffix = index == 0 ? '' : '_$index';
       final candidate = File(
-        path.join(directory.path, '${baseName}_$contentToken$suffix$extension'),
+        path.join(
+          directory.path,
+          index == 0 ? fileName : '${baseName}_$token$suffix$extension',
+        ),
       );
-      if (!await candidate.exists() ||
-          _bytesEqual(await candidate.readAsBytes(), bytes)) {
+      final type = await FileSystemEntity.type(
+        candidate.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.notFound ||
+          type == FileSystemEntityType.file &&
+              await candidate.length() == source.size &&
+              (await sha256.bind(candidate.openRead()).first).toString() ==
+                  source.digest) {
         return candidate;
       }
-      collisionIndex++;
     }
-  }
-
-  bool _bytesEqual(List<int> left, List<int> right) {
-    if (left.length != right.length) return false;
-    for (var index = 0; index < left.length; index++) {
-      if (left[index] != right[index]) return false;
-    }
-    return true;
-  }
-
-  String _stableContentToken(List<int> bytes) {
-    var hash = 0xcbf29ce484222325;
-    for (final byte in bytes) {
-      hash ^= byte;
-      hash = (hash * 0x100000001b3) & 0xffffffffffffffff;
-    }
-    return '${hash.toRadixString(16).padLeft(16, '0')}_${bytes.length}';
   }
 
   String _resolveOrderMediaPath(

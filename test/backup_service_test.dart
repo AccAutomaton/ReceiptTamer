@@ -237,6 +237,50 @@ void main() {
       },
     );
 
+    test('跨多块的旧版压缩附件可往返，原件损坏时还原不得替换现有账本', () async {
+      final bytes = Uint8List(1024 * 1024 + 17);
+      for (var i = 0; i < bytes.length; i++) {
+        bytes[i] = i % 251;
+      }
+      final legacy = p.join(rootDirectory.path, 'compressed.zip');
+      await _writeArchiveVariant(
+        backupPath,
+        legacy,
+        entryReplacements: {'images/receipt.png': bytes},
+      );
+      final restored = await service.restoreBackup(
+        legacy,
+        RestoreMode.overwrite,
+      );
+      expect(restored.success, isTrue, reason: restored.errorMessage);
+      final db = await liveDatabase.open();
+      final restoredFile = File(
+        (await db.query('orders')).single['image_path'] as String,
+      );
+      expect(await restoredFile.readAsBytes(), bytes);
+      final identity = await AssistantSchema.identity(db);
+
+      final created = await service.createBackup(backupPath);
+      expect(created.success, isTrue, reason: created.errorMessage);
+      final file = File(backupPath);
+      final zip = await file.readAsBytes();
+      final directory = ZipDirectory()..read(InputMemoryStream(zip));
+      final entry = directory.fileHeaders.singleWhere(
+        (header) => header.filename.startsWith('images/'),
+      );
+      zip[entry.localHeaderOffset + entry.compressedSize ~/ 2] ^= 1;
+      await file.writeAsBytes(zip);
+      expect((await service.validateBackup(backupPath)).isValid, isFalse);
+      final invalid = await service.restoreBackup(
+        backupPath,
+        RestoreMode.overwrite,
+      );
+      expect(invalid.success, isFalse);
+      expect(await AssistantSchema.identity(db), identity);
+      expect(await restoredFile.readAsBytes(), bytes);
+      expect(await tempDirectory.list().toList(), isEmpty);
+    });
+
     test('备份不能用现有的异常账目覆盖一份可还原备份', () async {
       final original = await File(backupPath).readAsBytes();
       final db = await liveDatabase.open();
