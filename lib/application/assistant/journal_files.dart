@@ -100,26 +100,49 @@ Future<void> _finishFile(Database db, Directory root, String op) async {
   }
 }
 
-Future<void> _reconcile(Database db, Directory root, DateTime now) async {
-  final cutoff = now.subtract(_lifetime).millisecondsSinceEpoch;
-  final expired = <String>{};
+Future<Set<String>> _journalOriginals(
+  DatabaseExecutor db, {
+  int? cutoff,
+}) async {
+  final paths = <String>{};
   for (final row in await db.query(
     _table,
     columns: ['payload'],
-    where: "at_ms<? AND kind IN ('order','invoice')",
-    whereArgs: [cutoff],
+    where: cutoff == null
+        ? "kind IN ('order','invoice')"
+        : "at_ms<? AND kind IN ('order','invoice')",
+    whereArgs: cutoff == null ? null : [cutoff],
   )) {
+    final raw = row['payload'];
+    if (raw is! String) continue;
     try {
-      final payload = jsonDecode(row['payload'] as String);
-      if (payload case {'row': {'image_path': String path}}) expired.add(path);
+      final payload = jsonDecode(raw);
+      if (payload case {'row': {'image_path': String path}}) paths.add(path);
     } on FormatException {
       // Malformed legacy records do not identify a safe file to remove.
     }
   }
+  return paths;
+}
+
+Future<void> _reconcile(Database db, Directory root, DateTime now) async {
+  final cutoff = now.subtract(_lifetime).millisecondsSinceEpoch;
+  final expired = await _journalOriginals(db, cutoff: cutoff);
   await db.delete(_table, where: 'at_ms<?', whereArgs: [cutoff]);
   await ReceiptMedia.reclaim(db, expired, directory: root);
+  await _pruneJournalCopies(db, root);
+}
+
+Future<void> _pruneJournalCopies(
+  Database db,
+  Directory root, {
+  bool replaced = false,
+}) async {
   final dir = _archive(root);
-  if (!await dir.exists()) return;
+  if (await FileSystemEntity.type(dir.path, followLinks: false) !=
+      FileSystemEntityType.directory) {
+    return;
+  }
   final valid = RegExp(
     '^([a-f0-9-]{36})\\.(pending|${AssistantAttachment.storedExtensions.join('|')})\$',
   );
@@ -131,7 +154,11 @@ Future<void> _reconcile(Database db, Directory root, DateTime now) async {
     final m = valid.firstMatch(p.basename(f.path));
     if (m == null) continue;
     final op = m[1]!;
-    if (m[2] == 'pending') {
+    // Old markers do not authorize cleanup in a replacement ledger. Only
+    // remove the marker itself and retained copies in the private archive.
+    if (replaced) {
+      await f.delete();
+    } else if (m[2] == 'pending') {
       await _finishFile(db, root, op);
     } else if ((await db.query(
           _table,

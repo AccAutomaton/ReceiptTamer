@@ -1154,7 +1154,7 @@ class BackupService {
       }
       _runNonCriticalRestoreStep('更新覆盖还原提交进度', () => onProgress?.call(0.82));
 
-      await _openCurrentDatabase();
+      final database = await _openCurrentDatabase();
       final liveInspection = await _inspectDatabase(dbFile);
       if (liveInspection.databaseVersion != AppConstants.databaseVersion ||
           liveInspection.orderCount != prepared.metadata.orderCount ||
@@ -1171,6 +1171,7 @@ class BackupService {
           .toSet();
       await _deleteUnretainedMediaFiles(oldImageFiles, retainedImagePaths);
       await _deleteUnretainedMediaFiles(oldPdfFiles, retainedPdfPaths);
+      await ChatHistory.pruneAfterRestore(database, appDir, replaced: true);
       await _safeDeleteFile(rollbackDbFile);
       restoreSucceeded = true;
       _runNonCriticalRestoreStep('更新覆盖还原完成进度', () => onProgress?.call(1.0));
@@ -1522,7 +1523,7 @@ class BackupService {
         readOnly: true,
         singleInstance: false,
       );
-      final summary = await _mergeDatabaseData(
+      final (summary, released) = await _mergeDatabaseData(
         sourceDatabase,
         currentDatabase,
         mediaKeys: mediaKeys,
@@ -1532,7 +1533,15 @@ class BackupService {
         pdfPaths: pdfPaths,
       );
       mergeCommitted = true;
-      if (summary.changed) LedgerCoordinator.didRestore();
+      if (summary.changed) {
+        LedgerCoordinator.didRestore();
+        await ChatHistory.pruneAfterRestore(
+          currentDatabase,
+          appDir,
+          replaced: false,
+          released: released,
+        );
+      }
       final warningMessage = summary.relationConflicts > 0
           ? '数据已还原，但 ${summary.relationConflicts} 条订单关系与现有数据冲突，已保留现状'
           : null;
@@ -1711,7 +1720,7 @@ class BackupService {
   /// Merge backup rows by complete record content. Existing rows are consumed
   /// one-for-one so genuine duplicate records keep their multiplicity, while
   /// importing the same backup again reuses those rows instead of doubling it.
-  Future<_MergeSummary> _mergeDatabaseData(
+  Future<(_MergeSummary, Set<String>)> _mergeDatabaseData(
     Database sourceDb,
     Database destDb, {
     required Map<String, String> mediaKeys,
@@ -1883,15 +1892,18 @@ class BackupService {
         relationsInserted: relationsInserted,
         relationConflicts: relationConflicts,
       );
-      if (summary.changed) await _invalidateMergedContext(transaction);
-      return summary;
+      final released = summary.changed
+          ? await _invalidateMergedContext(transaction)
+          : const <String>{};
+      return (summary, released);
     });
   }
 
   // A merge only appends to the same ledger. Its identity owns the private
   // copies of chat attachments. Never replace it or delete the timeline.
-  static Future<void> _invalidateMergedContext(Transaction transaction) async {
-    await ChatHistory.archiveChanges(transaction);
+  static Future<Set<String>> _invalidateMergedContext(
+    Transaction transaction,
+  ) async {
     final tail = await transaction.query(
       'assistant_timeline',
       columns: ['id', 'kind'],
@@ -1911,10 +1923,7 @@ class BackupService {
     // Replaying pre-merge mutations could remove newly imported associations.
     // Existing manual versions and per-order information still belong to this
     // ledger. Its normal change triggers already invalidated affected votes.
-    await transaction.delete('assistant_replay_basis');
-    await transaction.delete('assistant_replay_pending');
-    await transaction.delete('assistant_journal');
-    await transaction.delete('assistant_pending_links');
+    return ChatHistory.archiveChanges(transaction);
   }
 
   String _recordFingerprint(

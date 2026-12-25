@@ -88,6 +88,26 @@ void main() {
       }
     });
 
+    Future<({File chat, File undo})> privateCopies(Database db) async {
+      final history = ChatHistory(
+        AssistantJournal(database: db, directory: appDirectory),
+      );
+      final folder = await history.attachmentFolder();
+      const id = 'ff3f0517-557a-41ec-a625-111b38c53171';
+      final chat = await File(
+        p.join(folder.path, '$id.png'),
+      ).writeAsBytes([1, 2, 3]);
+      final undo = await File(
+        p.join(appDirectory.path, 'assistant_history', '$id.pdf'),
+      ).writeAsBytes([4, 5]);
+      await history.append('user', '保留这段对话', {
+        'files': [
+          {'file_id': id, 'ext': '.png'},
+        ],
+      });
+      return (chat: chat, undo: undo);
+    }
+
     test(
       'rejects missing, corrupt, incomplete, and count-mismatched databases',
       () async {
@@ -655,18 +675,15 @@ void main() {
       final generation = LedgerCoordinator.generation;
       final previous = await AssistantSchema.identity(db);
       await _addPrivateReceipt(db);
-      final history = ChatHistory(
-        AssistantJournal(database: db, directory: rootDirectory),
-      );
-      final folder = await history.attachmentFolder();
-      const fileId = 'ff3f0517-557a-41ec-a625-111b38c53171';
-      final file = await File(
-        p.join(folder.path, '$fileId.png'),
-      ).writeAsBytes([1, 2, 3]);
-      await history.append('user', '保留这段对话', {
-        'files': [
-          {'file_id': fileId, 'ext': '.png'},
-        ],
+      final copies = await privateCopies(db);
+      final old = await File(
+        p.join(imagesDirectory.path, 'old.png'),
+      ).writeAsBytes([0]);
+      await db.update('assistant_journal', {
+        'kind': 'order',
+        'payload': jsonEncode({
+          'row': {'image_path': old.path},
+        }),
       });
       await db.insert('assistant_timeline', {
         'kind': 'tool',
@@ -687,6 +704,9 @@ void main() {
         RestoreMode.incremental,
       );
       expect(failed.success, isFalse);
+      expect(await old.exists(), isTrue);
+      expect(await copies.undo.exists(), isTrue);
+      expect(await copies.chat.exists(), isTrue);
       expect(await AssistantSchema.identity(db), previous);
       expect(
         (await db.query('assistant_runtime')).single['snapshot'],
@@ -707,6 +727,9 @@ void main() {
       expect(await AssistantSchema.identity(db), previous);
       expect((await db.query('assistant_runtime')).single['snapshot'], isNull);
       expect(await _count(db, 'assistant_journal'), 0);
+      expect(await old.exists(), isFalse);
+      expect(await copies.undo.exists(), isFalse);
+      expect(await copies.chat.exists(), isTrue);
       expect(await _count(db, 'assistant_preferences'), 1);
       expect(await _count(db, 'assistant_episodes'), 0);
       expect(await _count(db, 'invoice_order_relations'), 1);
@@ -730,7 +753,7 @@ void main() {
       final reopened = ChatHistory(
         AssistantJournal(
           database: await liveDatabase.open(),
-          directory: rootDirectory,
+          directory: appDirectory,
         ),
       );
       final messages = await reopened.load();
@@ -749,7 +772,7 @@ void main() {
         reopened.rewind(archived, messages.last.id),
         throwsA(isA<JournalConflict>()),
       );
-      expect(await file.exists(), isTrue);
+      expect(await copies.chat.exists(), isTrue);
       expect(await reopened.context(), isEmpty);
     });
 
@@ -757,6 +780,10 @@ void main() {
       'invalid overwrite is non-destructive and valid overwrite restores paths',
       () async {
         var database = await liveDatabase.open();
+        final copies = await privateCopies(database);
+        final other = await File(
+          p.join(copies.undo.parent.path, 'custom.pdf'),
+        ).writeAsBytes([7]);
         await database.insert(AppConstants.ordersTable, {
           AppConstants.colImagePath: '',
           AppConstants.colShopName: 'Later order',
@@ -787,6 +814,8 @@ void main() {
           RestoreMode.overwrite,
         );
         expect(rejected.success, isFalse);
+        expect(await copies.chat.exists(), isTrue);
+        expect(await copies.undo.exists(), isTrue);
         database = await liveDatabase.open();
         expect(await _count(database, AppConstants.ordersTable), 2);
         expect(
@@ -799,7 +828,9 @@ void main() {
           RestoreMode.overwrite,
         );
         expect(restored.success, isTrue, reason: restored.errorMessage);
-
+        expect(await copies.chat.exists(), isFalse);
+        expect(await copies.undo.exists(), isFalse);
+        expect(await other.exists(), isTrue);
         database = await liveDatabase.open();
         expect(await _count(database, AppConstants.ordersTable), 1);
         expect(await _count(database, AppConstants.invoicesTable), 1);
@@ -951,6 +982,7 @@ void main() {
     test(
       'post-commit verification failure preserves the new database bundle',
       () async {
+        final copies = await privateCopies(await liveDatabase.open());
         final originalReceiptPath = p.join(imagesDirectory.path, 'receipt.png');
         await File(originalReceiptPath).writeAsBytes([8, 8, 8]);
         var rejectDatabaseOpen = false;
@@ -980,6 +1012,8 @@ void main() {
 
         expect(result.success, isFalse);
         expect(result.errorMessage, contains('覆盖还原已提交'));
+        expect(await copies.chat.exists(), isTrue);
+        expect(await copies.undo.exists(), isTrue);
         expect(
           result.errorMessage,
           contains('simulated post-commit verification failure'),

@@ -68,11 +68,40 @@ class ChatHistory {
 
   /// Retire rollback points without rewriting the tool snapshots or treating
   /// failed calls and read-only tools as committed changes.
-  static Future<void> archiveChanges(Transaction tx) async {
+  static Future<Set<String>> archiveChanges(Transaction tx) async {
+    final originals = await _journalOriginals(tx);
     await tx.update(_timeline, {
       'kind': ChatEntry.archivedChangeKind,
       'batch': null,
     }, where: "kind='tool' AND batch IS NOT NULL AND batch<>''");
+    await tx.delete('assistant_replay_basis');
+    await tx.delete('assistant_replay_pending');
+    await tx.delete(_table);
+    await tx.delete('assistant_pending_links');
+    return originals;
+  }
+
+  /// Only run after a verified replacement or a committed, non-empty merge.
+  /// File cleanup may be retried later and cannot change the restore result.
+  static Future<void> pruneAfterRestore(
+    Database db,
+    Directory root, {
+    required bool replaced,
+    Set<String> released = const {},
+  }) async {
+    try {
+      if (replaced) {
+        final history = ChatHistory(
+          AssistantJournal(database: db, directory: root),
+        );
+        await history._pruneAttachments(db);
+      } else {
+        await ReceiptMedia.reclaim(db, released, directory: root);
+      }
+      await _pruneJournalCopies(db, root, replaced: replaced);
+    } catch (_) {
+      // Storage may be temporarily unavailable. Keep uncertain files.
+    }
   }
 
   /// A transient presentation-only history may not have a persistent ledger.
@@ -238,10 +267,14 @@ class ChatHistory {
   // A crash between preparing a file and committing a message can leave a copy.
   Future<void> _pruneAttachments(Database db) async {
     try {
-      final root = Directory(
-        p.join(_archive(await journal._root).path, 'chat'),
-      );
-      if (!await root.exists()) return;
+      final archive = _archive(await journal._root);
+      final root = Directory(p.join(archive.path, 'chat'));
+      for (final dir in [archive, root]) {
+        if (await FileSystemEntity.type(dir.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+          return;
+        }
+      }
       final ledger = await AssistantSchema.identity(db);
       final generated = RegExp(
         '^[a-f0-9-]{36}\\.(${AssistantAttachment.storedExtensions.join('|')})\$',
