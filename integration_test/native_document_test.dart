@@ -4,15 +4,19 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/data/models/meal_proof_item.dart';
+import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/models/ocr_text_block.dart'
     show OcrRawResultX;
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/invoice_page_plan.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/data/services/ocr_service.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart' as pdf;
 
@@ -56,6 +60,73 @@ void main() {
     final result = await ocr.recognizeRaw(Uint8List.sublistView(png!));
     expect(result.success, isTrue, reason: result.errorMessage);
     expect(result.fullText, contains('123.45'));
+  });
+
+  testWidgets('动态图导出首帧，证明保留方向，发票旋转后可见且不影响下一张', (tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await logService.initialize();
+    await pdfrxFlutterInitialize();
+    final dir = await Directory.systemTemp.createTemp('receipt_bitmap_');
+    addTearDown(() => dir.delete(recursive: true));
+    final red = img.ColorRgb8(255, 0, 0);
+    final blue = img.ColorRgb8(0, 0, 255);
+    final green = img.ColorRgb8(0, 255, 0);
+    final source = img.Image(width: 60, height: 120);
+    for (final pixel in source) {
+      pixel.set(pixel.y < 60 ? red : blue);
+    }
+    source.addFrame(img.fill(img.Image(width: 60, height: 120), color: green));
+    final gif = await File(
+      '${dir.path}/receipt.gif',
+    ).writeAsBytes(img.encodeGif(source));
+    final bmp = await File('${dir.path}/receipt.bmp').writeAsBytes(
+      img.encodeBmp(img.fill(img.Image(width: 120, height: 60), color: green)),
+    );
+    final proof = '${dir.path}/proof.pdf';
+    final bill = '${dir.path}/invoice.pdf';
+    await MealProofExportService.generatePdf(
+      items: [MealProofItem(order: Order(imagePath: gif.path))],
+      outputPath: proof,
+      getImagePath: (path) => path,
+    );
+    await InvoiceExportService.generateInvoicePdf(
+      items: [
+        for (final file in [gif, bmp])
+          InvoiceExportItem(
+            invoice: Invoice(imagePath: file.path),
+            orders: const [],
+          ),
+      ],
+      outputPath: bill,
+      getFilePath: (path) => path,
+    );
+    for (final path in [proof, bill]) {
+      final document = await PdfDocument.openFile(path);
+      addTearDown(document.dispose);
+      final page = (await document.pages.single.render())!;
+      addTearDown(page.dispose);
+      final image = await page.createImage();
+      addTearDown(image.dispose);
+      final pixels = (await image.toByteData())!;
+      List<int> sample(double x, double y) {
+        final offset =
+            4 *
+            ((image.height * y).floor() * image.width +
+                (image.width * x).floor());
+        return [
+          for (var k = 0; k < 3; k++) pixels.getUint8(offset + k) > 160 ? 1 : 0,
+        ];
+      }
+
+      if (path == proof) {
+        expect(sample(.28, .19), [1, 0, 0]);
+        expect(sample(.28, .39), [0, 0, 1]);
+      } else {
+        expect(sample(.25, .25), [0, 0, 1]);
+        expect(sample(.75, .25), [1, 0, 0]);
+        expect(sample(.50, .75), [0, 1, 0]);
+      }
+    }
   });
 
   testWidgets('多页发票按确认范围和原顺序双联排版，备注仅出现一次', (tester) async {

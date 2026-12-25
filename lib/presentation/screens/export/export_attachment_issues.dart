@@ -34,7 +34,10 @@ class ExportAttachmentIssues {
       ]);
     }
     if (error is MealProofAttachmentUnavailableException) {
-      return ExportAttachmentIssues('${error.orders.length} 笔订单截图缺失或损坏', [
+      final title = error.cause == null
+          ? '${error.orders.length} 笔订单截图缺失或损坏'
+          : '${error.orders.length} 笔订单截图无法读取';
+      return ExportAttachmentIssues(title, [
         for (final order in error.orders)
           if (order.id case final id? when id > 0)
             (
@@ -45,7 +48,10 @@ class ExportAttachmentIssues {
       ]);
     }
     if (error is InvoiceAttachmentUnavailableException) {
-      return ExportAttachmentIssues('${error.invoices.length} 张发票附件缺失或损坏', [
+      final title = error.cause == null
+          ? '${error.invoices.length} 张发票附件缺失或损坏'
+          : '${error.invoices.length} 张发票附件无法读取';
+      return ExportAttachmentIssues(title, [
         for (final invoice in error.invoices)
           if (invoice.id case final id? when id > 0)
             (

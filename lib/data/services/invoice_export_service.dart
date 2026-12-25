@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -6,12 +7,12 @@ import 'package:receipt_tamer/core/services/pdf_font_service.dart';
 import 'package:receipt_tamer/core/services/pdfrx_font_service.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
-import 'package:image/image.dart' as img;
 import 'package:pdfrx/pdfrx.dart' as pdfrx;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'invoice_page_plan.dart';
+import 'receipt_pdf_image.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
 
@@ -319,16 +320,21 @@ class InvoiceExportService {
         final drawStopwatch = Stopwatch()..start();
         try {
           final source = item.invoice.imagePath.trim();
-          final bytes = await File(getFilePath(source)).readAsBytes();
+          final path = getFilePath(source);
           final images = source.toLowerCase().endsWith('.pdf')
-              ? _pdfPages(bytes, item.invoice, pagePlan, diagnostics)
-              : Stream.value(_InvoiceImage(bytes));
+              ? _pdfPages(
+                  await File(path).readAsBytes(),
+                  item.invoice,
+                  pagePlan,
+                  diagnostics,
+                )
+              : Stream.value(await ReceiptPdfImage.load(path));
           var first = true;
           await for (final image in images) {
             final top = slots.isEven;
             if (top) sheet = document.pages.add();
             final size = sheet.getClientSize();
-            await _drawInvoice(
+            _drawInvoice(
               graphics: sheet.graphics,
               image: image,
               label: first
@@ -382,37 +388,22 @@ class InvoiceExportService {
     }
   }
 
-  static Future<void> _drawInvoice({
+  static void _drawInvoice({
     required PdfGraphics graphics,
-    required _InvoiceImage image,
+    required PdfBitmap image,
     required String label,
     required PdfFont labelFont,
     required bool top,
     required double width,
     required double height,
-  }) async {
+  }) {
     final y = top ? 0.0 : height;
-    if (image.width > 0 && image.width >= image.height) {
-      _drawBitmapBytes(
-        graphics: graphics,
-        imageBytes: image.bytes,
-        imageWidth: image.width.toDouble(),
-        imageHeight: image.height.toDouble(),
-        x: 0,
-        y: y,
-        width: width,
-        height: height,
-      );
-    } else {
-      await _drawImageInvoice(
-        graphics: graphics,
-        imageBytes: image.bytes,
-        x: 0,
-        y: y,
-        width: width,
-        height: height,
-      );
-    }
+    ReceiptPdfImage.draw(
+      graphics,
+      image,
+      Rect.fromLTWH(0, y, width, height).deflate(10),
+      landscape: true,
+    );
     if (label.isNotEmpty) {
       _drawTimeLabel(
         graphics: graphics,
@@ -441,124 +432,9 @@ class InvoiceExportService {
     return resolvedPaths.length;
   }
 
-  /// Draw an image invoice with auto-rotation
-  static Future<void> _drawImageInvoice({
-    required PdfGraphics graphics,
-    required List<int> imageBytes,
-    required double x,
-    required double y,
-    required double width,
-    required double height,
-  }) async {
-    // Decode image to check dimensions and potentially rotate
-    final uint8Bytes = Uint8List.fromList(imageBytes);
-    final decodedImage = img.decodeImage(uint8Bytes);
-    if (decodedImage == null) {
-      throw const FormatException('无法解码发票图片');
-    }
-
-    // Get image dimensions
-    double imgWidth = decodedImage.width.toDouble();
-    double imgHeight = decodedImage.height.toDouble();
-
-    // Check if image needs rotation (if height > width, it's portrait)
-    // We want landscape orientation (width > height)
-    bool needsRotation = imgHeight > imgWidth;
-
-    // Rotate image if needed
-    img.Image finalImage;
-    if (needsRotation) {
-      // Rotate 90 degrees clockwise to make it landscape
-      finalImage = img.copyRotate(decodedImage, angle: 90);
-      // After rotation, swap dimensions
-      final temp = imgWidth;
-      imgWidth = imgHeight;
-      imgHeight = temp;
-    } else {
-      finalImage = decodedImage;
-    }
-
-    if (!needsRotation) {
-      try {
-        _drawBitmapBytes(
-          graphics: graphics,
-          imageBytes: uint8Bytes,
-          imageWidth: imgWidth,
-          imageHeight: imgHeight,
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-        );
-        return;
-      } catch (_) {
-        // Some decoded image formats are not accepted by Syncfusion directly.
-      }
-    }
-
-    _drawBitmapBytes(
-      graphics: graphics,
-      imageBytes: Uint8List.fromList(img.encodePng(finalImage)),
-      imageWidth: imgWidth,
-      imageHeight: imgHeight,
-      x: x,
-      y: y,
-      width: width,
-      height: height,
-    );
-  }
-
-  static void _drawBitmapBytes({
-    required PdfGraphics graphics,
-    required List<int> imageBytes,
-    required double imageWidth,
-    required double imageHeight,
-    required double x,
-    required double y,
-    required double width,
-    required double height,
-  }) {
-    final image = PdfBitmap(imageBytes);
-    if (image.width <= 0 || image.height <= 0) {
-      throw const FormatException('发票图片尺寸无效');
-    }
-
-    final bitmapWidth = imageWidth > 0 ? imageWidth : image.width.toDouble();
-    final bitmapHeight = imageHeight > 0
-        ? imageHeight
-        : image.height.toDouble();
-
-    // Add small padding
-    const padding = 10.0;
-    final availableWidth = width - padding * 2;
-    final availableHeight = height - padding * 2;
-
-    // Calculate scale to fit in available area
-    final scaleX = availableWidth / bitmapWidth;
-    final scaleY = availableHeight / bitmapHeight;
-    final scale = scaleX < scaleY ? scaleX : scaleY;
-
-    final drawWidth = bitmapWidth * scale;
-    final drawHeight = bitmapHeight * scale;
-
-    // Ensure valid dimensions
-    if (drawWidth <= 0 || drawHeight <= 0) {
-      throw const FormatException('发票图片绘制尺寸无效');
-    }
-
-    // Center the image
-    final drawX = x + (width - drawWidth) / 2;
-    final drawY = y + (height - drawHeight) / 2;
-
-    graphics.drawImage(
-      image,
-      Rect.fromLTWH(drawX, drawY, drawWidth, drawHeight),
-    );
-  }
-
   // One open document per source. Release the native page bitmap before
   // asking PDFium for another page, including on failure or cancellation.
-  static Stream<_InvoiceImage> _pdfPages(
+  static Stream<PdfBitmap> _pdfPages(
     Uint8List bytes,
     Invoice invoice,
     InvoicePagePlan plan,
@@ -597,8 +473,11 @@ class InvoiceExportService {
     }
   }
 
-  static Future<_InvoiceImage> _renderPage(pdfrx.PdfPage page) async {
-    const scale = _pdfRasterDpi / 72;
+  static Future<PdfBitmap> _renderPage(pdfrx.PdfPage page) async {
+    final scale = math.min(
+      _pdfRasterDpi / 72,
+      ReceiptPdfImage.maxSide / math.max(page.width, page.height),
+    );
     final pageImage = await page.render(
       fullWidth: page.width * scale,
       fullHeight: page.height * scale,
@@ -611,11 +490,7 @@ class InvoiceExportService {
       try {
         final data = await image.toByteData(format: ImageByteFormat.png);
         if (data == null) throw const FormatException('无法读取发票页面');
-        return _InvoiceImage(
-          Uint8List.sublistView(data),
-          width: image.width,
-          height: image.height,
-        );
+        return PdfBitmap(Uint8List.sublistView(data));
       } finally {
         image.dispose();
       }
@@ -686,11 +561,3 @@ class InvoiceExportService {
 
 /// Label position enum
 enum _LabelPosition { topLeft, bottomLeft }
-
-class _InvoiceImage {
-  const _InvoiceImage(this.bytes, {this.width = 0, this.height = 0});
-
-  final Uint8List bytes;
-  final int width;
-  final int height;
-}

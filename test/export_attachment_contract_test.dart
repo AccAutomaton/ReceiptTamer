@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,8 @@ import 'package:receipt_tamer/data/models/meal_proof_item.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
+import 'package:receipt_tamer/data/services/receipt_pdf_image.dart';
+import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 void main() {
@@ -20,6 +23,111 @@ void main() {
 
   tearDown(() async {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  });
+
+  test('用餐证明和发票 PDF 共用首帧解码，原图保持不变', () async {
+    final source = img.Image(width: 48, height: 96);
+    img.fill(source, color: img.ColorRgb8(250, 50, 25));
+    final frames = source.clone()..addFrame(img.Image(width: 48, height: 96));
+    final inputs = {
+      'bmp': img.encodeBmp(source),
+      'gif': img.encodeGif(frames),
+      // 1×1 lossless WebP.
+      'webp': base64Decode('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=='),
+    };
+    final paths = <String>[];
+    for (final entry in inputs.entries) {
+      final file = File('${tempDir.path}/source.${entry.key}');
+      await file.writeAsBytes(entry.value);
+      paths.add(file.path);
+    }
+    final proof = '${tempDir.path}/proof.pdf';
+    final bill = '${tempDir.path}/bill.pdf';
+    await MealProofExportService.generatePdf(
+      items: [
+        for (final path in paths) MealProofItem(order: Order(imagePath: path)),
+      ],
+      outputPath: proof,
+      getImagePath: (path) => path,
+    );
+    await InvoiceExportService.generateInvoicePdf(
+      items: [
+        for (final path in paths)
+          InvoiceExportItem(
+            invoice: Invoice(imagePath: path),
+            orders: const [],
+          ),
+      ],
+      outputPath: bill,
+      getFilePath: (path) => path,
+    );
+    for (final (path, pages) in [(proof, 1), (bill, 2)]) {
+      final document = PdfDocument(inputBytes: await File(path).readAsBytes());
+      addTearDown(document.dispose);
+      expect(document.pages.count, pages);
+    }
+    for (final (index, path) in paths.indexed) {
+      expect(await File(path).readAsBytes(), inputs.values.elementAt(index));
+    }
+  });
+
+  test('相机图按 EXIF 方向解码，超长截图在解码时等比缩放', () async {
+    final photo = img.Image(width: 96, height: 48);
+    photo.exif.imageIfd.orientation = 6;
+    final file = File('${tempDir.path}/camera.jpg');
+    await file.writeAsBytes(img.encodeJpg(photo));
+    final upright = await ReceiptPdfImage.load(file.path);
+    expect((upright.width, upright.height), (48, 96));
+    final long = File('${tempDir.path}/long.png');
+    await long.writeAsBytes(img.encodePng(img.Image(width: 100, height: 5000)));
+    final thumbnail = await ReceiptPdfImage.load(long.path);
+    expect(thumbnail.height, ReceiptPdfImage.maxSide);
+    expect(thumbnail.width, (ReceiptPdfImage.maxSide / 50).round());
+    final animated = img.Image(width: 10, height: 5000)
+      ..addFrame(img.Image(width: 10, height: 5000));
+    final gif = File('${tempDir.path}/animated.gif');
+    await gif.writeAsBytes(img.encodeGif(animated));
+    final first = await ReceiptPdfImage.load(gif.path);
+    expect(first.height, ReceiptPdfImage.maxSide);
+    expect(first.width, (ReceiptPdfImage.maxSide / 500).round());
+  });
+
+  test('非空损坏图片按材料定位异常记录，整份 PDF 不写出', () async {
+    final file = File('${tempDir.path}/broken.heic');
+    await file.writeAsBytes([1, 2, 3, 4]);
+    final proof = '${tempDir.path}/proof.pdf';
+    final bill = '${tempDir.path}/invoice.pdf';
+    final missing = throwsA(
+      predicate<Object>((error) {
+        final issue = ExportAttachmentIssues.from(error);
+        return issue != null &&
+            issue.title.contains('无法读取') &&
+            issue.items.single.id == 8;
+      }),
+    );
+    await expectLater(
+      MealProofExportService.generatePdf(
+        items: [MealProofItem(order: Order(id: 8, imagePath: file.path))],
+        outputPath: proof,
+        getImagePath: (path) => path,
+      ),
+      missing,
+    );
+    await expectLater(
+      InvoiceExportService.generateInvoicePdf(
+        items: [
+          InvoiceExportItem(
+            invoice: Invoice(id: 8, imagePath: file.path),
+            orders: const [],
+          ),
+        ],
+        outputPath: bill,
+        getFilePath: (path) => path,
+      ),
+      missing,
+    );
+    expect(await File(proof).exists(), isFalse);
+    expect(await File(bill).exists(), isFalse);
   });
 
   test('invoice label keeps a 50-character remark and linked order time', () {

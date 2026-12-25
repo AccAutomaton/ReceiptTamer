@@ -12,6 +12,8 @@ import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
+import 'receipt_pdf_image.dart';
+
 /// Raised when one or more selected order screenshots are unavailable.
 class MealProofAttachmentUnavailableException implements Exception {
   const MealProofAttachmentUnavailableException(this.orders, {this.cause});
@@ -342,14 +344,13 @@ class MealProofExportService {
 
           // Draw image cell
           try {
-            await _drawImageCell(
-              graphics: graphics,
-              imagePath: item.order.imagePath,
-              getImagePath: getImagePath,
-              x: x,
-              y: imageY,
-              width: cellWidth,
-              height: imageRowHeight,
+            final image = await ReceiptPdfImage.load(
+              getImagePath(item.order.imagePath),
+            );
+            ReceiptPdfImage.draw(
+              graphics,
+              image,
+              Rect.fromLTWH(x, imageY, cellWidth, imageRowHeight).deflate(5),
             );
           } catch (error) {
             throw MealProofAttachmentUnavailableException([
@@ -410,65 +411,6 @@ class MealProofExportService {
       bounds: Rect.fromLTWH(x + 4, y, available, height),
       format: format,
     );
-  }
-
-  /// Draw image cell with aspect ratio preserved
-  static Future<void> _drawImageCell({
-    required PdfGraphics graphics,
-    required String imagePath,
-    required String Function(String) getImagePath,
-    required double x,
-    required double y,
-    required double width,
-    required double height,
-  }) async {
-    try {
-      final resolvedPath = getImagePath(imagePath);
-      final file = File(resolvedPath);
-
-      final bytes = await file.readAsBytes();
-
-      final image = PdfBitmap(bytes);
-
-      // Validate image dimensions
-      if (image.width <= 0 || image.height <= 0) {
-        throw const FormatException('订单截图尺寸无效');
-      }
-
-      // Calculate aspect ratio
-      final imgWidth = image.width.toDouble();
-      final imgHeight = image.height.toDouble();
-      final imgRatio = imgWidth / imgHeight;
-      final cellRatio = width / height;
-
-      double drawWidth, drawHeight;
-      if (imgRatio > cellRatio) {
-        // Image is wider than cell, fit to width
-        drawWidth = width - 10; // Small padding
-        drawHeight = drawWidth / imgRatio;
-      } else {
-        // Image is taller than cell, fit to height
-        drawHeight = height - 10;
-        drawWidth = drawHeight * imgRatio;
-      }
-
-      // Ensure dimensions are valid
-      if (drawWidth <= 0 || drawHeight <= 0) {
-        throw const FormatException('订单截图绘制尺寸无效');
-      }
-
-      // Center image in cell
-      final drawX = x + (width - drawWidth) / 2;
-      final drawY = y + (height - drawHeight) / 2;
-
-      graphics.drawImage(
-        image,
-        Rect.fromLTWH(drawX, drawY, drawWidth, drawHeight),
-      );
-    } catch (e, stackTrace) {
-      logService.e(LogConfig.moduleFile, '加载用餐证明图片失败', e, stackTrace);
-      rethrow;
-    }
   }
 
   /// Draw remark text at top-left corner of page
