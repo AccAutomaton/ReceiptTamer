@@ -42,22 +42,26 @@ class IntakeReader {
   final OrderRepository _orders;
   final InvoiceRepository _invoices;
   static const _parser = IntakeParser();
+  static const _reviewPdf = '多页 PDF 需要拆分或核对，请走手工录入';
 
   Future<IntakeDraft> read(AssistantAttachment file) async {
     var hash = '';
-    var pages = 1;
     try {
       if (!file.supported) throw const FormatException();
       hash = await intakeDigest(file.path);
       if (hash.isEmpty) throw const FormatException();
       var source = '本机 OCR';
+      var multiPage = false;
       String text;
       if (file.isPdf) {
         final content = await _pdf.read(file.path);
-        pages = content.pages;
+        multiPage = content.pages > 1;
         text = content.text;
         source = 'PDF 原文';
-        if (text.trim().isEmpty && pages == 1) {
+        if ('\f'.allMatches(text).length + 1 != content.pages) {
+          throw const FormatException();
+        }
+        if (text.trim().isEmpty && !multiPage) {
           text = await _scan(await _pdf.renderSinglePage(file.path));
           source = 'PDF 本机 OCR';
         }
@@ -70,28 +74,32 @@ class IntakeReader {
         hash: hash,
         text: text,
         pdf: file.isPdf,
-        multiPage: pages > 1,
+        multiPage: multiPage,
         source: source,
       );
     } catch (error) {
-      final issue = switch (error) {
-        _ when hash.isEmpty => ReceiptSourceIssue.missing,
-        PdfReadFailure.encrypted => ReceiptSourceIssue.encrypted,
-        _ => await receiptSourceIssue(file.path, pdf: file.isPdf),
+      final (:issue, :pages) = switch (error) {
+        _ when hash.isEmpty => (issue: ReceiptSourceIssue.missing, pages: null),
+        PdfReadFailure.encrypted => (
+          issue: ReceiptSourceIssue.encrypted,
+          pages: null,
+        ),
+        _ => await inspectReceiptSource(file.path, pdf: file.isPdf),
       };
+      final multiple = file.isPdf && issue == null && pages != 1;
       return IntakeDraft(
         path: file.path,
         hash: hash,
         isInvoice: file.isPdf,
-        multiple: pages > 1,
+        multiple: multiple,
         requiresReview: true,
         originalReadable: issue == null,
         error:
             issue?.message ??
-            (error is PdfReadFailure && error != PdfReadFailure.unreadable
+            (multiple
+                ? _reviewPdf
+                : error is PdfReadFailure && error != PdfReadFailure.unreadable
                 ? error.message
-                : pages > 1
-                ? '多页 PDF 需要拆分或核对，请走手工录入'
                 : '未能提取文字，可重试或手工核对'),
       );
     }
@@ -124,16 +132,27 @@ class IntakeReader {
   }
 
   Future<IntakeDraft> verifyOriginal(IntakeDraft draft) async {
-    if (draft.originalReadable != null ||
+    if (draft.originalReadable == false ||
+        draft.originalReadable == true && !draft.isPdf ||
         draft.hash.isEmpty ||
         draft.evidence.isNotEmpty) {
       return draft;
     }
-    final issue = await receiptSourceIssue(draft.path, pdf: draft.isPdf);
+    // A previous version treated readable PDFs with failed extraction as a
+    // single page. Hand edits can have cleared the original error already.
+    final (:issue, :pages) = await inspectReceiptSource(
+      draft.path,
+      pdf: draft.isPdf,
+    );
+    final multiple =
+        draft.multiple || draft.isPdf && issue == null && pages != 1;
     return draft.copyWith(
       originalReadable: issue == null,
-      error: issue?.message ?? draft.error,
-      requiresReview: issue != null || draft.requiresReview,
+      multiple: multiple,
+      error:
+          issue?.message ??
+          (multiple && draft.isPdf ? _reviewPdf : draft.error),
+      requiresReview: multiple || issue != null || draft.requiresReview,
     );
   }
 

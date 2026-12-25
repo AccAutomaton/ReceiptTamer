@@ -92,6 +92,32 @@ void main() {
     expect(draft.requiresReview, isTrue);
   });
 
+  test('文字层损坏时按 PDF 结构区分单页和多页，并复核旧草稿', () async {
+    final reader = IntakeReader(pdfService: _BrokenTextLayer());
+    writePdf(text: 'Receipt', pages: 2);
+    final draft = await reader.read(AssistantAttachment(file.path));
+    expect(draft.originalReadable, isTrue);
+    expect(draft.multiple, isTrue);
+    expect(draft.requiresReview, isTrue);
+    expect(draft.canCorrect, isFalse);
+    expect(draft.error, contains('多页'));
+    final old = draft.copyWith(
+      multiple: false,
+      requiresReview: false,
+      error: null,
+    );
+    final rechecked = await reader.verifyOriginal(old);
+    expect(rechecked.multiple, isTrue);
+    expect(rechecked.requiresReview, isTrue);
+    expect(rechecked.canCorrect, isFalse);
+
+    writePdf(text: 'Receipt');
+    final single = await reader.read(AssistantAttachment(file.path));
+    expect(single.originalReadable, isTrue);
+    expect(single.multiple, isFalse);
+    expect(single.canCorrect, isTrue);
+  });
+
   test('单页扫描件可手工补录，损坏的原图不能只补金额后入库', () async {
     writePdf();
     final draft = await IntakeReader(
@@ -220,6 +246,12 @@ class _TextModel extends LlmService {
       totalAmount: 21.30,
     );
   }
+}
+
+class _BrokenTextLayer extends PdfService {
+  @override
+  Future<ReceiptPdfContent> read(String path) async =>
+      throw PdfReadFailure.unreadable;
 }
 
 class _Scanner extends PdfService {

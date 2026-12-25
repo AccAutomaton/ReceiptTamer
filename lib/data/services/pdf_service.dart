@@ -26,9 +26,8 @@ class PdfService {
   Future<ReceiptPdfContent> read(String path) => Isolate.run(() => _read(path));
 
   /// Validate the pages even when a damaged text layer prevents extraction.
-  Future<void> checkReadable(String path) => Isolate.run(() {
-    _read(path, extract: false);
-  });
+  Future<int> checkReadable(String path) =>
+      Isolate.run(() => _read(path, extract: false).pages);
 
   static ReceiptPdfContent _read(String path, {bool extract = true}) {
     final file = File(path);

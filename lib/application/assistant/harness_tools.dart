@@ -313,7 +313,19 @@ class HarnessTools {
         if (info['unreadable'] == true || info['hash'] == '') {
           throw const FormatException('原件无法读取，请重新选择');
         }
-        if (info['multiple'] == true) {
+        var multiple = info['multiple'] as bool?;
+        if (multiple == null) {
+          // Older attachments could lack page boundaries, or have only a
+          // clipped text preview. Recheck the original before any write.
+          final draft = await (reader ?? IntakeReader()).read(
+            AssistantAttachment(file.path),
+          );
+          if (draft.hash != info['hash'] || draft.originalReadable == false) {
+            throw const FormatException('原件无法读取或已变化，请重新选择');
+          }
+          multiple = draft.multiple;
+        }
+        if (multiple) {
           throw const FormatException('原件可能包含多张单据，请拆分后发送或手动核对录入');
         }
         if (!bill && info['pdf'] == true) {

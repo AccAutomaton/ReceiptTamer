@@ -309,6 +309,44 @@ void main() {
     expect(model.prompts, hasLength(turns));
   });
 
+  test('重试旧聊天中未核验页数的 PDF 时，须按原件重新核验后才能入账', () async {
+    final history = ChatHistory(journal);
+    final folder = await history.attachmentFolder();
+    const id = '0d0ac769-baca-4f4f-8ec7-653f52f823c0';
+    final file = await File('${folder.path}/$id.pdf').writeAsString('pdf');
+    await history.append('user', '之前的发票', {
+      'files': [
+        {
+          'file_id': id,
+          'name': '历史.pdf',
+          'pdf': true,
+          'ext': '.pdf',
+          'hash': await intakeDigest(file.path),
+          'text': '',
+          'error': '未能提取文字',
+        },
+      ],
+    });
+    final turn = await history.append('user', '补填并录入');
+    final tools = HarnessTools(
+      history,
+      turn.id,
+      {},
+      () => false,
+      (_) {},
+      (_) {},
+      reader: _Reader(multiple: true),
+    );
+    final result = await tools.execute('add_invoice', {
+      'file_id': id,
+      'name': '青禾小馆',
+      'amount_cents': 2680,
+      'date': '2026-03-01',
+    });
+    expect(result['error'], contains('拆分'));
+    expect(await db.query('invoices'), isEmpty);
+  });
+
   test('模型即使主动补齐字段也不能把多单截图或多票 PDF 当作一份写入', () async {
     final chat = HarnessSession(
       model,
