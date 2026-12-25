@@ -31,11 +31,11 @@ class IntakeParser {
     bool multiPage = false,
     String? source,
   }) {
-    final content = text
+    final normalized = text
         .replaceAll(RegExp(r'[\t 　]+'), ' ')
         .replaceAll(RegExp(r'[\r\n]+'), '\n')
-        .replaceAll(RegExp(r'(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])'), '')
-        .trim();
+        .replaceAll(RegExp(r'(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])'), '');
+    final content = normalized.replaceAll('\f', '\n').trim();
     final invoiceMark = RegExp('发票号码|价税合计|开票日期|销售方信息|电子发票').hasMatch(content);
     final orderMark = RegExp(
       '订单编号|订单号|下单时间|订单时间|订单日期|实付金额|实付款',
@@ -43,8 +43,7 @@ class IntakeParser {
     final invoice = pdf || invoiceMark;
     final warnings = <String>[];
     final sources = <String, String>{};
-    var multiple = multiPage;
-    if (multiPage) warnings.add('多页 PDF 需要拆分或核对，请走手工录入');
+    var multiple = false;
     if (orderMark && invoiceMark) warnings.add('同时出现订单与发票信息，请核对类型');
     if (!orderMark && !invoiceMark) warnings.add('单据类型待确认');
     const sep = r'\s*[:：]?\s*';
@@ -67,13 +66,26 @@ class IntakeParser {
       return hits.keys.single;
     }
 
+    final referencePattern =
+        (invoice ? r'(?:发票(?:号码|号))' : r'订单(?:编号|号码|号)') +
+        sep +
+        r'([A-Za-z0-9][A-Za-z0-9_-]*(?:[ ]\d+)*)';
     final reference = read(
       invoice ? '发票号码' : '订单号',
-      (invoice ? r'(?:发票(?:号码|号))' : r'订单(?:编号|号码|号)') +
-          sep +
-          r'([A-Za-z0-9][A-Za-z0-9_-]*(?:[ ]\d+)*)',
+      referencePattern,
       documentKey: true,
     );
+    if (multiPage) {
+      final pages = normalized.split('\f');
+      final pattern = RegExp(referencePattern);
+      if (!pdf ||
+          reference == null ||
+          pages.length < 2 ||
+          pages.any((page) => pattern.firstMatch(page)?[1] != reference)) {
+        multiple = true;
+        warnings.add('无法确认每页属于同一张发票，请拆分或手动核对');
+      }
+    }
     final name = read(
       invoice ? '销售方' : '商家',
       (invoice

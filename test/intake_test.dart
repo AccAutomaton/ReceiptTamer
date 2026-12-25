@@ -129,6 +129,21 @@ void main() {
     expect(pdf.copyWith(checked: true, requiresReview: false).canSave, isFalse);
   });
 
+  test('多页 PDF 只有各页同票且单据关键字段无冲突时才能作为一张发票', () {
+    IntakeDraft parse(String tail) => const IntakeParser().parse(
+      text: '发票号码：12345678\n价税合计：20.00\f$tail',
+      path: 'receipt.pdf',
+      hash: 'source',
+      pdf: true,
+      multiPage: true,
+    );
+    expect(parse('发票号码：12345678\n明细').multiple, isFalse);
+    expect(parse('发票号码：12345679').multiple, isTrue);
+    expect(parse('发票号码：12345678\n价税合计：30.00').multiple, isTrue);
+    expect(parse('发票号码：12345678\f').multiple, isTrue);
+    expect(parse('无号码').multiple, isTrue);
+  });
+
   test('相同内容保留首份，金额冲突、同图异类、同号或疑似重复双向标记', () {
     final item = _parse(order);
     final copy = item.copyWith(path: 'copy.png');

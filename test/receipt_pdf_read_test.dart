@@ -165,6 +165,12 @@ void main() {
     expect(container.read(ocrProvider).isLoading, isFalse);
   });
 
+  test('多页原文保留分页边界，供逐页核对发票号码', () async {
+    writePdf(text: 'Receipt 1234', pages: 2);
+    final source = await PdfService().read(file.path);
+    expect(source.text.split('\f'), ['Receipt 1234', 'Receipt 1234']);
+  });
+
   test('多页无文字文件保留核对标志，不会把第一页当作整张发票', () async {
     writePdf(pages: 2);
     final source = await PdfService().read(file.path);

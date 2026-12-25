@@ -38,9 +38,20 @@ class PdfService {
       document = PdfDocument(inputBytes: file.readAsBytesSync());
       final pages = document.pages.count;
       if (pages < 1) throw PdfReadFailure.unreadable;
-      final text = extract
-          ? PdfTextExtractor(document).extractText().trim()
-          : '';
+      var text = '';
+      if (extract) {
+        // Preserve empty pages and boundaries so the assistant can verify
+        // that every page belongs to the same invoice.
+        final reader = PdfTextExtractor(document);
+        final parts = [
+          for (var i = 0; i < pages; i++)
+            reader
+                .extractText(startPageIndex: i, endPageIndex: i)
+                .replaceAll('\f', '\n')
+                .trim(),
+        ];
+        if (parts.any((page) => page.isNotEmpty)) text = parts.join('\f');
+      }
       return (path: path, pages: pages, text: text);
     } on ArgumentError catch (error) {
       // Syncfusion reports protected files through ArgumentError.

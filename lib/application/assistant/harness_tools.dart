@@ -312,6 +312,9 @@ class HarnessTools {
         if (info['unreadable'] == true || info['hash'] == '') {
           throw const FormatException('原件无法读取，请重新选择');
         }
+        if (info['multiple'] == true) {
+          throw const FormatException('原件可能包含多张单据，请拆分后发送或手动核对录入');
+        }
         if (!bill && info['pdf'] == true) {
           throw const FormatException('订单需要图片原件');
         }

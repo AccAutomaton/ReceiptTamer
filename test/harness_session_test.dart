@@ -63,9 +63,14 @@ class _Model extends DeepSeekAdapter {
 }
 
 class _Reader extends IntakeReader {
-  _Reader({this.evidence = '青禾小馆 实付 26.80', this.brokenHash});
+  _Reader({
+    this.evidence = '青禾小馆 实付 26.80',
+    this.brokenHash,
+    this.multiple = false,
+  });
   final String evidence;
   final String? brokenHash;
+  final bool multiple;
 
   @override
   Future<IntakeDraft> read(AssistantAttachment file) async {
@@ -74,6 +79,7 @@ class _Reader extends IntakeReader {
     return IntakeDraft(
       path: file.path,
       isInvoice: file.isPdf,
+      multiple: multiple,
       hash: digest,
       evidence: broken ? '' : evidence,
       originalReadable: !broken,
@@ -303,6 +309,44 @@ void main() {
     expect(model.prompts, hasLength(turns));
   });
 
+  test('模型即使主动补齐字段也不能把多单截图或多票 PDF 当作一份写入', () async {
+    final chat = HarnessSession(
+      model,
+      journal,
+      reader: _Reader(multiple: true),
+    );
+    addTearDown(chat.dispose);
+    await chat.ready;
+    final files = [
+      for (final ext in ['png', 'pdf'])
+        AssistantAttachment(
+          (await File('${root.path}/many.$ext').writeAsString(ext)).path,
+        ),
+    ];
+    for (final bill in [false, true]) {
+      model.tool(
+        bill ? 'add_invoice' : 'add_order',
+        (_) => {
+          'file_id': chat.entries.first.files.elementAt(
+            bill ? 1 : 0,
+          )['file_id'],
+          'name': '青禾小馆',
+          'amount_cents': 2680,
+          'date': '2026-03-01',
+          if (!bill) 'meal': 'lunch',
+        },
+      );
+    }
+    await chat.send('入账', files);
+    final tools = chat.entries.where((e) => e.isTool);
+    expect(tools, hasLength(2));
+    for (final call in tools) {
+      expect(call.hasLedgerChange, isFalse);
+      expect(call.data['result']['error'], contains('拆分'));
+    }
+    expect(await db.query('orders'), isEmpty);
+    expect(await db.query('invoices'), isEmpty);
+  });
   test('普通自然语言和原图走同一次工具循环，逐步展示，隔轮可改账和回滚', () async {
     final f = await File(
       '${root.path}/test.png',
