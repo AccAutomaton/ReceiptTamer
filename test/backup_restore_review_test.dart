@@ -69,7 +69,7 @@ void main() {
         expect(find.text(title), findsOneWidget);
       }
       await choose(overwrite ? '增量还原' : '覆盖还原');
-      expect(find.textContaining('助手撤销记录'), findsOneWidget);
+      expect(find.textContaining('撤销记录'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(cancelled, 0);
@@ -81,6 +81,10 @@ void main() {
       await choose(action);
       expect(applied, isEmpty);
       expect(find.text(overwrite ? '替换当前账本？' : '合并到当前账本？'), findsOneWidget);
+      expect(
+        find.textContaining(overwrite ? '无法从备份找回' : '保留聊天记录'),
+        findsOneWidget,
+      );
       await choose(action);
       expect(applied, [mode]);
     });

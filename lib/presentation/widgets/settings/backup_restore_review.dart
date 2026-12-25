@@ -135,7 +135,11 @@ class _BackupRestoreReviewState extends State<BackupRestoreReview> {
                 style: replace ? TextStyle(color: colors.error) : null,
               ),
               const SizedBox(height: 8),
-              const Text('还原后，原有的助手撤销记录和详情链接将失效。'),
+              Text(
+                replace
+                    ? '本机聊天记录、聊天附件、助手偏好和撤销记录将被清除，无法从备份找回。'
+                    : '保留聊天记录、聊天附件和助手偏好。新增单据或关联后将清除助手上下文，原有撤销记录失效。',
+              ),
             ],
           ],
         ),

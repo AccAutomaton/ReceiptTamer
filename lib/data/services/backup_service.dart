@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../application/assistant/journal.dart' show ChatAgentStorage;
 import '../../core/constants/app_constants.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
@@ -131,6 +132,9 @@ class _MergeSummary {
   final int invoicesInserted;
   final int relationsInserted;
   final int relationConflicts;
+
+  bool get changed =>
+      ordersInserted != 0 || invoicesInserted != 0 || relationsInserted != 0;
 }
 
 class _BackupValidationException implements Exception {
@@ -1566,7 +1570,7 @@ class BackupService {
         pdfPaths: pdfPaths,
       );
       mergeCommitted = true;
-      LedgerCoordinator.didRestore();
+      if (summary.changed) LedgerCoordinator.didRestore();
       final warningMessage = summary.relationConflicts > 0
           ? '数据已还原，但 ${summary.relationConflicts} 条订单关系与现有数据冲突，已保留现状'
           : null;
@@ -1894,14 +1898,46 @@ class BackupService {
         }
       }
 
-      await AssistantSchema.reset(transaction);
-      return _MergeSummary(
+      final summary = _MergeSummary(
         ordersInserted: ordersInserted,
         invoicesInserted: invoicesInserted,
         relationsInserted: relationsInserted,
         relationConflicts: relationConflicts,
       );
+      if (summary.changed) await _invalidateMergedContext(transaction);
+      return summary;
     });
+  }
+
+  // A merge only appends to the same ledger. Its identity owns the private
+  // copies of chat attachments. Never replace it or delete the timeline.
+  static Future<void> _invalidateMergedContext(Transaction transaction) async {
+    await transaction.update('assistant_timeline', {
+      'batch': null,
+    }, where: 'batch IS NOT NULL');
+    final tail = await transaction.query(
+      'assistant_timeline',
+      columns: ['id', 'kind'],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    var floor = tail.isEmpty ? 0 : tail.single['id'] as int;
+    if (tail.isNotEmpty && tail.single['kind'] != 'clear') {
+      floor = await transaction.insert('assistant_timeline', {
+        'kind': 'clear',
+        'body': '账本已合并，上下文已清除',
+        'data': '{}',
+        'at_ms': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+    await ChatAgentStorage.invalidate(transaction, floor: floor);
+    // Replaying pre-merge mutations could remove newly imported associations.
+    // Existing manual versions and per-order information still belong to this
+    // ledger. Its normal change triggers already invalidated affected votes.
+    await transaction.delete('assistant_replay_basis');
+    await transaction.delete('assistant_replay_pending');
+    await transaction.delete('assistant_journal');
+    await transaction.delete('assistant_pending_links');
   }
 
   String _recordFingerprint(Map<String, dynamic> record, List<String> columns) {

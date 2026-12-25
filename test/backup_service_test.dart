@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
+import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/ledger_reader.dart';
 import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/data/datasources/database/assistant_schema.dart';
@@ -504,69 +505,129 @@ void main() {
       },
     );
 
-    test(
-      'incremental restore revokes links and receipts only after successful commit',
-      () async {
-        final db = await liveDatabase.open();
-        final reader = LedgerReader(database: db);
-        final link = (await reader.ask('全部订单'))!.links.single;
-        final generation = LedgerCoordinator.generation;
-        final previous = await AssistantSchema.identity(db);
-        await _addPrivateReceipt(db);
-        await db.execute(
-          '''CREATE TRIGGER block_reset BEFORE UPDATE OF ledger ON assistant_state
+    test('重复增量还原不改变聊天、偏好、模型状态或回滚点', () async {
+      final db = await liveDatabase.open();
+      await _addPrivateReceipt(db);
+      await db.insert('assistant_timeline', {
+        'kind': 'tool',
+        'body': '已保存',
+        'at_ms': 1,
+        'data': '{}',
+        'batch': 'b',
+      });
+      final previous = await AssistantSchema.identity(db);
+      final generation = LedgerCoordinator.generation;
+      final result = await service.restoreBackup(
+        backupPath,
+        RestoreMode.incremental,
+      );
+      expect(result.success, isTrue, reason: result.errorMessage);
+      expect(await AssistantSchema.identity(db), previous);
+      expect(LedgerCoordinator.generation, generation);
+      expect((await db.query('assistant_timeline')).single['batch'], 'b');
+      expect(
+        (await db.query('assistant_runtime')).single['snapshot'],
+        'SECRET_AGENT_STATE',
+      );
+      for (final table in [
+        'assistant_episodes',
+        'assistant_journal',
+        'assistant_preferences',
+      ]) {
+        expect(await _count(db, table), 1);
+      }
+    });
+
+    test('增量合并实际写入后隔离旧上下文与回滚，保留本机聊天、附件和偏好', () async {
+      final db = await liveDatabase.open();
+      await db.delete('invoice_order_relations');
+      final reader = LedgerReader(database: db);
+      final link = (await reader.ask('全部订单'))!.links.single;
+      final generation = LedgerCoordinator.generation;
+      final previous = await AssistantSchema.identity(db);
+      await _addPrivateReceipt(db);
+      final history = ChatHistory(
+        AssistantJournal(database: db, directory: rootDirectory),
+      );
+      final folder = await history.attachmentFolder();
+      const fileId = 'ff3f0517-557a-41ec-a625-111b38c53171';
+      final file = await File(
+        p.join(folder.path, '$fileId.png'),
+      ).writeAsBytes([1, 2, 3]);
+      await history.append('user', '保留这段对话', {
+        'files': [
+          {'file_id': fileId, 'ext': '.png'},
+        ],
+      });
+      await db.insert('assistant_timeline', {
+        'kind': 'tool',
+        'body': '已保存',
+        'at_ms': 2,
+        'data': '{}',
+        'batch': 'b',
+      });
+      await db.execute(
+        '''CREATE TRIGGER block_reset BEFORE DELETE ON assistant_journal
         BEGIN SELECT RAISE(ABORT,'cannot reset'); END''',
-        );
-        final failed = await service.restoreBackup(
-          backupPath,
-          RestoreMode.incremental,
-        );
-        expect(failed.success, isFalse);
-        expect(await AssistantSchema.identity(db), previous);
-        expect(
-          (await db.query('assistant_runtime')).single['snapshot'],
-          'SECRET_AGENT_STATE',
-        );
-        expect(await _count(db, 'assistant_episodes'), 1);
-        expect(await _count(db, 'assistant_journal'), 1);
-        expect(LedgerCoordinator.generation, generation);
-        expect(await link.route(), '/orders/1');
-        await db.execute('DROP TRIGGER block_reset');
-        final result = await service.restoreBackup(
-          backupPath,
-          RestoreMode.incremental,
-        );
-        expect(result.success, isTrue, reason: result.errorMessage);
-        expect(await AssistantSchema.identity(db), isNot(previous));
-        expect(
-          (await db.query('assistant_runtime')).single['snapshot'],
-          isNull,
-        );
-        expect(await _count(db, 'assistant_journal'), 0);
-        expect(await _count(db, 'assistant_preferences'), 0);
-        expect(await _count(db, 'assistant_episodes'), 0);
-        expect(await _count(db, 'assistant_versions'), 0);
-        for (final table in [
-          'assistant_save',
-          'assistant_order_basis',
-          'assistant_replay_basis',
-          'assistant_replay_pending',
-          'assistant_learning',
-          'assistant_grants',
-          'assistant_pending_links',
-        ]) {
-          expect(await _count(db, table), 0, reason: table);
-        }
-        expect(LedgerCoordinator.generation, generation + 1);
-        expect(await link.route(), isNull);
-        expect(reader.links, isEmpty);
-        expect((await reader.ask('打开第一笔'))!.links, isEmpty);
-        expect(
-          await (await reader.ask('全部订单'))!.links.single.route(),
-          '/orders/1',
-        );
-      },
-    );
+      );
+      final failed = await service.restoreBackup(
+        backupPath,
+        RestoreMode.incremental,
+      );
+      expect(failed.success, isFalse);
+      expect(await AssistantSchema.identity(db), previous);
+      expect(
+        (await db.query('assistant_runtime')).single['snapshot'],
+        'SECRET_AGENT_STATE',
+      );
+      expect(await _count(db, 'assistant_episodes'), 1);
+      expect(await _count(db, 'assistant_journal'), 1);
+      expect(await _count(db, 'invoice_order_relations'), 0);
+      expect((await db.query('assistant_timeline')).last['batch'], 'b');
+      expect(LedgerCoordinator.generation, generation);
+      expect(await link.route(), '/orders/1');
+      await db.execute('DROP TRIGGER block_reset');
+      final result = await service.restoreBackup(
+        backupPath,
+        RestoreMode.incremental,
+      );
+      expect(result.success, isTrue, reason: result.errorMessage);
+      expect(await AssistantSchema.identity(db), previous);
+      expect((await db.query('assistant_runtime')).single['snapshot'], isNull);
+      expect(await _count(db, 'assistant_journal'), 0);
+      expect(await _count(db, 'assistant_preferences'), 1);
+      expect(await _count(db, 'assistant_episodes'), 0);
+      expect(await _count(db, 'invoice_order_relations'), 1);
+      expect(await _count(db, 'assistant_order_basis'), 1);
+      for (final table in [
+        'assistant_replay_basis',
+        'assistant_replay_pending',
+        'assistant_pending_links',
+      ]) {
+        expect(await _count(db, table), 0, reason: table);
+      }
+      expect(LedgerCoordinator.generation, generation + 1);
+      expect(await link.route(), isNull);
+      expect(reader.links, isEmpty);
+      expect((await reader.ask('打开第一笔'))!.links, isEmpty);
+      expect(
+        await (await reader.ask('全部订单'))!.links.single.route(),
+        '/orders/1',
+      );
+      await liveDatabase.close();
+      final reopened = ChatHistory(
+        AssistantJournal(
+          database: await liveDatabase.open(),
+          directory: rootDirectory,
+        ),
+      );
+      final messages = await reopened.load();
+      expect(messages.map((entry) => entry.kind), ['user', 'tool', 'clear']);
+      expect(messages.first.body, '保留这段对话');
+      expect(messages[1].hasLedgerChange, isFalse);
+      expect(await file.exists(), isTrue);
+      expect(await reopened.context(), isEmpty);
+    });
 
     test(
       'invalid overwrite is non-destructive and valid overwrite restores paths',
@@ -1038,12 +1099,16 @@ void main() {
         AppConstants.colOrderId: orderId,
       });
 
+      final generation = LedgerCoordinator.generation;
+      await _addPrivateReceipt(database);
       final result = await service.restoreBackup(
         backupPath,
         RestoreMode.incremental,
       );
 
       expect(result.success, isTrue, reason: result.errorMessage);
+      expect(LedgerCoordinator.generation, generation);
+      expect(await _count(database, 'assistant_journal'), 1);
       expect(result.warningMessage, contains('1 条订单关系'));
       expect(result.warningMessage, contains('已保留现状'));
       final relations = await database.query(
