@@ -340,11 +340,8 @@ class ChatHistory {
 
   Future<ChatData> querySnapshot(ChatEntry entry) => run((db) async {
     final result = entry.data['result'] as ChatData;
-    final records = await _QueryPages.read(
-      db,
-      entry.id,
-      result['count'],
-    ).toList();
+    final records = <ChatData>[];
+    await _QueryPages.visit(db, entry.id, result['count'], records.addAll);
     return {...result, 'records': records}..remove('next_offset');
   });
 

@@ -43,21 +43,32 @@ class _QueryPages {
     await batch.commit(noResult: true);
   }
 
-  static Stream<ChatData> read(DatabaseExecutor tx, int id, int count) async* {
+  static Future<void> visit(
+    DatabaseExecutor tx,
+    int id,
+    int count,
+    void Function(List<ChatData>) receive,
+  ) async {
     var total = 0;
-    for (var page = 0; total < count; page++) {
-      final result = await tx.query(
+    var page = 0;
+    while (total < count) {
+      final pages = await tx.query(
         table,
-        columns: ['data'],
-        where: 'entry_id=? AND page=?',
+        columns: ['page', 'data'],
+        where: 'entry_id=? AND page>=?',
         whereArgs: [id, page],
+        orderBy: 'page',
+        limit: 8,
       );
-      if (result.isEmpty) throw _stale;
-      final rows = (jsonDecode(result.single['data'] as String) as List)
-          .cast<ChatData>();
-      if (rows.isEmpty || rows.length + total > count) throw _stale;
-      total += rows.length;
-      yield* Stream.fromIterable(rows);
+      if (pages.isEmpty) throw _stale;
+      for (final record in pages) {
+        if (record['page'] != page++) throw _stale;
+        final rows = (jsonDecode(record['data'] as String) as List)
+            .cast<ChatData>();
+        if (rows.isEmpty || rows.length + total > count) throw _stale;
+        total += rows.length;
+        receive(rows);
+      }
     }
   }
 

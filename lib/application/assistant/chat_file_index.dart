@@ -11,6 +11,14 @@ extension ChatFileIndex on ChatHistory {
       final floor = await ChatAgentStorage.floor(tx);
       final snapshots = <String, ChatData>{};
       final matches = <String, ChatData>{};
+      void rememberMatches(List<ChatData> records) {
+        for (final record in records) {
+          if (record['source_file_id'] case String file) {
+            matches.putIfAbsent(file, () => record);
+          }
+        }
+      }
+
       final result = <ChatData>[];
       int? before;
       do {
@@ -28,20 +36,18 @@ extension ChatFileIndex on ChatHistory {
           final data = jsonDecode(row['data'] as String) as ChatData;
           if (row['kind'] == 'tool') {
             if (data['tool'] == 'find_duplicates') {
-              final records = data['pages'] == true
-                  ? _QueryPages.read(
-                      tx,
-                      row['id'] as int,
-                      data['result']['count'],
-                    )
-                  : Stream<ChatData>.fromIterable(
-                      (data['result']?['records'] as List? ?? const [])
-                          .cast<ChatData>(),
-                    );
-              await for (final record in records) {
-                if (record['source_file_id'] case String file) {
-                  matches.putIfAbsent(file, () => record);
-                }
+              if (data['pages'] == true) {
+                await _QueryPages.visit(
+                  tx,
+                  row['id'] as int,
+                  data['result']['count'],
+                  rememberMatches,
+                );
+              } else {
+                rememberMatches(
+                  (data['result']?['records'] as List? ?? const [])
+                      .cast<ChatData>(),
+                );
               }
               continue;
             }

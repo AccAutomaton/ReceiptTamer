@@ -805,6 +805,59 @@ void main() {
     expect(selected, 'identifier2');
   });
 
+  testWidgets('分页查重按需展开当时的匹配和未核对项，不标为当前账本', (tester) async {
+    final records = [
+      for (var i = 1; i <= 70; i++)
+        {'kind': 'order', 'id': i, 'name': '店铺$i', 'amount_cents': 2000},
+    ];
+    final entry = ChatEntry(2, DateTime(2026), 'tool', '检查重复 · 70 个匹配', {
+      'tool': 'find_duplicates',
+      'pages': true,
+      'args': {'offset': 69},
+      'result': {
+        'count': 70,
+        'records': [records.last],
+        'failed': ['缺失.pdf'],
+      },
+    });
+    var reads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ChatQuery(
+                entries: [entry],
+                bottomClearance: 0,
+                onFile: (_) {},
+                onAllResults: (item) async {
+                  expect(item, same(entry));
+                  reads++;
+                  return {
+                    'count': 70,
+                    'records': records,
+                    'failed': ['缺失.pdf'],
+                  };
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text(entry.body));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    expect(find.text('店铺70'), findsOneWidget);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('查重结果 · 71 条'), findsOneWidget);
+    expect(find.text('店铺1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('未核对的多份附件也遵守两条预览上限，可以展开查看全部', (tester) async {
     final entry = ChatEntry(1, DateTime(2026), 'tool', '检查重复 · 4 份未核对', {
       'tool': 'find_duplicates',
