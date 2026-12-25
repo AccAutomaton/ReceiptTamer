@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path_util;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/services/log_service.dart';
 import '../../core/services/log_config.dart';
@@ -22,6 +24,31 @@ class SharedMediaItem {
   bool get isImage => type == SharedMediaType.image;
   bool get isPdf =>
       type == SharedMediaType.file && path.toLowerCase().endsWith('.pdf');
+
+  // Native staging uses the content digest as the parent directory. Never
+  // infer a digest from an ordinary file path supplied by an editor.
+  String? get contentHash {
+    if (!_managed) return null;
+    final folder = path_util.basename(path_util.dirname(path));
+    return RegExp(r'^[a-f0-9]{64}$').hasMatch(folder) ? folder : null;
+  }
+}
+
+/// One-shot handoff to the cached assistant tab. Until that tab is first
+/// mounted, multiple shares accumulate in order. No paths enter route state.
+class AssistantShareQueue extends ChangeNotifier {
+  final _waiting = <SharedMediaItem>{};
+
+  void add(Iterable<SharedMediaItem> items) {
+    _waiting.addAll(items);
+    if (_waiting.isNotEmpty) notifyListeners();
+  }
+
+  List<SharedMediaItem> take() {
+    final result = _waiting.toList();
+    _waiting.clear();
+    return result;
+  }
 }
 
 /// Service for handling shared content from other apps
@@ -33,13 +60,37 @@ class ShareHandlerService {
   /// Stream of shared media events
   final ValueNotifier<List<SharedMediaItem>?> sharedMediaNotifier =
       ValueNotifier(null);
+  final assistantShares = AssistantShareQueue();
+  static const _assistantKey = 'share_to_assistant';
+  final _preferAssistant = ValueNotifier(false);
+  ValueListenable<bool> get preferAssistant => _preferAssistant;
+
+  Future<bool> setPreferAssistant(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool(_assistantKey, value)) return false;
+      _preferAssistant.value = value;
+      return true;
+    } catch (_) {
+      logService.w(LogConfig.moduleShare, '分享默认方式保存失败');
+      return false;
+    }
+  }
 
   static const _inbox = MethodChannel('com.acautomaton.receipt.tamer/inbox');
 
   /// Restoring deferred files must not interrupt a normal launch.
   Future<void> initialize({
-    required void Function(int received, int failed) onIncoming,
+    required void Function(List<SharedMediaItem> received, int failed)
+    onIncoming,
   }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _preferAssistant.value = prefs.getBool(_assistantKey) ?? false;
+    } catch (_) {
+      _preferAssistant.value = false;
+      logService.w(LogConfig.moduleShare, '分享默认方式读取失败');
+    }
     void receive(Object? data) {
       if (data is! Map) return;
       final paths = data['paths'];
@@ -51,10 +102,22 @@ class ShareHandlerService {
               .map(SharedMediaItem._fromInbox),
         );
       }
-      final incoming = data['incoming'] as int? ?? 0;
+      // 'open' also restores deferred files. Only paths explicitly included
+      // in the live share event may be sent to the composer automatically.
+      final byPath = {
+        for (final item in pendingSharedMedia ?? const <SharedMediaItem>[])
+          item.path: item,
+      };
+      final incoming = [
+        for (final path in (data['incomingPaths'] as List? ?? const []).toSet())
+          ?byPath[path],
+      ];
       final failed = data['failed'] as int? ?? 0;
-      if (incoming > 0 || failed > 0) {
-        logService.i(LogConfig.moduleShare, '接收分享 $incoming 项，跳过 $failed 项');
+      if (incoming.isNotEmpty || failed > 0) {
+        logService.i(
+          LogConfig.moduleShare,
+          '接收分享 ${incoming.length} 项，跳过 $failed 项',
+        );
         onIncoming(incoming, failed);
       }
     }
@@ -115,6 +178,7 @@ class ShareHandlerService {
     sharedMediaNotifier.value = remaining == null || remaining.isEmpty
         ? null
         : remaining;
+    assistantShares._waiting.removeAll(selected);
     return selected.length == items.length;
   }
 

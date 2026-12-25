@@ -705,7 +705,14 @@ void main() {
       reader: _Reader(brokenHash: await intakeDigest(bad.path)),
     );
     await session.ready;
-    expect(await session.send('录入', [AssistantAttachment(bad.path)]), isFalse);
+    final stored = <AssistantAttachment>[];
+    expect(
+      await session.send('录入', [
+        AssistantAttachment(bad.path),
+      ], onAttachmentsStored: stored.addAll),
+      isFalse,
+    );
+    expect(stored, isEmpty);
     expect(session.entries, isEmpty);
     expect(model.prompts, isEmpty);
     expect(session.issue, contains('损坏.pdf'));
@@ -730,10 +737,16 @@ void main() {
       },
     );
     model.tool('list_attachments', (_) => {});
-    await session.send('录入', [
-      AssistantAttachment(good.path),
-      AssistantAttachment(bad.path),
-    ]);
+    await session.send(
+      '录入',
+      [AssistantAttachment(good.path), AssistantAttachment(bad.path)],
+      onAttachmentsStored: (files) {
+        expect(session.entries.single.kind, 'user');
+        expect(model.prompts, isEmpty);
+        stored.addAll(files);
+      },
+    );
+    expect(stored.single.path, good.path);
     expect(session.entries.last.kind, 'assistant');
     expect(session.entries.first.files.last['unreadable'], true);
     expect(session.entries[1].data['result']['failed'], ['损坏.pdf']);

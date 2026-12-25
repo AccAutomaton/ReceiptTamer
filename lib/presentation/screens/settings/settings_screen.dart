@@ -9,6 +9,7 @@ import 'package:receipt_tamer/core/constants/app_constants.dart';
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
+import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
@@ -16,6 +17,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/project_links.dart';
@@ -37,6 +39,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with WidgetsBindingObserver {
   final UpdateService _updateService = UpdateService();
+  final _inbox = ShareHandlerService();
+  bool _savingShare = false;
   bool _isCheckingUpdate = false;
   String _currentVersion = '';
 
@@ -136,6 +140,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
+  Future<void> _setShareDefault(bool value) async {
+    if (_savingShare) return;
+    setState(() => _savingShare = true);
+    final saved = await _inbox.setPreferAssistant(value);
+    if (!mounted) return;
+    setState(() => _savingShare = false);
+    if (!saved) AppNotice.warning(context, '未能保存分享默认方式，请重试');
+  }
+
   Future<void> _loadCurrentVersion() async {
     try {
       final packageInfo = await PackageInfo.fromPlatform();
@@ -221,6 +234,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             color: FeatureIcon.indigo,
             icon: Icons.memory,
             onTap: () => context.push('/settings/model-management'),
+          ),
+          ValueListenableBuilder(
+            valueListenable: _inbox.preferAssistant,
+            builder: (context, enabled, _) => HyperToggleRow(
+              title: const Text('分享时默认用助手'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 5,
+              ),
+              leading: const FeatureIcon(
+                Icons.share_outlined,
+                color: FeatureIcon.orange,
+              ),
+              value: enabled,
+              onChanged: _savingShare ? null : _setShareDefault,
+            ),
           ),
           _row(
             title: '存储管理',

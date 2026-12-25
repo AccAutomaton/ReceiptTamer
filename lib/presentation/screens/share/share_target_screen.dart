@@ -13,6 +13,7 @@ import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/utils/share_import_actions.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_button.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
+import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/empty_state.dart';
 import 'package:receipt_tamer/presentation/widgets/common/floating_overlay_layout.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_page_scaffold.dart';
@@ -21,7 +22,12 @@ import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview
 
 class ShareTargetScreen extends StatefulWidget {
   final List<SharedMediaItem> sharedItems;
-  const ShareTargetScreen({super.key, required this.sharedItems});
+  final List<SharedMediaItem>? incoming;
+  const ShareTargetScreen({
+    super.key,
+    required this.sharedItems,
+    this.incoming,
+  });
   static const selectionBarKey = ValueKey<String>('share-target-selection-bar');
 
   @override
@@ -29,16 +35,44 @@ class ShareTargetScreen extends StatefulWidget {
 }
 
 class _ShareTargetScreenState extends State<ShareTargetScreen> {
-  late final _selected = {...widget.sharedItems};
-  List<SharedMediaItem> get sharedItems => widget.sharedItems;
+  final _inbox = ShareHandlerService();
+  late bool _always = _inbox.preferAssistant.value;
+  late final _batch = widget.incoming?.toSet()?..retainAll(widget.sharedItems);
+  late final _selected = (_batch ?? widget.sharedItems).toSet();
+  late List<SharedMediaItem> sharedItems = _orderedItems();
   bool _busy = false;
+
+  // Shares opened from Android start with just this batch checked. Opening
+  // the inbox from Home keeps the full queue in its original order.
+  List<SharedMediaItem> _orderedItems() {
+    final batch = _batch;
+    if (batch == null) return widget.sharedItems;
+    return [
+      ...batch,
+      for (final item in widget.sharedItems)
+        if (!batch.contains(item)) item,
+    ];
+  }
 
   @override
   void didUpdateWidget(ShareTargetScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     final all = _selected.length == oldWidget.sharedItems.length;
+    final batch = _batch;
+    if (batch != null) {
+      // Additional shares stay above deferred items. Preserve a custom
+      // selection and never expand the scope of an action in progress.
+      final wholeBatch =
+          batch.length == _selected.length && batch.containsAll(_selected);
+      final pending = widget.sharedItems.toSet();
+      batch
+        ..retainAll(pending)
+        ..addAll(pending.difference(oldWidget.sharedItems.toSet()));
+      if (wholeBatch && !_busy) _selected.addAll(batch);
+    }
+    sharedItems = _orderedItems();
     _selected.retainAll(sharedItems);
-    if (all) _selected.addAll(sharedItems);
+    if (all && !_busy) _selected.addAll(sharedItems);
     if (sharedItems.length == 1) _selected.add(sharedItems.first);
   }
 
@@ -50,6 +84,20 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _toAssistant(List<SharedMediaItem> items) async {
+    if (_always != _inbox.preferAssistant.value &&
+        !await _inbox.setPreferAssistant(_always) &&
+        mounted) {
+      AppNotice.warning(context, '未能保存默认方式，本次仍通过助手录入');
+    }
+    if (!mounted || ModalRoute.isCurrentOf(context) == false) return;
+    final pending = _inbox.pendingSharedMedia?.toSet() ?? const {};
+    final selected = items.where(pending.contains).toList();
+    if (selected.isEmpty) return;
+    _inbox.assistantShares.add(selected);
+    context.go('/assistant');
   }
 
   @override
@@ -71,7 +119,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
                 builder: (context, bounds) {
                   final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
                   final inline =
-                      bounds.maxHeight < 365 ||
+                      bounds.maxHeight < 435 ||
                       bounds.maxWidth < 345 ||
                       scale > 1.25;
                   final actions = _buildActions();
@@ -164,44 +212,77 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
     final images = items.where((item) => item.isImage).toList();
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final all = items.length == sharedItems.length;
-    final compact = MediaQuery.sizeOf(context).width / scale < 275;
+    final width = MediaQuery.sizeOf(context).width / scale;
+    final compact = width < 275;
+    final canSubmit = !_busy && items.isNotEmpty;
+    final sideBySide = images.isNotEmpty && width >= 350 && items.length < 100;
+    final short = sideBySide && width < 560;
+    final orders = AppButton(
+      text: short
+          ? '订单 · ${images.length} 张'
+          : compact
+          ? '添加订单 · ${images.length} 张'
+          : '添加为订单 (${images.length} 张图片)',
+      type: AppButtonType.secondary,
+      isDense: sideBySide,
+      onPressed: _busy
+          ? null
+          : () =>
+                _run(() => importSharedItems(context, images, invoice: false)),
+      icon: compact ? null : const HyperIcon(Icons.receipt_long, size: 19),
+    );
+    final invoices = AppButton(
+      text: items.isEmpty
+          ? '请选择文件'
+          : short
+          ? '发票 · ${items.length} 个'
+          : compact
+          ? '添加发票 · ${items.length} 个'
+          : '添加为发票 (${items.length} 个)',
+      type: AppButtonType.secondary,
+      isDense: sideBySide,
+      onPressed: !canSubmit
+          ? null
+          : () => _run(() => importSharedItems(context, items, invoice: true)),
+      icon: items.isEmpty || compact
+          ? null
+          : const HyperIcon(Icons.description, size: 19),
+    );
     return Column(
       key: ShareTargetScreen.selectionBarKey,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (images.isNotEmpty) ...[
-          AppButton(
-            text: compact
-                ? '添加订单 · ${images.length} 张'
-                : '添加为订单 (${images.length} 张图片)',
-            onPressed: _busy
-                ? null
-                : () => _run(
-                    () => importSharedItems(context, images, invoice: false),
-                  ),
-            icon: compact ? null : const HyperIcon(Icons.receipt_long),
+        HyperToggleRow.check(
+          title: Text(
+            '以后都通过助手录入',
+            style: Theme.of(context).textTheme.bodyMedium,
           ),
-          const SizedBox(height: 8),
-        ],
-        AppButton(
-          text: items.isEmpty
-              ? '请选择文件'
-              : compact
-              ? '添加发票 · ${items.length} 个'
-              : '添加为发票 (${items.length} 个)',
-          onPressed: _busy || items.isEmpty
-              ? null
-              : () => _run(
-                  () => importSharedItems(context, items, invoice: true),
-                ),
-          type: images.isEmpty
-              ? AppButtonType.primary
-              : AppButtonType.secondary,
-          icon: items.isEmpty || compact
-              ? null
-              : const HyperIcon(Icons.description),
+          value: _always,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+          onChanged: _busy ? null : (value) => setState(() => _always = value),
         ),
+        const SizedBox(height: 4),
+        AppButton(
+          text: '通过助手录入',
+          icon: compact
+              ? null
+              : const HyperIcon(Icons.auto_awesome_rounded, size: 21),
+          onPressed: canSubmit ? () => _run(() => _toAssistant(items)) : null,
+        ),
+        const SizedBox(height: 8),
+        if (sideBySide)
+          Row(
+            children: [
+              Expanded(child: orders),
+              const SizedBox(width: 8),
+              Expanded(child: invoices),
+            ],
+          )
+        else ...[
+          if (images.isNotEmpty) ...[orders, const SizedBox(height: 8)],
+          invoices,
+        ],
         const SizedBox(height: 4),
         LayoutBuilder(
           builder: (_, bounds) {

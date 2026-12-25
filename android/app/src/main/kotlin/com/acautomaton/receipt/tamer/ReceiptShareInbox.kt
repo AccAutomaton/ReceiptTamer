@@ -24,7 +24,8 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
     private val resolver = context.contentResolver
     private val root = File(context.noBackupFilesDir, "receipt_inbox")
     private var ready = false
-    private var received = 0
+    // Keep the live intent separate from files deferred before process startup.
+    private val received = linkedSetOf<File>()
     private var failed = 0
     @Volatile private var closed = false
 
@@ -43,7 +44,7 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
                     try {
                         val files = pending()
                         val batch = batch(files, received, failed)
-                        received = 0
+                        received.clear()
                         failed = 0
                         ready = true
                         ui.post { if (!closed) result.success(batch) }
@@ -82,6 +83,9 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
         worker.execute {
             val uris = linkedSetOf<Uri>()
             try {
+                // System UI can restore a share task after a package update
+                // with just the action and MIME type, without any new files.
+                if (intent.clipData == null && !intent.hasExtra(Intent.EXTRA_STREAM)) return@execute
                 if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
                     IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                         ?.filterIsInstance<Uri>()?.let { uris.addAll(it) }
@@ -89,6 +93,10 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
                     IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                         ?.let { uris.add(it) }
                 }
+            } catch (_: Exception) {
+                // A bad EXTRA_STREAM must not hide grants supplied via ClipData.
+            }
+            try {
                 intent.clipData?.let { clip ->
                     for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
                 }
@@ -101,10 +109,10 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
             val errors = if (uris.isEmpty()) 1 else uris.size - loaded.size
             val files = loaded.distinct()
             if (!ready) {
-                received += files.size
+                received.addAll(files)
                 failed += errors
             } else {
-                val next = batch(files, files.size, errors)
+                val next = batch(files, files, errors)
                 ui.post { if (!closed) channel.invokeMethod("received", next) }
             }
         }
@@ -125,9 +133,9 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
         return files.sortedBy { it.lastModified() }
     }
 
-    private fun batch(files: List<File>, incoming: Int, errors: Int) = mapOf(
+    private fun batch(files: List<File>, incoming: Collection<File>, errors: Int) = mapOf(
         "paths" to files.map { it.absolutePath },
-        "incoming" to incoming,
+        "incomingPaths" to incoming.map { it.absolutePath },
         "failed" to errors
     )
 
@@ -147,6 +155,8 @@ internal class ReceiptShareInbox(context: Context, messenger: BinaryMessenger) {
             val key = digest.digest().joinToString("") { "%02x".format(it) }
             val folder = File(root, key)
             if (!folder.exists()) check(folder.mkdir())
+            // A second provider may send the same bytes with a different name.
+            folder.listFiles()?.firstOrNull { it.isFile }?.let { return it }
             val file = File(folder, name)
             if (!file.exists()) check(tmp.renameTo(file))
             return file

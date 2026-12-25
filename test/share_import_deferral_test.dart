@@ -6,12 +6,17 @@ import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/screens/share/share_target_screen.dart';
 import 'package:receipt_tamer/presentation/widgets/invoice/invoice_image_preview.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final service = ShareHandlerService();
 
-  tearDown(() {
-    service.clearPendingSharedMedia();
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+  tearDown(() async {
+    await service.clearPendingSharedMedia();
+    if (service.preferAssistant.value) await service.setPreferAssistant(false);
   });
 
   const photo = SharedMediaItem(path: 'first.png', type: SharedMediaType.image);
@@ -36,7 +41,7 @@ void main() {
       if (call.method == 'open') {
         return {
           'paths': ['a.PDF', 'b.png'],
-          'incoming': 0,
+          'incomingPaths': <String>[],
           'failed': 0,
         };
       }
@@ -57,6 +62,36 @@ void main() {
       service.detach();
       messenger.setMockMethodCallHandler(channel, null);
     }
+  });
+
+  testWidgets('只把勾选的图片和 PDF 交给助手草稿，待办等发送后再清理', (tester) async {
+    final router = await openQueue(tester);
+    await tester.tap(find.byType(HyperCheck).at(1));
+    await tester.tap(find.text('以后都通过助手录入'));
+    await tester.pumpAndSettle();
+    expect(service.preferAssistant.value, isFalse);
+    await tester.tap(find.text('通过助手录入'));
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, '/assistant');
+    expect(service.assistantShares.take(), orderedEquals([photo, pdf]));
+    expect(service.assistantShares.take(), isEmpty);
+    expect(service.pendingSharedMedia, orderedEquals([photo, next, pdf]));
+    expect(service.preferAssistant.value, isTrue);
+    expect(
+      (await SharedPreferences.getInstance()).getBool('share_to_assistant'),
+      isTrue,
+    );
+  });
+
+  testWidgets('勾选后暂缓导入不改变默认方式，也不向助手追加附件', (tester) async {
+    await openQueue(tester);
+    await tester.tap(find.text('以后都通过助手录入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('稍后处理'));
+    await tester.pumpAndSettle();
+    expect(service.preferAssistant.value, isFalse);
+    expect(service.assistantShares.take(), isEmpty);
+    expect(service.pendingSharedMedia, hasLength(3));
   });
 
   testWidgets('取消后续放弃回到待办，下一次处理从未保存的文件继续', (tester) async {
@@ -272,6 +307,10 @@ GoRouter _router() {
         path: '/',
         builder: (context, state) =>
             const Scaffold(body: Center(child: Text('首页'))),
+      ),
+      GoRoute(
+        path: '/assistant',
+        builder: (_, _) => const Scaffold(body: Text('助手')),
       ),
       GoRoute(
         path: '/share',

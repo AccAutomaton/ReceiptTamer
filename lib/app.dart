@@ -114,11 +114,14 @@ class _AppState extends ConsumerState<App> {
     }
   }
 
-  void _onSharedMedia(int received, int failed) {
+  void _onSharedMedia(List<SharedMediaItem> incoming, int failed) {
     if (!mounted) return;
+    final received = incoming.length;
     final router = ref.read(routerProvider);
     final path = router.state.matchedLocation;
     final onQueue = path == '/share';
+    final toAssistant =
+        received > 0 && !onQueue && _shareHandlerService.preferAssistant.value;
     final open =
         received > 0 &&
         !onQueue &&
@@ -130,12 +133,20 @@ class _AppState extends ConsumerState<App> {
           '/invoices',
           '/export',
         }.contains(path);
-    if (open) {
-      unawaited(router.push<void>('/share'));
+    if (toAssistant) {
+      // Keep an editor or dialog in place. The draft can be picked up when
+      // the user returns to the assistant, even if its tab has never opened.
+      _shareHandlerService.assistantShares.add(incoming);
+      if (open && path != '/assistant') router.go('/assistant');
+    } else if (open) {
+      unawaited(router.push<void>('/share', extra: incoming));
     }
     if (failed == 0 && (open || onQueue)) return;
     final message = [
-      if (received > 0 && !open && !onQueue) '已收到 $received 个文件，可从首页加号继续导入',
+      if (!open && toAssistant)
+        '分享文件已放入助手草稿'
+      else if (received > 0 && !open && !onQueue)
+        '已收到 $received 个文件，可从首页加号继续导入',
       if (failed > 0) '有 $failed 个文件无法读取，请检查原件或重新分享',
     ].join('。');
     void notify() {

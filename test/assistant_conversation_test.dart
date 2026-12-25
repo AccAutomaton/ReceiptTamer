@@ -9,6 +9,8 @@ import 'package:receipt_tamer/application/assistant/journal.dart';
 import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/theme/app_theme.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
+import 'package:receipt_tamer/data/services/share_handler_service.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_attachments.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_screen.dart';
 import 'package:receipt_tamer/presentation/screens/assistant/assistant_markdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,6 +59,35 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('分享可在进入助手前或编辑中追加，保留文字和待办，不自动发送', (tester) async {
+    final service = ShareHandlerService();
+    addTearDown(service.clearPendingSharedMedia);
+    final history = MemoryChat();
+    const pdf = SharedMediaItem(path: '票.PDF', type: SharedMediaType.file);
+    const photo = SharedMediaItem(path: '单.png', type: SharedMediaType.image);
+    service.enqueueSharedMedia([pdf, photo]);
+    service.assistantShares.add([pdf]);
+    await open(tester, history: history);
+    AssistantAttachments tray() =>
+        tester.widget<AssistantAttachments>(find.byType(AssistantAttachments));
+    expect(tray().items.single.name, '票.PDF');
+    await tester.enterText(input, '帮我核对');
+    service.assistantShares.add([photo, pdf]);
+    await tester.pumpAndSettle();
+    expect(tray().items.map((f) => f.name), orderedEquals(['票.PDF', '单.png']));
+    expect(find.text('帮我核对'), findsOneWidget);
+    tray().onRemove(tray().items.first);
+    await tester.pumpAndSettle();
+    expect(tray().items.single.name, '单.png');
+    expect(service.pendingSharedMedia, orderedEquals([pdf, photo]));
+    await service.removeItems([photo]);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistantAttachments), findsNothing);
+    expect(find.text('帮我核对'), findsOneWidget);
+    expect(history.rows, isEmpty);
+    expect(chat.requests, isEmpty);
+  });
 
   testWidgets('连接按钮在普通和紧凑布局中各提供一个完整的读屏名称', (tester) async {
     chat.connection = null;

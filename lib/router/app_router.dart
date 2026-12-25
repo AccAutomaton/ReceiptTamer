@@ -365,10 +365,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/share',
         name: 'share_target',
         builder: (context, state) {
+          final batch = state.extra;
           return ValueListenableBuilder(
             valueListenable: ShareHandlerService().sharedMediaNotifier,
-            builder: (_, items, _) =>
-                ShareTargetScreen(sharedItems: items ?? const []),
+            builder: (_, items, _) => ShareTargetScreen(
+              sharedItems: items ?? const [],
+              incoming: batch is List<SharedMediaItem> ? batch : null,
+            ),
           );
         },
       ),

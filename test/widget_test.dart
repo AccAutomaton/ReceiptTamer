@@ -25,6 +25,7 @@ import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/tab_header.dart';
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
+import 'package:receipt_tamer/presentation/screens/assistant/assistant_attachments.dart';
 import 'package:receipt_tamer/presentation/widgets/common/glass_navigation_bar.dart';
 
 void main() {
@@ -187,6 +188,91 @@ void main() {
       findsOneWidget,
     );
 
+    await _unmountApp(tester);
+  });
+
+  for (final useAssistant in [false, true]) {
+    testWidgets('外部分享只选本批，按偏好打开${useAssistant ? "助手草稿" : "选择页"}', (
+      tester,
+    ) async {
+      final service = ShareHandlerService();
+      SharedPreferences.setMockInitialValues({
+        'share_to_assistant': useAssistant,
+      });
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final hash = 'f' * 64;
+      final photo = '/inbox/$hash/实付.png';
+      messenger.setMockMethodCallHandler(shareMethodChannel, (call) async {
+        if (call.method == 'open') {
+          return {
+            'paths': ['上次暂存.pdf', '开票.PDF', photo],
+            'incomingPaths': [photo, '开票.PDF', photo],
+          };
+        }
+        if (call.method == 'remove') return call.arguments;
+        return null;
+      });
+      try {
+        await tester.pumpWidget(_testApp());
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        if (!useAssistant) expect(find.text('已选 2 / 3'), findsOneWidget);
+        expect(service.pendingSharedMedia, hasLength(3));
+        // A later intent extends the same selection or composer exactly once.
+        await messenger.handlePlatformMessage(
+          shareMethodChannel.name,
+          shareMethodChannel.codec.encodeMethodCall(
+            MethodCall('received', {
+              'paths': [photo, '补充.pdf'],
+              'incomingPaths': [photo, '补充.pdf'],
+            }),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+        if (!useAssistant) {
+          expect(find.text('已选 3 / 4'), findsOneWidget);
+          expect(
+            tester.getTopLeft(find.text('补充.pdf')).dy,
+            lessThan(tester.getTopLeft(find.text('上次暂存.pdf')).dy),
+          );
+          await tester.tap(find.text('通过助手录入'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('导入分享内容'), findsNothing);
+        final files = tester
+            .widget<AssistantAttachments>(find.byType(AssistantAttachments))
+            .items;
+        expect(files.map((e) => e.path), [photo, '开票.PDF', '补充.pdf']);
+        expect(files.first.expectedHash, hash);
+        expect(service.pendingSharedMedia, hasLength(4));
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+      } finally {
+        await _unmountApp(tester);
+        await service.clearPendingSharedMedia();
+        await service.setPreferAssistant(false);
+      }
+    });
+  }
+
+  testWidgets('设置开关可以开启和撤销分享时默认用助手', (tester) async {
+    await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-settings-action')));
+    await tester.pumpAndSettle();
+    final toggle = find.text('分享时默认用助手');
+    expect(toggle.hitTestable(), findsOneWidget);
+    for (final enabled in [true, false]) {
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(ShareHandlerService().preferAssistant.value, enabled);
+      expect(
+        (await SharedPreferences.getInstance()).getBool('share_to_assistant'),
+        enabled,
+      );
+    }
     await _unmountApp(tester);
   });
 

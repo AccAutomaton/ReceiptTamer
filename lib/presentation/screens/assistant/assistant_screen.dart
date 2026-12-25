@@ -19,6 +19,7 @@ import 'package:receipt_tamer/application/assistant/task_hub.dart';
 import 'package:receipt_tamer/core/theme/app_design_tokens.dart';
 import 'package:receipt_tamer/data/services/deepseek_adapter.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
+import 'package:receipt_tamer/data/services/share_handler_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_canvas.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
@@ -30,6 +31,13 @@ import 'package:receipt_tamer/presentation/widgets/common/glass_surface.dart';
 import 'package:receipt_tamer/presentation/widgets/common/scroll_edge_fog.dart';
 
 import 'assistant_attachments.dart';
+
+class _SharedAttachment extends AssistantAttachment {
+  _SharedAttachment(this.item)
+    : super(item.path, expectedHash: item.contentHash);
+
+  final SharedMediaItem item;
+}
 
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
@@ -65,6 +73,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _inputFocus = FocusNode();
   final _scroll = ChatScrollController();
   final _files = <AssistantAttachment>[];
+  final _inbox = ShareHandlerService();
   DateTime? get _day => _session.visible.day;
   bool _picking = false;
   bool _followingReply = false;
@@ -80,6 +89,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _session.addListener(_changed);
     _session.preview.addListener(_holdReadingPosition);
     LedgerCoordinator.restored.addListener(_reset);
+    _inbox.assistantShares.addListener(_receiveShares);
+    _inbox.sharedMediaNotifier.addListener(_pruneShares);
+    _receiveShares();
   }
 
   void _reset() {
@@ -139,6 +151,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   void dispose() {
+    _inbox.assistantShares.removeListener(_receiveShares);
+    _inbox.sharedMediaNotifier.removeListener(_pruneShares);
     LedgerCoordinator.restored.removeListener(_reset);
     _lifecycle.dispose();
     _greetingTimer?.cancel();
@@ -151,6 +165,62 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.dispose();
   }
 
+  void _receiveShares() {
+    final items = _inbox.assistantShares.take();
+    if (items.isEmpty) return;
+    _addAttachments(items.map(_SharedAttachment.new).toList());
+  }
+
+  // A pending file can also be saved manually or discarded from the inbox.
+  void _pruneShares() {
+    final pending = _inbox.pendingSharedMedia?.toSet() ?? const {};
+    bool removed(AssistantAttachment f) =>
+        f is _SharedAttachment && !pending.contains(f.item);
+    if (_files.any(removed)) setState(() => _files.removeWhere(removed));
+  }
+
+  Future<void> _completeShares(List<AssistantAttachment> files) async {
+    final items = files
+        .whereType<_SharedAttachment>()
+        .map((f) => f.item)
+        .toList();
+    if (items.isEmpty) return;
+    final removed = await _inbox.removeItems(items);
+    if (!removed && mounted) {
+      AppNotice.warning(context, '部分分享待办未能移除，请勿重复录入');
+    }
+  }
+
+  void _addAttachments(List<AssistantAttachment> chosen) {
+    if (chosen.isEmpty) return;
+    final paths = _files.map((f) => f.path).toSet();
+    final hashes = _files
+        .map((f) => f.expectedHash)
+        .whereType<String>()
+        .toSet();
+    final added = <AssistantAttachment>[];
+    var duplicates = 0;
+    for (final file in chosen) {
+      if (!file.supported) continue;
+      final hash = file.expectedHash;
+      if (!paths.add(file.path) || hash != null && !hashes.add(hash)) {
+        duplicates++;
+        continue;
+      }
+      added.add(file);
+    }
+    if (added.isNotEmpty) {
+      _session.showLatest();
+      setState(() => _files.addAll(added));
+      _bottom();
+    }
+    if (chosen.any((f) => !f.supported)) {
+      AppNotice.warning(context, '请选择图片或 PDF');
+    } else if (duplicates > 0) {
+      AppNotice.info(context, '已跳过 $duplicates 份重复附件');
+    }
+  }
+
   Future<void> _pick() async {
     if (!_free) return;
     _inputFocus.unfocus();
@@ -160,33 +230,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final chosen =
           await (widget.pickFiles?.call() ?? pickAssistantAttachments(context));
       if (!mounted || generation != LedgerCoordinator.generation) return;
-      if (chosen.isEmpty) return;
-      final paths = _files.map((f) => f.path).toSet();
-      final hashes = _files
-          .map((f) => f.expectedHash)
-          .whereType<String>()
-          .toSet();
-      final added = <AssistantAttachment>[];
-      var duplicates = 0;
-      for (final file in chosen) {
-        if (!file.supported) continue;
-        final hash = file.expectedHash;
-        if (!paths.add(file.path) || hash != null && !hashes.add(hash)) {
-          duplicates++;
-          continue;
-        }
-        added.add(file);
-      }
-      if (added.isNotEmpty) {
-        _session.showLatest();
-        setState(() => _files.addAll(added));
-        _bottom();
-      }
-      if (chosen.any((f) => !f.supported)) {
-        AppNotice.warning(context, '请选择 JPG、PNG、WebP 或 PDF');
-      } else if (duplicates > 0) {
-        AppNotice.info(context, '已跳过 $duplicates 份重复附件');
-      }
+      _addAttachments(chosen);
     } catch (_) {
       if (mounted) AppNotice.warning(context, '无法打开选择器，请重试');
     } finally {
@@ -195,8 +239,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _open(AssistantAttachment f) async {
-    if (await openAssistantAttachment(context, f) && mounted) {
-      setState(() => _files.remove(f));
+    if (await openAssistantAttachment(context, f)) {
+      if (mounted) setState(() => _files.remove(f));
+      await _completeShares([f]);
     }
   }
 
@@ -235,14 +280,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
       }
     });
     final generation = LedgerCoordinator.generation;
-    final sent = await _session.send(text, files);
+    final sent = await _session.send(
+      text,
+      files,
+      onAttachmentsStored: (stored) => unawaited(_completeShares(stored)),
+    );
     if (!mounted || generation != LedgerCoordinator.generation) return;
     if (sent) _bottom(following: true);
     if (!sent && continuation == null) {
-      setState(() {
-        _draft.text = text;
-        _files.addAll(files);
-      });
+      _draft.text = text;
+      _addAttachments(files);
+      _pruneShares();
     }
   }
 

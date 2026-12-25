@@ -308,7 +308,11 @@ class HarnessSession extends ChangeNotifier {
     );
   }
 
-  Future<bool> send(String text, List<AssistantAttachment> attachments) async {
+  Future<bool> send(
+    String text,
+    List<AssistantAttachment> attachments, {
+    void Function(List<AssistantAttachment>)? onAttachmentsStored,
+  }) async {
     if (busy ||
         loading ||
         !connected ||
@@ -431,6 +435,14 @@ class HarnessSession extends ChangeNotifier {
       sent = true;
       if (epoch != _epoch) return true;
       _add(current);
+      // Only after the user message and its private copies are durable can
+      // the source release the corresponding inbox files.
+      if (incoming.isNotEmpty) {
+        onAttachmentsStored?.call([
+          for (final (index, file) in attachments.indexed)
+            if (incoming[index]['unreadable'] != true) file,
+        ]);
+      }
       if (cancelled()) return true;
       final tools = HarnessTools(
         history,
