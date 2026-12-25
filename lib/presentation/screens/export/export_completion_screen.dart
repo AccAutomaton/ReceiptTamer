@@ -169,7 +169,7 @@ class _ExportCompletionScreenState extends State<ExportCompletionScreen> {
 
   Future<void> _inspect(ExportMaterialResult result) async {
     if (_busy || _outdated || result.issues.isEmpty) return;
-    final orders = result.type == ExportMaterialType.mealProof;
+    final orders = result.type != ExportMaterialType.invoice;
     final issues = result.issues;
     final id = await chooseExportAttachment(context, issues);
     if (id == null || !mounted || _outdated || _busy) return;
@@ -586,7 +586,7 @@ class _MaterialResultCard extends StatelessWidget {
                     tone: HyperTone.text,
                     onPressed: busy ? null : onInspect,
                     child: Text(
-                      result.type == ExportMaterialType.mealProof
+                      result.type != ExportMaterialType.invoice
                           ? '查看订单'
                           : '查看发票',
                     ),

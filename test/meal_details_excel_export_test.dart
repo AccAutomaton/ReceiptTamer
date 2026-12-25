@@ -3,10 +3,38 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
+import 'package:receipt_tamer/data/models/invoice.dart';
+import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/archived_meal_details.dart';
 import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 
 void main() {
+  test('跨月合开含配送费，重读明细保留分摊尾差和实际合计', () async {
+    const orders = {
+      1: Order(id: 1, amount: 20, orderDate: '2026-12-31', mealTime: 'lunch'),
+      2: Order(id: 2, amount: 20, orderDate: '2027-01-02', mealTime: 'dinner'),
+    };
+    for (final skip in [true, false]) {
+      final rows = await MealDetailsExportService.prepareDailyMealDetails(
+        invoices: const [Invoice(id: 1, totalAmount: 36.01)],
+        getOrderIdsForInvoice: (_) async => [2, 1],
+        getOrderById: (id) async => orders[id],
+        fillMissingDates: !skip,
+      );
+      final sheet = ArchivedMealDetails.decode(
+        MealDetailsExportService.buildExcelBytes(
+          items: rows,
+          skipEmptyDays: skip,
+        ),
+      );
+      expect(sheet.rows, hasLength(skip ? 2 : 3));
+      expect(sheet.rows.first.lunchInvoice, 18.01);
+      expect(sheet.rows.last.dinnerInvoice, 18);
+      expect(sheet.totalPaid, 40);
+      expect(sheet.totalInvoice, 36.01);
+    }
+  });
+
   test('预览快照和工作簿使用相同的空日期规则和逐餐金额', () {
     final rows = [
       const DailyMealDetails(

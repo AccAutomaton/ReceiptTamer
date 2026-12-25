@@ -232,6 +232,38 @@ void main() {
     );
   });
 
+  test('同票订单缺日期或时段时整份明细失败，保留所有需补录的订单', () async {
+    final rows = {
+      1: breakfast,
+      2: lunch.copyWith(id: 2, orderDate: null, createdAt: '2026-07-01'),
+      3: dinner.copyWith(mealTime: null),
+      4: breakfast.copyWith(id: 4, orderDate: '2026-02-29', mealTime: 'other'),
+    };
+    for (final fill in [true, false]) {
+      await expectLater(
+        MealDetailsExportService.prepareDailyMealDetails(
+          invoices: const [firstInvoice, secondInvoice],
+          getOrderIdsForInvoice: (id) async => id == 11 ? [1, 2] : [3, 4],
+          getOrderById: (id) async => rows[id],
+          fillMissingDates: fill,
+        ),
+        throwsA(
+          isA<InvalidMealDetailsOrders>().having(
+            (error) => {
+              for (final issue in error.issues) issue.order.id: issue.fields,
+            },
+            '需要补录的订单和字段',
+            {
+              2: ['日期'],
+              3: ['用餐时段'],
+              4: ['日期', '用餐时段'],
+            },
+          ),
+        ),
+      );
+    }
+  });
+
   test('meal details do not count a duplicated invoice input twice', () async {
     final details = await MealDetailsExportService.prepareDailyMealDetails(
       invoices: const [firstInvoice, firstInvoice],

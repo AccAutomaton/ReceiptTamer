@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/services/invoice_export_service.dart';
+import 'package:receipt_tamer/data/services/meal_details_export_service.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
@@ -16,6 +17,22 @@ class ExportAttachmentIssues {
   final List<ExportAttachmentIssue> items;
 
   static ExportAttachmentIssues? from(Object error) {
+    if (error is InvalidMealDetailsOrders) {
+      return ExportAttachmentIssues(error.toString(), [
+        for (final (:order, :fields) in error.issues)
+          if (order.id case final id? when id > 0)
+            (
+              id: id,
+              name: order.shopName.trim().isEmpty ? '未命名店铺' : order.shopName,
+              detail: [
+                '请核对${fields.join('、')}',
+                if (order.orderNumber.trim().isNotEmpty) order.orderNumber,
+                if (order.amount.isFinite)
+                  DateFormatter.formatAmount(order.amount),
+              ].join(' · '),
+            ),
+      ]);
+    }
     if (error is MealProofAttachmentUnavailableException) {
       return ExportAttachmentIssues('${error.orders.length} 笔订单截图缺失或损坏', [
         for (final order in error.orders)

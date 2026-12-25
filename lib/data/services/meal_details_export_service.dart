@@ -2,12 +2,28 @@ import 'dart:io';
 
 import 'package:receipt_tamer/core/services/log_config.dart';
 import 'package:receipt_tamer/core/services/log_service.dart';
+import 'package:receipt_tamer/core/utils/date_formatter.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
 import 'package:receipt_tamer/data/models/invoice.dart';
 import 'package:receipt_tamer/data/models/order.dart';
 import 'package:receipt_tamer/data/services/ledger_coordinator.dart';
 import 'package:receipt_tamer/data/services/invoice_proration_util.dart';
 import 'package:syncfusion_flutter_xlsio/xlsio.dart';
+
+/// Keep the original orders so the result page can link to their editors.
+final class InvalidMealDetailsOrders implements Exception {
+  InvalidMealDetailsOrders(this.issues);
+
+  final List<({Order order, List<String> fields})> issues;
+
+  @override
+  String toString() {
+    final fields = issues.expand((issue) => issue.fields).toSet();
+    return '${issues.length} 笔订单的${fields.join('、')}需核对';
+  }
+}
+
+int _cents(double value) => (value * 100).round();
 
 /// 本次生成的只读明细，工作簿与预览共用相同的日期范围、分摊值和逐列合计。
 class MealDetailsSheet {
@@ -31,22 +47,21 @@ class MealDetailsSheet {
   }
 
   final List<DailyMealDetails> rows;
+  double _sum(double Function(DailyMealDetails) value) =>
+      rows.fold<int>(0, (sum, row) => sum + _cents(value(row))) / 100;
+
   late final totals = DailyMealDetails(
     date: '总计',
-    breakfastPaid: rows.fold(0.0, (sum, it) => sum + it.breakfastPaid),
-    breakfastInvoice: rows.fold(0.0, (sum, it) => sum + it.breakfastInvoice),
-    lunchPaid: rows.fold(0.0, (sum, it) => sum + it.lunchPaid),
-    lunchInvoice: rows.fold(0.0, (sum, it) => sum + it.lunchInvoice),
-    dinnerPaid: rows.fold(0.0, (sum, it) => sum + it.dinnerPaid),
-    dinnerInvoice: rows.fold(0.0, (sum, it) => sum + it.dinnerInvoice),
+    breakfastPaid: _sum((it) => it.breakfastPaid),
+    breakfastInvoice: _sum((it) => it.breakfastInvoice),
+    lunchPaid: _sum((it) => it.lunchPaid),
+    lunchInvoice: _sum((it) => it.lunchInvoice),
+    dinnerPaid: _sum((it) => it.dinnerPaid),
+    dinnerInvoice: _sum((it) => it.dinnerInvoice),
   );
 
-  // 与原工作簿算法一致，实付和发票总额分别按日累加。
-  late final double totalPaid = rows.fold(0.0, (sum, it) => sum + it.totalPaid);
-  late final double totalInvoice = rows.fold(
-    0.0,
-    (sum, it) => sum + it.totalInvoice,
-  );
+  late final totalPaid = _sum((it) => it.totalPaid);
+  late final totalInvoice = _sum((it) => it.totalInvoice);
 }
 
 /// Meal details export service
@@ -65,13 +80,20 @@ class MealDetailsExportService {
     final dailyAmounts = <String, Map<String, _MealAmount>>{};
     final invoiceIdByOrder = <int, int>{};
     final processedInvoiceIds = <int>{};
+    final issues = <({Order order, List<String> fields})>[];
+    var expectedPaid = 0;
+    var expectedInvoice = 0;
 
     for (final invoice in invoices) {
-      if (invoice.id == null) continue;
+      if (invoice.id == null) throw const LedgerChanged();
       if (!processedInvoiceIds.add(invoice.id!)) continue;
 
       final orderIds = (await getOrderIdsForInvoice(invoice.id!)).toSet();
-      if (orderIds.isEmpty) continue;
+      if (orderIds.isEmpty) throw const LedgerChanged();
+      if (!invoice.totalAmount.isFinite || invoice.totalAmount <= 0) {
+        throw const InvalidProrationException();
+      }
+      expectedInvoice += _cents(invoice.totalAmount);
 
       // Get all orders for this invoice
       final orders = <Order>[];
@@ -86,8 +108,23 @@ class MealDetailsExportService {
 
         final order = await getOrderById(orderId);
         if (order == null || order.id != orderId) throw const LedgerChanged();
+        final date = DateFormatter.parseReceiptTimestamp(order.orderDate ?? '');
+        final fields = [
+          if (date == null ||
+              DateFormatter.formatStorage(date) != order.orderDate)
+            '日期',
+          if (DateFormatter.mealTimeFromString(order.mealTime) == null) '用餐时段',
+          if (!order.amount.isFinite || order.amount <= 0) '实付金额',
+        ];
+        if (fields.isNotEmpty) {
+          issues.add((order: order, fields: fields));
+          continue;
+        }
+        expectedPaid += _cents(order.amount);
         orders.add(order);
       }
+      // Never allocate part of an invoice. Still collect every invalid order.
+      if (issues.isNotEmpty) continue;
 
       // Use shared proration utility
       final prorationResult = InvoiceProrationUtil.calculate(
@@ -98,15 +135,12 @@ class MealDetailsExportService {
       // Distribute amounts to dates and meal times
       for (final proratedOrder in prorationResult.orderAmounts) {
         final order = proratedOrder.order;
-        final orderDate = order.orderDate;
-        if (orderDate == null || orderDate.isEmpty) continue;
+        final orderDate = order.orderDate!;
 
         final paidAmount = order.amount;
         final invoiceAmount = proratedOrder.proratedInvoiceAmount;
 
-        // Get meal time
-        final mealTime =
-            order.mealTime ?? 'lunch'; // Default to lunch if not specified
+        final mealTime = order.mealTime!;
 
         // Initialize date entry if not exists
         dailyAmounts.putIfAbsent(
@@ -122,12 +156,13 @@ class MealDetailsExportService {
         dailyAmounts[orderDate]![mealTime]!.add(paidAmount, invoiceAmount);
       }
     }
+    if (issues.isNotEmpty) throw InvalidMealDetailsOrders(issues);
 
     // If fillMissingDates is true, fill all dates between first and last
     if (fillMissingDates && dailyAmounts.isNotEmpty) {
       final sortedDates = dailyAmounts.keys.toList()..sort();
-      final firstDate = DateTime.parse(sortedDates.first);
-      final lastDate = DateTime.parse(sortedDates.last);
+      final firstDate = DateTime.parse('${sortedDates.first}T00:00Z');
+      final lastDate = DateTime.parse('${sortedDates.last}T00:00Z');
 
       // Fill all dates in between
       for (
@@ -135,8 +170,7 @@ class MealDetailsExportService {
         !date.isAfter(lastDate);
         date = date.add(const Duration(days: 1))
       ) {
-        final dateStr =
-            '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+        final dateStr = DateFormatter.formatStorage(date);
         dailyAmounts.putIfAbsent(
           dateStr,
           () => {
@@ -170,6 +204,15 @@ class MealDetailsExportService {
     // Sort by date ascending
     details.sort((a, b) => a.date.compareTo(b.date));
 
+    // Delivery fees can make paid and invoiced totals differ. Reconcile each
+    // against its own source, after applying the workbook's empty-day filter.
+    if (details.isNotEmpty) {
+      final sheet = MealDetailsSheet(details, skipEmptyDays: !fillMissingDates);
+      if (_cents(sheet.totalPaid) != expectedPaid ||
+          _cents(sheet.totalInvoice) != expectedInvoice) {
+        throw const InvalidProrationException();
+      }
+    }
     return details;
   }
 
@@ -192,7 +235,7 @@ class MealDetailsExportService {
       await file.writeAsBytes(bytes);
 
       logService.diag(LogConfig.moduleFile, '文件大小', '${bytes.length} bytes');
-      logService.i(LogConfig.moduleFile, '用餐明细Excel已导出: $outputPath');
+      logService.i(LogConfig.moduleFile, '用餐明细Excel已导出');
       return details;
     } catch (e, stackTrace) {
       logService.e(LogConfig.moduleFile, '用餐明细Excel导出失败', e, stackTrace);
@@ -301,7 +344,7 @@ class MealDetailsExportService {
     double amount,
   ) {
     final cell = sheet.getRangeByIndex(rowIndex, colIndex);
-    cell.setNumber(amount);
+    cell.setNumber(_cents(amount) / 100);
     cell.numberFormat = '0.00';
     cell.cellStyle.hAlign = HAlignType.right;
   }

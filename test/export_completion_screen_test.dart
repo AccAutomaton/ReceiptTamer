@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:receipt_tamer/presentation/screens/export/export_attachment_issues.dart';
 import 'package:receipt_tamer/data/services/meal_proof_export_service.dart';
 import 'package:receipt_tamer/data/models/daily_meal_details.dart';
@@ -16,6 +17,53 @@ import 'package:receipt_tamer/presentation/screens/export/export_completion_scre
 import 'goldens/fixtures/ledger_visual_fixtures.dart';
 
 void main() {
+  testWidgets('明细日期异常时保留 PDF 成果并可直接查看问题订单', (tester) async {
+    _configureTestViewport(tester);
+    final issue = ExportAttachmentIssues.from(
+      InvalidMealDetailsOrders([
+        (
+          order: LedgerVisualFixtures.orders.first.copyWith(
+            id: 628,
+            orderDate: null,
+          ),
+          fields: ['日期'],
+        ),
+      ]),
+    )!;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => ExportCompletionScreen(
+            results: [
+              _success(ExportMaterialType.mealProof),
+              ExportMaterialResult(
+                type: ExportMaterialType.mealDetails,
+                status: ExportMaterialStatus.failure,
+                message: issue.title,
+                issues: issue.items,
+                retry: () async => _success(ExportMaterialType.mealDetails),
+              ),
+            ],
+            subDir: 'materials/20261002',
+            sessionDirectory: Directory(
+              '${Directory.systemTemp.path}/receipt_invalid_meal_test',
+            ),
+          ),
+        ),
+        GoRoute(path: '/orders/628', builder: (_, _) => const Text('订单 628')),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.text('1 笔订单的日期需核对'), findsOneWidget);
+    expect(find.text('打开'), findsOneWidget);
+    await tester.tap(find.text('查看订单'));
+    await tester.pumpAndSettle();
+    expect(find.text('订单 628'), findsOneWidget);
+  });
+
   testWidgets('shows three outcomes and replaces a failed retry result', (
     tester,
   ) async {
