@@ -14,6 +14,7 @@ import 'package:receipt_tamer/presentation/providers/home_overview_provider.dart
 import 'package:receipt_tamer/presentation/providers/invoice_provider.dart';
 import 'package:receipt_tamer/presentation/providers/order_provider.dart';
 import 'package:receipt_tamer/presentation/screens/home/home_screen.dart';
+import 'package:receipt_tamer/presentation/screens/home/receipt_illustration.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 void main() {
@@ -193,12 +194,22 @@ void main() {
       final assistant = find.byKey(
         const ValueKey('home-invoice-assistant-action'),
       );
+      final art = find.descendant(
+        of: assistant,
+        matching: find.byType(ReceiptIllustration),
+      );
+      expect(art.hitTestable(), findsOneWidget);
       expect(
-        find.descendant(
-          of: assistant,
-          matching: find.byKey(const ValueKey('home-pending-fraction')),
-        ),
+        tester.getTopLeft(art).dx,
+        greaterThan(tester.getTopRight(find.text('2 家店铺')).dx),
+      );
+      expect(
+        find.descendant(of: assistant, matching: find.text('笔')),
         findsOneWidget,
+      );
+      expect(
+        tester.getRect(assistant).bottom,
+        lessThanOrEqualTo(stats.first.top),
       );
       expect(
         find.descendant(
@@ -246,16 +257,16 @@ void main() {
         ),
       );
 
-      final dial = tester.getRect(assistant);
       final tools = tester.getRect(
         find.byKey(const ValueKey('home-export-tools')),
       );
       final recentTop = tester
           .getTopLeft(find.byKey(const ValueKey('home-recent-orders-sheet')))
           .dy;
-      // The last tick is about 87% down the dial, above its square hit box.
-      final tickBottom = dial.top + dial.height * .87;
-      expect(tools.top - tickBottom, closeTo(recentTop - tools.bottom, 1));
+      expect(
+        tools.top - stats.first.bottom,
+        closeTo(recentTop - tools.bottom, 1),
+      );
       expect(recentTop - tools.bottom, greaterThanOrEqualTo(14));
       expect(tester.getCenter(mealProof).dy, closeTo(tools.center.dy, .01));
       expect(tester.getCenter(invoiceExport).dy, closeTo(tools.center.dy, .01));
@@ -263,7 +274,7 @@ void main() {
     },
   );
 
-  testWidgets('矮横屏大字与长数字不会把待关联订单、箭头或店铺数挤到进度弧上', (tester) async {
+  testWidgets('矮横屏大字下长数字、店铺数和箭头仍在待关联入口内', (tester) async {
     tester.view.physicalSize = const Size(640, 425);
     tester.view.devicePixelRatio = 1;
     tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
@@ -289,33 +300,46 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final dial = find.byKey(const ValueKey('home-invoice-assistant-action'));
-      final center = tester.getCenter(dial);
-      final innerRadius = tester.getSize(dial).width * .3925;
+      final summary = tester.getRect(
+        find.byKey(const ValueKey('home-invoice-assistant-action')),
+      );
+      expect(
+        summary.right,
+        lessThanOrEqualTo(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('home-order-stat-column')))
+              .dx,
+        ),
+      );
       for (final child in [
         find.text('待关联订单'),
         find.byKey(const ValueKey('home-assistant-action-mark')),
         find.text('$pending'),
         find.text('$shops 家店铺'),
       ]) {
-        for (final corner in [
-          tester.getTopLeft(child),
-          tester.getTopRight(child),
-          tester.getBottomLeft(child),
-          tester.getBottomRight(child),
-        ]) {
-          expect(
-            (corner - center).distance,
-            lessThan(innerRadius),
-            reason: child.toString(),
-          );
-        }
+        final rect = tester.getRect(child);
+        expect(
+          summary.inflate(.01).contains(rect.topLeft),
+          isTrue,
+          reason: child.toString(),
+        );
+        expect(
+          summary.inflate(.01).contains(rect.bottomRight),
+          isTrue,
+          reason: child.toString(),
+        );
       }
+      expect(
+        tester
+            .getRect(find.text('$pending'))
+            .overlaps(tester.getRect(find.text('$shops 家店铺'))),
+        isFalse,
+      );
     }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('进度只使用订单关联状态，滚动收起标题后仍可直接新增', (tester) async {
+  testWidgets('长按插画可查看订单关联比例，滚动收起标题后仍可直接新增', (tester) async {
     tester.view.physicalSize = const Size(384, 780);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -324,10 +348,18 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(_testApp(router: router));
     await tester.pumpAndSettle();
-    final dial = find.bySemanticsLabel('待关联订单，2 家店铺，3 笔订单');
+    final summary = find.bySemanticsLabel('待关联订单，2 家店铺，3 笔订单');
     expect(
-      tester.getSemantics(dial).getSemanticsData().hint,
+      tester.getSemantics(summary).getSemanticsData().hint,
       '已关联 4 笔 · 待关联 43%',
+    );
+    await tester.longPress(find.byType(ReceiptIllustration));
+    await tester.pumpAndSettle();
+    final hint = find.text('已关联 4 笔 · 待关联 43%');
+    expect(hint, findsOneWidget);
+    expect(
+      tester.getBottomLeft(hint).dy,
+      lessThan(tester.getTopLeft(find.text('待关联订单')).dy),
     );
     final bar = find.byType(TabHeader);
     final expanded = tester.getSize(bar).height;
@@ -369,7 +401,9 @@ void main() {
     ];
 
     for (final (key, target) in targets) {
-      await tester.ensureVisible(find.byKey(key));
+      // These are all visible initially. Forcing alignment to the top would
+      // move a short target behind the pinned header.
+      expect(find.byKey(key).hitTestable(), findsOneWidget);
       await tester.tap(find.byKey(key));
       await tester.pumpAndSettle();
       expect(find.text('destination:$target'), findsOneWidget);

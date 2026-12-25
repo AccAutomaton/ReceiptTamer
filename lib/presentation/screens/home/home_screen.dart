@@ -25,6 +25,7 @@ import '../../widgets/common/glass_bottom_sheet.dart';
 import '../../widgets/common/glass_navigation_bar.dart';
 import '../../widgets/common/ledger_list.dart';
 import '../../widgets/common/ledger_month_sheet.dart';
+import 'receipt_illustration.dart';
 
 /// The app's filing desk: a task directory followed by recent orders.
 class HomeScreen extends ConsumerWidget {
@@ -134,15 +135,7 @@ class HomeScreen extends ConsumerWidget {
           child: _HomeScroll(
             overview: data,
             top: short ? 0 : top,
-            maxDialSize: short
-                ? math.max(
-                    120.0,
-                    MediaQuery.sizeOf(context).height -
-                        top -
-                        GlassNavigationBar.scrollClearance(context) -
-                        8,
-                  )
-                : null,
+            split: short && MediaQuery.sizeOf(context).width >= 480,
           ),
         ),
         loading: () => _HomeStatus(top: top),
@@ -159,17 +152,15 @@ class _HomeScroll extends StatelessWidget {
   const _HomeScroll({
     required this.overview,
     required this.top,
-    this.maxDialSize,
+    required this.split,
   });
-  final double? maxDialSize;
+  final bool split;
   final HomeOverview overview;
   final double top;
 
   @override
   Widget build(BuildContext context) {
     final paper = HyperCanvas.paper(context);
-    final dense =
-        maxDialSize != null && MediaQuery.sizeOf(context).width >= 480;
     return CustomScrollView(
       key: const ValueKey('home-scroll-view'),
       physics: const AlwaysScrollableScrollPhysics(
@@ -177,16 +168,16 @@ class _HomeScroll extends StatelessWidget {
       ),
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.only(top: dense ? 0 : top + 6),
+          padding: EdgeInsets.only(top: split ? 0 : top + 6),
           sliver: SliverList.list(
             children: [
-              _Overview(overview: overview, maxDialSize: maxDialSize),
-              if (dense) const SizedBox(height: 8),
+              _Overview(overview: overview, split: split),
+              if (split) const SizedBox(height: 8),
               Container(
                 key: const ValueKey('home-recent-orders-sheet'),
                 padding: EdgeInsets.fromLTRB(
                   0,
-                  dense ? 0 : 10,
+                  split ? 0 : 10,
                   0,
                   GlassNavigationBar.scrollClearance(context),
                 ),
@@ -207,18 +198,29 @@ class _HomeScroll extends StatelessWidget {
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({required this.overview, this.maxDialSize});
-  final double? maxDialSize;
+  const _Overview({required this.overview, required this.split});
+  final bool split;
   final HomeOverview overview;
 
   @override
   Widget build(BuildContext context) {
-    final split =
-        maxDialSize != null && MediaQuery.sizeOf(context).width >= 480;
-    final side = split && maxDialSize! < 196;
+    final pending = _PendingOrders(
+      key: const ValueKey('home-invoice-assistant-action'),
+      count: overview.uninvoicedOrderCount,
+      shops: overview.uninvoicedShopCount,
+      total: overview.orderCount,
+      compact: split,
+      onTap: () => context.push('/invoice-assistant'),
+    );
+    final scale = AppTypography.accessibilityScaleOf(context);
+    final stacked =
+        !split &&
+        (MediaQuery.sizeOf(context).width / scale < 306 ||
+            math.max(overview.orderCount, overview.invoiceCount) >= 100000);
     final orders = _Total(
       key: const ValueKey('home-order-stat-column'),
       compact: split,
+      stacked: stacked,
       label: '订单总数',
       value: overview.orderCount,
       onTap: () => openFullLedger(context, MainDestination.orders),
@@ -226,6 +228,7 @@ class _Overview extends StatelessWidget {
     final invoices = _Total(
       key: const ValueKey('home-invoice-stat-column'),
       compact: split,
+      stacked: stacked,
       label: '发票总数',
       value: overview.invoiceCount,
       onTap: () => openFullLedger(context, MainDestination.invoices),
@@ -247,43 +250,27 @@ class _Overview extends StatelessWidget {
       onTap: () => context.push('/export/invoice'),
     );
 
-    final scale = AppTypography.accessibilityScaleOf(context);
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: split ? 760 : 600),
         child: LayoutBuilder(
           key: const ValueKey('home-directory-card'),
           builder: (context, box) {
-            final reflow =
-                box.maxWidth / scale < 332 &&
-                (maxDialSize == null || box.maxWidth < 432);
-            final double diameter;
-            if (split) {
-              // 留出一行最近订单和查看更多，矮屏把标题和店数移到弧表旁。
-              final target = side
-                  ? (box.maxWidth * .18).clamp(80.0, 120.0)
-                  : (box.maxWidth * .31).clamp(140.0, 214.0);
-              diameter = math.min(target, math.max(84.0, maxDialSize! - 48));
-            } else {
-              final target = reflow
-                  ? math.min(box.maxWidth, (168 * scale).clamp(164.0, 254.0))
-                  : (box.maxWidth * .47).clamp(156.0, 218.0);
-              diameter = math.min(maxDialSize ?? double.infinity, target);
-            }
-            final dial = _PendingDial(
-              key: const ValueKey('home-invoice-assistant-action'),
-              count: overview.uninvoicedOrderCount,
-              shops: overview.uninvoicedShopCount,
-              side: side,
-              total: overview.orderCount,
-              diameter: diameter,
-              onTap: () => context.push('/invoice-assistant'),
+            final totals = Row(
+              children: [
+                Expanded(child: orders),
+                Container(
+                  width: 1,
+                  height: 19,
+                  color: Theme.of(context).dividerColor.withValues(alpha: .22),
+                ),
+                Expanded(child: invoices),
+              ],
             );
-
             final tools = Padding(
               padding: split
                   ? EdgeInsets.zero
-                  : const EdgeInsets.symmetric(horizontal: 18),
+                  : const EdgeInsets.symmetric(horizontal: 16),
               child: DecoratedBox(
                 key: const ValueKey('home-export-tools'),
                 decoration: ShapeDecoration(
@@ -323,42 +310,20 @@ class _Overview extends StatelessWidget {
               ),
             );
             if (split) {
+              // Keep both export actions and the recent orders header above the dock.
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Row(
                   children: [
-                    if (side)
-                      SizedBox(
-                        width: box.maxWidth * .37,
-                        child: MediaQuery.withClampedTextScaling(
-                          maxScaleFactor:
-                              ((box.maxWidth * .37 - diameter - 20) / 75).clamp(
-                                1.0,
-                                1.45,
-                              ),
-                          child: dial,
-                        ),
-                      )
-                    else
-                      dial,
+                    Expanded(flex: 2, child: pending),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: side
-                            ? 1.45
-                            : ((maxDialSize! - 106) / 56).clamp(1.0, 1.8),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(child: orders),
-                                Expanded(child: invoices),
-                              ],
-                            ),
-                            SizedBox(height: side ? 1 : 8),
-                            tools,
-                          ],
-                        ),
+                      flex: 3,
+                      child: Column(
+                        children: [
+                          totals,
+                          SizedBox(height: 48, child: tools),
+                        ],
                       ),
                     ),
                   ],
@@ -366,38 +331,18 @@ class _Overview extends StatelessWidget {
               );
             }
 
-            // Balance the space around the export card without moving the
-            // recent orders sheet. Only the painted part of the dial counts.
-            final bottomInset = reflow
-                ? _Total.bottomInset
-                : diameter * (1 - _FilingGauge.visibleHeightFactor);
-            final gap = (22 + bottomInset) / 2;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (reflow) ...[
-                  Center(child: dial),
-                  Row(
-                    children: [
-                      Expanded(child: orders),
-                      Expanded(child: invoices),
-                    ],
-                  ),
-                ] else
-                  Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: _FilingGauge.visibleHeightFactor,
-                    child: Row(
-                      children: [
-                        Expanded(child: orders),
-                        dial,
-                        Expanded(child: invoices),
-                      ],
-                    ),
-                  ),
-                SizedBox(height: reflow ? gap - bottomInset : gap),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: pending,
+                ),
+                const SizedBox(height: 10),
+                totals,
+                const SizedBox(height: 18),
                 tools,
-                SizedBox(height: gap),
+                const SizedBox(height: 18),
               ],
             );
           },
@@ -408,38 +353,43 @@ class _Overview extends StatelessWidget {
 }
 
 class _Total extends StatelessWidget {
-  static const bottomInset = 10.0;
-
   const _Total({
     super.key,
     required this.compact,
+    required this.stacked,
     required this.label,
     required this.value,
     required this.onTap,
   });
+
   final String label;
   final int value;
   final bool compact;
+  final bool stacked;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final caption = Row(
+    final secondary = Theme.of(context).colorScheme.onSurfaceVariant;
+    final caption = Text(
+      label,
+      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+        color: secondary,
+        fontSize: compact ? 14 : 16,
+      ),
+    );
+    final number = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-            fontSize: 13,
-          ),
+          '$value',
+          style: AppTypography.amount(context, fontSize: compact ? 20 : 23),
         ),
-        const SizedBox(width: 2),
+        const SizedBox(width: 4),
         MiuixIcon(
           vector: MiuixIcons.os4.chevronForward,
-          size: 12,
-          tint: scheme.onSurfaceVariant,
+          size: compact ? 12 : 14,
+          tint: secondary,
         ),
       ],
     );
@@ -450,146 +400,59 @@ class _Total extends StatelessWidget {
       excludeSemantics: true,
       child: HyperPress(
         onTap: onTap,
-        scale: .94,
+        scale: .96,
         borderRadius: BorderRadius.circular(24),
-        child: compact
-            ? SizedBox(
-                height: 48,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: 48,
+            maxHeight: compact ? 48 : double.infinity,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: stacked
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [caption, number],
+                    )
+                  : Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          '$value',
-                          style: AppTypography.amount(context, fontSize: 24),
-                        ),
-                        const SizedBox(width: 7),
                         caption,
+                        SizedBox(width: compact ? 6 : 10),
+                        number,
                       ],
                     ),
-                  ),
-                ),
-              )
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(4, 16, 4, bottomInset),
-                child: Column(
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '$value',
-                        style: AppTypography.amount(context, fontSize: 28),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(fit: BoxFit.scaleDown, child: caption),
-                  ],
-                ),
-              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-class _PendingDial extends StatelessWidget {
-  const _PendingDial({
+class _PendingOrders extends StatelessWidget {
+  const _PendingOrders({
     super.key,
     required this.count,
     required this.total,
     required this.shops,
-    required this.diameter,
-    required this.side,
+    required this.compact,
     required this.onTap,
   });
+
   final int count;
   final int total;
   final int shops;
-  final double diameter;
-  final bool side;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    // 上下两行靠近弧线，可用的弦比圆心短。分别适配系统的非线性字号，
-    // 避免长数字挤小标签，也让三行的边角留在内半径 0.3925D 内。
-    Widget line(double width, double height, Widget child) => SizedBox(
-      width: diameter * width,
-      height: diameter * height,
-      child: FittedBox(fit: BoxFit.scaleDown, child: child),
-    );
-
-    final scheme = Theme.of(context).colorScheme;
     final fraction = total == 0 ? 0.0 : (count / total).clamp(0.0, 1.0);
     final hint =
         '已关联 ${math.max(0, total - count)} 笔 · 待关联 ${(fraction * 100).round()}%';
-    final caption = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '待关联订单',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-        ),
-        const SizedBox(width: 2),
-        MiuixIcon(
-          vector: MiuixIcons.os4.chevronForward,
-          key: const ValueKey('home-assistant-action-mark'),
-          size: 14,
-          tint: scheme.onSurfaceVariant,
-        ),
-      ],
-    );
-    final value = Text(
-      '$count',
-      style: AppTypography.amount(
-        context,
-        fontSize: 56,
-      ).copyWith(height: 1.10, letterSpacing: -1.3),
-    );
-    final stores = Text(
-      '$shops 家店铺',
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: scheme.onSurfaceVariant,
-        fontSize: 13,
-      ),
-    );
-    final gauge = SizedBox.square(
-      dimension: diameter,
-      child: TweenAnimationBuilder<double>(
-        key: const ValueKey('home-pending-fraction'),
-        duration: AppMotion.adaptive(
-          context,
-          const Duration(milliseconds: 650),
-        ),
-        curve: Curves.easeOutCubic,
-        tween: Tween(begin: 0, end: fraction),
-        builder: (context, value, child) => CustomPaint(
-          painter: _FilingGauge(
-            value,
-            dark: AppPalette.isDark(context),
-            contrast: MediaQuery.highContrastOf(context),
-          ),
-          child: child,
-        ),
-
-        child: Center(
-          child: side
-              ? line(.62, .47, value)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    line(.50, .122, caption),
-                    line(.66, .323, value),
-                    line(.50, .122, stores),
-                  ],
-                ),
-        ),
-      ),
-    );
     return Semantics(
       label: '待关联订单，$shops 家店铺，$count 笔订单',
       button: true,
@@ -598,118 +461,132 @@ class _PendingDial extends StatelessWidget {
       excludeSemantics: true,
       child: HyperTooltip(
         message: hint,
+        // Keep the figures visible while comparing them with the percentage.
+        positionDelegate: (anchor) => positionDependentBox(
+          size: anchor.overlaySize,
+          childSize: anchor.tooltipSize,
+          target: anchor.target,
+          preferBelow: false,
+          verticalOffset: anchor.targetSize.height / 2 - (compact ? 0 : 10),
+        ),
         child: HyperPress(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(diameter / 2),
-          scale: .96,
-          child: side
-              ? Row(
-                  children: [
-                    gauge,
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          FittedBox(fit: BoxFit.scaleDown, child: caption),
-                          const SizedBox(height: 4),
-                          FittedBox(fit: BoxFit.scaleDown, child: stores),
-                        ],
-                      ),
-                    ),
-                  ],
-                )
-              : gauge,
+          borderRadius: BorderRadius.circular(26),
+          scale: .98,
+          child: Padding(
+            padding: compact
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: LayoutBuilder(builder: _buildSummary),
+          ),
         ),
       ),
     );
   }
-}
 
-/// The coloured span is the exact ratio of orders without an invoice.
-/// Neither the number of invoices nor the total paid is its denominator.
-class _FilingGauge extends CustomPainter {
-  static const start = math.pi * .738;
-  static const length = 3 * math.pi - 2 * start;
-  static final visibleHeightFactor = (1 + math.sin(start)) / 2;
+  Widget _buildSummary(BuildContext context, BoxConstraints box) {
+    final theme = Theme.of(context);
+    final secondary = theme.colorScheme.onSurfaceVariant;
+    final titleStyle = compact
+        ? theme.textTheme.titleMedium
+        : theme.textTheme.titleLarge?.copyWith(fontSize: 21);
+    final caption = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('待关联订单', style: titleStyle),
+        const SizedBox(width: 4),
+        MiuixIcon(
+          vector: MiuixIcons.os4.chevronForward,
+          key: const ValueKey('home-assistant-action-mark'),
+          size: compact ? 13 : 16,
+          tint: secondary,
+        ),
+      ],
+    );
+    final value = Text(
+      '$count',
+      style: AppTypography.amount(
+        context,
+        fontSize: compact ? 40 : 64,
+      ).copyWith(height: 1.06, letterSpacing: -1.3),
+    );
+    final unit = Text('笔', style: titleStyle);
+    final storeStyle = theme.textTheme.bodyLarge?.copyWith(
+      color: secondary,
+      fontSize: compact ? 14 : 17,
+      height: 1.3,
+    );
+    final stores = Text('$shops 家店铺', style: storeStyle);
 
-  const _FilingGauge(
-    this.fraction, {
-    required this.dark,
-    required this.contrast,
-  });
-  final double fraction;
-  final bool dark;
-  final bool contrast;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final d = size.shortestSide;
-    final r = d * .425;
-    final stroke = d * .065;
-    final center = size.center(Offset.zero);
-    final rect = Rect.fromCircle(center: center, radius: r);
-    final pen = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = stroke
-      ..color = contrast
-          ? (dark ? const Color(0xFF50535A) : const Color(0xFFB6C3D3))
-          : (dark ? const Color(0xFF36475A) : const Color(0xFFD6E8FA));
-    canvas.drawArc(rect, start, length, false, pen);
-    if (fraction > 0) {
-      final progress = fraction * length;
-      final shader = SweepGradient(
-        startAngle: 0,
-        endAngle: progress + .12,
-        transform: const GradientRotation(start - .06),
-        colors: dark
-            ? const [Color(0xFF2774FF), Color(0xFF39AEFF), Color(0xFF6DF3EE)]
-            : const [Color(0xFF2254FF), Color(0xFF0F97FF), Color(0xFF17D4DB)],
-      ).createShader(rect);
-      if (!contrast) {
-        canvas.drawArc(
-          rect.shift(const Offset(0, 3)),
-          start,
-          progress,
-          false,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = stroke * .95
-            ..color = const Color(0x40379FFA)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-        );
-      }
-      canvas.drawArc(rect, start, progress, false, pen..shader = shader);
-      final angle = start + progress;
-      final end = center + Offset(math.cos(angle), math.sin(angle)) * r;
-      canvas.drawCircle(end, stroke * .27, Paint()..color = Colors.white);
-    }
-    final tick = Paint()..strokeCap = StrokeCap.round;
-    for (var i = 0; i <= 50; i++) {
-      final a = start + length * i / 50;
-      final v = Offset(math.cos(a), math.sin(a));
-      final major = i % 5 == 0;
-      tick
-        ..color = (dark ? Colors.white : const Color(0xFF275386)).withValues(
-          alpha: major ? .46 : .22,
-        )
-        ..strokeWidth = major ? 1.4 : .85;
-      canvas.drawLine(
-        center + v * (.478 * d),
-        center + v * ((major ? .5 : .489) * d),
-        tick,
-      );
-    }
+    final scale = AppTypography.accessibilityScaleOf(context);
+    final artSize = compact
+        ? (box.maxWidth >= 228 && scale <= 1.3 ? 68.0 : 0.0)
+        : (box.maxWidth / 3).clamp(72.0, 136.0);
+    final stacked =
+        !compact &&
+        ((box.maxWidth - artSize - 10) / scale < 180 ||
+            count >= 1000 ||
+            shops >= 100);
+    final amount = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        value,
+        Padding(
+          padding: EdgeInsets.only(
+            left: 4,
+            bottom: MediaQuery.textScalerOf(context).scale(compact ? 4 : 9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              unit,
+              if (!stacked) ...[
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
+                  child: Text('·', style: storeStyle),
+                ),
+                stores,
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+    final text = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(fit: BoxFit.scaleDown, child: caption),
+        SizedBox(height: compact ? 4 : 6),
+        FittedBox(fit: BoxFit.scaleDown, child: amount),
+        if (stacked)
+          FittedBox(fit: BoxFit.scaleDown, child: stores)
+        else if (!compact)
+          const SizedBox(height: 4),
+      ],
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: compact
+              ? SizedBox(
+                  height: 96,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: text,
+                  ),
+                )
+              : text,
+        ),
+        if (artSize > 0) ...[
+          const SizedBox(width: 10),
+          ReceiptIllustration(size: artSize),
+        ],
+      ],
+    );
   }
-
-  @override
-  bool shouldRepaint(_FilingGauge oldDelegate) =>
-      fraction != oldDelegate.fraction ||
-      dark != oldDelegate.dark ||
-      contrast != oldDelegate.contrast;
 }
 
 class _ExportTool extends StatelessWidget {
