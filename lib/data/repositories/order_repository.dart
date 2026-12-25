@@ -5,6 +5,7 @@ import '../datasources/database/database_helper.dart';
 import '../datasources/database/invoice_order_relation_table.dart';
 import '../datasources/database/order_table.dart';
 import '../services/ledger_coordinator.dart';
+import '../services/receipt_media.dart';
 import '../models/order.dart';
 import '../models/uninvoiced_shop_summary.dart';
 
@@ -36,15 +37,22 @@ class OrderRepository {
     () async => OrderTable(database: await _database).insert(order),
   );
 
-  Future<int> update(Order order) => LedgerCoordinator.write(
-    () async => OrderTable(
-      database: await _database,
-    ).update(order.copyWith(updatedAt: DateTime.now().toIso8601String())),
-  );
+  Future<int> update(Order order) => LedgerCoordinator.write(() async {
+    final db = await _database;
+    return ReceiptMedia.change(
+      db,
+      'orders',
+      order.id,
+      (tx) => OrderTable(
+        database: tx,
+      ).update(order.copyWith(updatedAt: DateTime.now().toIso8601String())),
+      replacement: order.imagePath,
+    );
+  });
 
   Future<int> delete(int id) => LedgerCoordinator.write(() async {
     final db = await _database;
-    return db.transaction((transaction) async {
+    return ReceiptMedia.change(db, 'orders', id, (transaction) async {
       final count = await OrderTable(database: transaction).delete(id);
       if (count > 0) {
         await InvoiceOrderRelationTable(
@@ -56,7 +64,13 @@ class OrderRepository {
   });
 
   Future<int> deleteAll() => LedgerCoordinator.write(
-    () async => OrderTable(database: await _database).deleteAll(),
+    () async => ReceiptMedia.change(
+      await _database,
+      'orders',
+      null,
+      (tx) => OrderTable(database: tx).deleteAll(),
+      all: true,
+    ),
   );
 
   /// Get an order by ID

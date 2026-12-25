@@ -6,6 +6,7 @@ import '../datasources/database/invoice_table.dart';
 import '../datasources/database/invoice_order_relation_table.dart';
 import '../models/invoice.dart';
 import '../services/ledger_coordinator.dart';
+import '../services/receipt_media.dart';
 
 /// Invoice repository
 /// Provides data access methods for invoices using the invoice table
@@ -59,7 +60,9 @@ class InvoiceRepository {
   Future<int> update(Invoice invoice, {List<int>? orderIds}) =>
       LedgerCoordinator.write(() async {
         final db = await _database;
-        return db.transaction((transaction) async {
+        return ReceiptMedia.change(db, 'invoices', invoice.id, (
+          transaction,
+        ) async {
           final count = await InvoiceTable(database: transaction).update(
             invoice.copyWith(updatedAt: DateTime.now().toIso8601String()),
           );
@@ -71,7 +74,7 @@ class InvoiceRepository {
           }
 
           return count;
-        });
+        }, replacement: invoice.imagePath);
       });
 
   /// Delete an invoice by ID
@@ -79,7 +82,7 @@ class InvoiceRepository {
   /// but linked orders will NOT be deleted - they remain independent.
   Future<int> delete(int id) => LedgerCoordinator.write(() async {
     final db = await _database;
-    return db.transaction((transaction) async {
+    return ReceiptMedia.change(db, 'invoices', id, (transaction) async {
       final count = await InvoiceTable(database: transaction).delete(id);
       if (count > 0) {
         await InvoiceOrderRelationTable(
@@ -91,7 +94,13 @@ class InvoiceRepository {
   });
 
   Future<int> deleteAll() => LedgerCoordinator.write(
-    () async => InvoiceTable(database: await _database).deleteAll(),
+    () async => ReceiptMedia.change(
+      await _database,
+      'invoices',
+      null,
+      (tx) => InvoiceTable(database: tx).deleteAll(),
+      all: true,
+    ),
   );
 
   /// Get an invoice by ID

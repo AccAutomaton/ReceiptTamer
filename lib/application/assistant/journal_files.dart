@@ -101,11 +101,23 @@ Future<void> _finishFile(Database db, Directory root, String op) async {
 }
 
 Future<void> _reconcile(Database db, Directory root, DateTime now) async {
-  await db.delete(
+  final cutoff = now.subtract(_lifetime).millisecondsSinceEpoch;
+  final expired = <String>{};
+  for (final row in await db.query(
     _table,
-    where: 'at_ms<?',
-    whereArgs: [now.subtract(_lifetime).millisecondsSinceEpoch],
-  );
+    columns: ['payload'],
+    where: "at_ms<? AND kind IN ('order','invoice')",
+    whereArgs: [cutoff],
+  )) {
+    try {
+      final payload = jsonDecode(row['payload'] as String);
+      if (payload case {'row': {'image_path': String path}}) expired.add(path);
+    } on FormatException {
+      // Malformed legacy records do not identify a safe file to remove.
+    }
+  }
+  await db.delete(_table, where: 'at_ms<?', whereArgs: [cutoff]);
+  await ReceiptMedia.reclaim(db, expired, directory: root);
   final dir = _archive(root);
   if (!await dir.exists()) return;
   final valid = RegExp(
