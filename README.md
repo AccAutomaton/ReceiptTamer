@@ -1,46 +1,58 @@
 <div align="center">
   <img src="assets/icon.png" width="104" alt="ReceiptTamer 应用图标">
   <h1>ReceiptTamer</h1>
-  <p>把餐饮订单与电子发票，整理成一套可交付的报销材料。</p>
+  <p>把外卖订单截图和电子发票整理成报销材料。</p>
   <p>
-    <img src="https://img.shields.io/badge/version-1.0.0-2B716C" alt="Version 1.0.0">
-    <img src="https://img.shields.io/badge/platform-Android%207.0%2B-2B716C" alt="Android 7.0+">
+    <a href="https://github.com/AccAutomaton/ReceiptTamer/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/version-2.0.0-1264DB" alt="Version 2.0.0"></a>
+    <img src="https://img.shields.io/badge/platform-Android%207.0%2B-1264DB" alt="Android 7.0+">
     <img src="https://img.shields.io/badge/architecture-arm64--v8a-52686A" alt="arm64-v8a">
     <img src="https://img.shields.io/badge/Flutter-3.50-52686A" alt="Flutter 3.50">
   </p>
+  <p>
+    <a href="https://github.com/AccAutomaton/ReceiptTamer/releases/download/v2.0.0/receipt-tamer-v2.0.0.apk"><strong>下载 Android 安装包</strong></a> ·
+    <a href="https://github.com/AccAutomaton/ReceiptTamer/releases/tag/v2.0.0">更新说明</a> ·
+    <a href="assets/docs/privacy_policy.md">隐私政策</a>
+  </p>
 </div>
 
-ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料整理工具。它把订单截图、电子发票、订单—发票关联和报销材料生成整合为一条完整流程，一次可生成用餐证明 PDF、发票合集 PDF 与用餐明细 XLSX。
+ReceiptTamer 可以把一家店分几次下的订单关联到同一张发票，分别核对实付金额和开票金额，生成**用餐证明 PDF、发票合集 PDF 和用餐明细 XLSX**。无需注册，手工录入、查账、关联和导出都能离线完成。
 
-无需注册 ReceiptTamer 账号。手工录入、查找、关联和导出可离线完成。需要识别时，可选本地模型或配置云端模型，保存前可逐项核对。
+**2.0 新增对话助手。** 把多张截图和多份 PDF 一起分享给 ReceiptTamer，选择「通过助手录入」。文件先进入输入框，点发送后助手才开始处理。你可以让它查重、录入、查账或匹配发票，也可以继续从首页右上角的加号手工录入。
 
 ## 应用截图
 
-下列截图展示已发布的 v1.0.0，使用虚构演示数据。当前开发版的界面与入口变化见下文。
-
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/01-home-workbench.png" width="230" alt="ReceiptTamer 首页工作台"><br><sub>首页工作台</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/02-order-ledger.png" width="230" alt="ReceiptTamer 订单列表"><br><sub>订单连续账页</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/03-invoice-ledger.png" width="230" alt="ReceiptTamer 发票列表"><br><sub>发票连续账页</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/04-unlinked-orders.png" width="230" alt="ReceiptTamer 待关联发票订单"><br><sub>待关联发票订单</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/05-reimbursement-selection.png" width="230" alt="ReceiptTamer 报销范围选择"><br><sub>按订单选择报销范围</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/06-export-options.png" width="230" alt="ReceiptTamer 导出选项"><br><sub>三类材料与导出选项</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/07-export-result.png" width="230" alt="ReceiptTamer 导出完成页"><br><sub>材料生成与分享</sub></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/AccAutomaton/ReceiptTamer/v1.0.0/docs/screenshots/08-settings.png" width="230" alt="ReceiptTamer 设置页"><br><sub>模型、数据与应用设置</sub></td>
+    <td align="center" width="25%"><img src="test/goldens/baselines/home-feed-android_regular-light-1.0.png" alt="首页显示待关联订单和最近订单"><br><sub>首页</sub></td>
+    <td align="center" width="25%"><img src="test/goldens/baselines/relief-shell-android_regular-light-1.0.png" alt="按月查看订单和关联状态"><br><sub>订单</sub></td>
+    <td align="center" width="25%"><img src="test/goldens/baselines/invoice-shell-android_regular-light-1.0.png" alt="按月查看发票和关联订单数"><br><sub>发票</sub></td>
+    <td align="center" width="25%"><img src="test/goldens/baselines/reimbursement-android_regular-light-1.0.png" alt="选择报销订单时一同带入同票订单"><br><sub>报销</sub></td>
   </tr>
 </table>
 
-## 从截图到报销材料
+以上为演示数据。还可以查看[助手](test/goldens/baselines/assistant-android_regular-light-1.0.png)、[关联检查](test/goldens/baselines/reimbursement-check-android_regular-light-1.0.png)和[快捷导出](test/goldens/baselines/quick-invoices-android_regular-light-1.0.png)。
 
-1. **导入订单**：从相册、相机或 Android 分享菜单加入外卖订单截图。
-2. **录入并核对**：手工填写，或用本地/云端模型提取店铺、金额、日期、餐时和订单号。
-3. **导入发票**：保存发票图片或 PDF，并录入发票号码、开票日期、价税合计和销售方。
-4. **建立关联**：一张发票可关联多笔订单，每笔订单最多归属一张发票。
-5. **选择报销范围**：既可按订单选择，也可按发票选择；筛选不会悄悄丢掉范围外的已选项。
-6. **生成与交付**：一次生成三类材料，逐项打开、预览、分享、重试，或按需打包 ZIP。
+## 第一次使用
+
+### 通过助手整理
+
+在底部「助手」中选择「模型供应商」并连接支持工具调用的云端模型。点输入框左侧的加号，选择「拍照」「照片」或「文件」。也可以从其他应用分享图片和 PDF。
+
+| 想做的事 | 可以这样说 |
+| --- | --- |
+| 先检查附件 | 只查重，列出已经录过的订单，先不要入库。 |
+| 批量录入 | 把新订单和发票录进去，试着关联，拿不准的先问我。 |
+| 找同店合开的发票 | 这张票可能合开了几笔午餐，实付含配送费，帮我找出对应的订单。 |
+| 报销前检查 | 查一下上个月还有哪些订单没关联发票，按店铺列出来。 |
+
+**只发附件也会触发入账。** 助手会尝试查重、保存和关联。只想检查时，请在发送前写明「仅预览」或「只查重」。查询结果可以展开查看，写入记录旁的回滚按钮可以撤销该步及后续写入。
+
+### 手工录入与报销
+
+1. 在首页点「＋」，选择「添加订单」或「添加发票」。可以手填，也可以先识别再核对。
+2. 在发票详情中关联订单，或从首页「待关联订单」按店铺批量处理。每笔订单最多关联一张发票。
+3. 打开「报销」，按订单或发票选择范围。按订单导出时可点「检查关联」核对漏项，留意同一张发票带入的其他订单。
+4. 点「下一步」选择材料。生成后可逐项预览、分享、重试，或将成功项打包为 ZIP。
 
 ## 核心能力
 
@@ -49,11 +61,11 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 - 按业务日期组织连续月份账页，支持搜索、今日/月度筛选和关联状态筛选。
 - 首页集中展示订单、发票、待关联订单和最近收录记录。
 - 发票支持图片与 PDF 附件，并可关联一笔或多笔订单。
-- “待关联发票订单”按店铺汇总未关联订单，可批量选择后直接新建发票并写入关联。
+- 「待关联订单」按店铺汇总未关联订单，可批量选择后直接新建发票并写入关联。
 - 跨发票转移订单时，会展示原发票、目标发票、受影响订单和金额，并要求二次确认。
 - 保存前按附件内容、订单号/发票号，以及商家或销售方＋日期＋金额分级提示重复记录；应用不会未经确认自动删除数据。
 
-### 三种录入方式
+### 手工表单的三种录入方式
 
 | 方式 | 数据处理 | 适合场景 |
 |---|---|---|
@@ -63,9 +75,9 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 
 ### 助手与模型供应商
 
-底部导航依次为首页、订单、助手、发票、报销。通用新增移到首页齿轮左侧，仍可接着处理分享资料、添加订单或发票。
+助手在本机运行 `dart_agent_core`，由已连接的云端模型按需调用账本工具。表单的本地识别可以独立使用。
 
-- 进入「助手 → 模型供应商」或「设置 → 模型管理」。可手动填写模型 ID，连接后也能从可用模型列表中切换。
+- 从助手顶部的「模型供应商」或「设置 → 模型管理」进入配置页。连接后，助手顶部显示当前模型名称或 ID。可手动填写模型 ID，也可从供应商返回的列表中选择。
 - 使用 DeepSeek 时打开 [DeepSeek 官方密钥页](https://platform.deepseek.com/api_keys)。用浏览器登录并创建专用 API Key，返回应用选择「粘贴并连接」或手动输入。验证只查询模型和账户余额，应用不会读取登录密码。
 - 通过「拍照」「照片」「文件」添加图片或 PDF，可多选并混合发送。系统分享可选择「通过助手录入」。在「设置 → 共享文件接收方式」选择「助手」后，文件直接放入草稿，仍需点发送。
 - 发送消息后，当前模型可接收文字、支持的图片、PDF 提取文字、相关上下文和工具查询结果。单独发送附件表示委托助手整理、查重、入库并尝试关联。仅需核对时请写明「只查重」或「仅预览」。助手可以直接操作账本，不逐份询问。
@@ -77,16 +89,18 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 - 仅 DeepSeek 官方连接显示账户余额。本机用量按当前连接统计今日和本月的请求，仅对默认官方模型按[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)估算已确认的费用。未确认的请求单列，完整账单以平台为准。
 - 旧云端配置默认停用，只有已选用 DeepSeek 官方端点的密钥可以经确认复用。可删除旧连接。断开会移除本机密钥，在官网才能撤销已签发的密钥。
 
-可识别字段包括：
+### 单据识别
 
-- 订单：店铺名称、实付金额、下单时间、订单号，并根据时间辅助归类早餐、午餐或晚餐。
-- 发票：发票号码、开票日期、价税合计、销售方名称。
+- 订单可提取店铺名称、实付金额、下单时间和订单号，并根据时间辅助归类早餐、午餐或晚餐。
+- 发票可提取发票号码、开票日期、价税合计和销售方名称。
 
-所有字段都可以手工修改。发票图片和文本型 PDF 可用于识别；扫描件或图片型 PDF 目前可以保存、预览和导出，但不支持直接 OCR 识别。
+所有字段均可手工修改。表单和助手优先从 PDF 提取文字。单页扫描件没有可用文字时，会在设备上尝试 OCR。多页扫描件可拆分后识别或手工录入。助手只在各页票号一致、字段无冲突时将多页 PDF 作为一张发票自动录入。
 
 ### 一票多单与金额分配
 
 一张发票可以对应多笔订单，但一笔订单只能归属一张发票。导出时，ReceiptTamer 会按关联订单金额比例分配发票金额，并保证各笔分配额的汇总与发票总额一致。
+
+例如，两笔订单各实付 20 元，其中包含配送费，餐厅合开了 36 元的发票。明细中每笔分配 18 元，实付总额仍为 40 元，开票总额为 36 元。
 
 用餐证明会为一票多单明确显示“本单分配额 / 整票额”。即使只从某笔订单发起快捷导出，金额分配仍以该发票的全部关联订单为基数，避免不同入口产生不同结果。
 
@@ -95,10 +109,10 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 | 材料 | 格式与内容 |
 |---|---|
 | 用餐证明 | A4 PDF，每页以 2×2 排列四张订单截图，标注日期、餐时和金额 |
-| 发票合集 | A4 PDF，每页两张发票；图片自动适配方向，PDF 附件取首页渲染后合并，可附备注和关联订单时间 |
+| 发票合集 | A4 PDF，每页最多排两个原件页。图片自动适配方向，多页 PDF 可选全部页或每份仅首页，备注和订单时间只标在每份首页 |
 | 用餐明细 | XLSX，按日期及早餐/午餐/晚餐汇总订单实付、发票分配额和总计 |
 
-生成前会检查全部所选附件是否存在且非空；如果后续图片解码或 PDF 渲染失败，对应材料会明确标记失败并可按原选择重试。多种材料一起生成时，每一项都独立记录成功或失败；成功项可打开、预览或分享。
+两类 PDF 分别检查各自所需的原件。明细表根据账本生成，导出时分别核对实付与开票总额。如果旧数据缺少订单日期或餐时，可从失败项进入订单详情补齐。每项材料独立记录结果，成功项可打开、预览或分享，失败项可单独重试。修改账本后请重新生成材料。
 
 ## 数据、隐私与备份
 
@@ -110,7 +124,7 @@ ReceiptTamer 是一款面向个人餐饮、外卖报销场景的 Android 资料�
 - 应用未集成广告、行为分析或推送 SDK。
 - 网络用于检查更新、下载可选本地模型、验证和刷新连接，以及用户确认的云端请求。
 
-生成材料、备份和手动导出的日志包位于公共下载目录，因此卸载应用后这些文件不会被系统自动删除：
+生成的报销材料、备份和手动导出的日志包位于公共下载目录。卸载应用后这些文件仍会保留。
 
 ```text
 Download/ReceiptTamer/
@@ -139,54 +153,39 @@ backup.zip
 
 备份不包含云端 API key、本地模型、应用偏好、日志、缓存或已经导出的报销材料。
 
-ReceiptTamer 会校验 ZIP 结构、清单计数、SQLite 完整性、外键、数据库版本、必需表列和附件完整性。你可以选择：
+还原前，ReceiptTamer 会检查 ZIP 结构、清单计数、SQLite 完整性、外键、数据库版本、必需表列、业务字段和附件。
 
 - **覆盖还原**：经过隔离暂存、完整复验和原子替换后，用备份数据替换当前数据。
 - **增量还原**：保留当前数据，按记录指纹跳过已导入内容；关系冲突保留现有关系并给出警告。
 
 ## 安装与使用要求
 
-当前正式产物仅支持：
+本次正式版提供简体中文界面，适用于 **Android 7.0（API 24）及以上的 64 位 ARM 设备**（`arm64-v8a`）。
 
-- Android 7.0（API 24）及以上。
-- 64 位 ARM 设备（`arm64-v8a`）。
-- 简体中文界面。
+从 [GitHub Releases](https://github.com/AccAutomaton/ReceiptTamer/releases/tag/v2.0.0) 下载 `receipt-tamer-v2.0.0.apk`。首次安装时，Android 可能要求允许当前文件管理器或浏览器安装应用。
 
-前往 [GitHub Releases](https://github.com/AccAutomaton/ReceiptTamer/releases) 下载最新的 `app-release.apk`。首次侧载 APK 时，Android 可能要求你允许当前文件管理器或浏览器安装未知应用；请只从本仓库的 Release 页面下载安装包。
+从 1.0.0 升级时，建议先在「设置 → 备份与还原」创建备份，再直接覆盖安装，保留现有账本。升级后如需继续使用云端模型，请在「设置 → 模型管理」检查连接。
 
 应用支持跟随系统浅色/暗色主题、edge-to-edge 系统栏、文字缩放和减少动态效果设置。
 
 ## 技术实现
 
-ReceiptTamer 使用分层的 Flutter/Android 架构：
-
-```text
-Flutter UI + GoRouter
-        ↓
-Riverpod Notifier
-        ↓
-Repository + 业务 Service
-   ├─ SQLite / 本地附件
-   ├─ PDF、XLSX、备份与归档
-   ├─ MethodChannel → Kotlin/C++ → RapidOCR / MNN
-   └─ DeepSeekAdapter → DeepSeek 或自定义兼容 API（由用户主动连接并授权）
-```
-
-主要技术：
-
-- Flutter 3.50、Dart 3.14、Material 3、GoRouter。
+- Flutter 3.50、Dart 3.14、flutter_miuix、GoRouter。
+- dart_agent_core 3.0.0 在本机调度助手工具、管理上下文和处理流式响应。DeepSeekAdapter 连接 DeepSeek 或用户配置的兼容服务。
 - Riverpod 3、Freezed、JSON Serializable。
 - SQLite / sqflite，当前数据库版本为 3。
-- Syncfusion PDF、XlsIO 与 DatePicker 用于材料生成和日期选择。
+- Syncfusion PDF 与 XlsIO 生成报销材料。
 - pdfrx / PDFium 用于发票 PDF 预览、渲染和字体兜底。
 - RapidOcrAndroidOnnx / ONNX Runtime、MNN、Qwen3.5-0.8B。
 - Kotlin、C++、JNI 与 Flutter MethodChannel 负责 Android 原生桥接。
-- Android 10+ 通过 MediaStore 保存公共下载文件。
+- 从 Android 10 起通过 MediaStore 保存到公共下载目录。Android 7–9 按需申请存储权限。
 
 ### 项目结构
 
 ```text
 lib/
+├── application/
+│   └── assistant/   # 对话、账本工具、上下文与回滚
 ├── core/            # 常量、日志、主题和通用工具
 ├── data/
 │   ├── models/      # 订单、发票、关系及导出模型
@@ -230,7 +229,7 @@ flutter run
 flutter build apk --release --target-platform android-arm64
 ```
 
-运行测试：
+### 自动化测试
 
 ```powershell
 flutter test
@@ -259,8 +258,8 @@ flutter test -d "设备编号" integration_test/deepseek_storage_test.dart
 </details>
 
 <details>
-  <summary><strong>为什么扫描版 PDF 发票无法识别？</strong></summary>
-  <p>当前 PDF 识别只支持可以提取文字的文本型 PDF。扫描版或图片型 PDF 仍可保存、预览、关联和导出；如需识别，可先将发票作为图片导入。</p>
+  <summary><strong>多页 PDF 是一张发票还是多张发票？</strong></summary>
+  <p>同一张发票跨多页时，可保留完整原件。一个文件含有多张不同发票时，请按发票拆分再录入。多页扫描件可拆成单页识别，或手工核对后保存。</p>
 </details>
 
 <details>
