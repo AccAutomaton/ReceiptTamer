@@ -124,7 +124,6 @@ class HyperToggleRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.title,
-    this.leading,
     this.contentPadding,
   }) : check = false;
   const HyperToggleRow.check({
@@ -133,10 +132,8 @@ class HyperToggleRow extends StatelessWidget {
     required this.onChanged,
     required this.title,
     this.contentPadding,
-  }) : check = true,
-       leading = null;
+  }) : check = true;
   final Widget title;
-  final Widget? leading;
   final bool value;
   final bool check;
   final ValueChanged<bool>? onChanged;
@@ -164,7 +161,7 @@ class HyperToggleRow extends StatelessWidget {
                         : (v) => change(v ?? false),
                   ),
                 )
-              : leading,
+              : null,
           trailing: check
               ? null
               : ExcludeSemantics(

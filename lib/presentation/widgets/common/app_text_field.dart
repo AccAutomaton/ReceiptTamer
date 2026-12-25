@@ -869,43 +869,12 @@ class AppSelectField<T> extends StatelessWidget {
     int selected,
     List<String> labels,
   ) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final result = await showGlassContentBottomSheet<int>(
+    final result = await showGlassChoiceSheet(
       context: context,
-      isScrollControlled: true,
-      builder: (sheet) => SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (label != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  label!,
-                  style: Theme.of(sheet).textTheme.titleLarge,
-                ),
-              ),
-            for (var i = 0; i < options.length; i++)
-              Semantics(
-                container: true,
-                excludeSemantics: true,
-                button: true,
-                label: labels[i],
-                selected: selected == i,
-                onTap: () => Navigator.pop(sheet, i),
-                child: HyperPreference(
-                  title: Text(labels[i]),
-                  leading: leadingBuilder?.call(options[i]),
-                  trailing: i == selected
-                      ? const HyperIcon(Icons.check_rounded)
-                      : null,
-                  selected: selected == i,
-                  onTap: () => Navigator.pop(sheet, i),
-                ),
-              ),
-          ],
-        ),
-      ),
+      title: label,
+      labels: labels,
+      selected: selected,
+      leadingBuilder: (i) => leadingBuilder?.call(options[i]),
     );
     if (context.mounted && result != null) onChanged?.call(options[result]);
   }

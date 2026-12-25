@@ -5,6 +5,7 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -257,22 +258,76 @@ void main() {
     });
   }
 
-  testWidgets('设置开关可以开启和撤销分享时默认用助手', (tester) async {
+  testWidgets('共享文件接收方式位于模型与数据末行，取消和重选不更改偏好', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 915);
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(_testApp(enableBackgroundInitialization: false));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-settings-action')));
     await tester.pumpAndSettle();
-    final toggle = find.text('分享时默认用助手');
-    expect(toggle.hitTestable(), findsOneWidget);
-    for (final enabled in [true, false]) {
-      await tester.tap(toggle);
+    final title = find.text('共享文件接收方式');
+    final preference = find.byType(MiuixGlassDropdownPreference);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      tester.getTopLeft(title).dy,
+      greaterThan(tester.getBottomLeft(find.text('数据清理')).dy),
+    );
+    expect(
+      tester.getBottomLeft(title).dy,
+      lessThan(tester.getTopLeft(find.text('应用信息')).dy),
+    );
+    expect(
+      find.descendant(of: preference, matching: find.text('手动选择')),
+      findsOneWidget,
+    );
+    final row = find.semantics.byLabel('共享文件接收方式');
+    expect(row.evaluate().single.getSemanticsData().value, '手动选择');
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    final choices = find.byType(MiuixGlassPopupItem);
+    expect(
+      tester.widgetList<MiuixGlassPopupItem>(choices).map((item) => item.text),
+      ['手动选择', '助手'],
+    );
+    expect(tester.widget<MiuixGlassPopupItem>(choices.first).selected, isTrue);
+    expect(
+      tester.getRect(choices.first).overlaps(tester.getRect(title)),
+      isFalse,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(choices, findsNothing);
+    expect(prefs.containsKey('share_to_assistant'), isFalse);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    await tester.tap(choices.first);
+    await tester.pumpAndSettle();
+    expect(prefs.containsKey('share_to_assistant'), isFalse);
+    for (final (label, enabled) in [('助手', true), ('手动选择', false)]) {
+      await tester.tap(title);
       await tester.pumpAndSettle();
-      expect(ShareHandlerService().preferAssistant.value, enabled);
-      expect(
-        (await SharedPreferences.getInstance()).getBool('share_to_assistant'),
-        enabled,
+      await tester.tap(
+        find.descendant(of: choices, matching: find.text(label)),
       );
+      await tester.pumpAndSettle();
+      expect(choices, findsNothing);
+      expect(
+        find.descendant(of: preference, matching: find.text(label)),
+        findsOneWidget,
+      );
+      expect(ShareHandlerService().preferAssistant.value, enabled);
+      expect(prefs.getBool('share_to_assistant'), enabled);
     }
+    tester.semantics.tap(row);
+    await tester.pumpAndSettle();
+    final assistant = find.semantics.byLabel('助手');
+    expect(assistant, findsOneWidget);
+    tester.semantics.tap(assistant);
+    await tester.pumpAndSettle();
+    expect(row.evaluate().single.getSemanticsData().value, '助手');
+    expect(prefs.getBool('share_to_assistant'), isTrue);
+    await ShareHandlerService().setPreferAssistant(false);
     await _unmountApp(tester);
   });
 

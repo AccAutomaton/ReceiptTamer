@@ -63,6 +63,51 @@ Future<T?> showGlassContentBottomSheet<T>({
   );
 }
 
+/// Scrollable, independently focusable alternatives to a floating dropdown.
+Future<int?> showGlassChoiceSheet({
+  required BuildContext context,
+  required List<String> labels,
+  required int selected,
+  String? title,
+  Widget? Function(int)? leadingBuilder,
+}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showGlassContentBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) => SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+            ),
+          for (var i = 0; i < labels.length; i++)
+            Semantics(
+              container: true,
+              excludeSemantics: true,
+              button: true,
+              label: labels[i],
+              selected: selected == i,
+              onTap: () => Navigator.pop(sheet, i),
+              child: HyperPreference(
+                title: Text(labels[i]),
+                leading: leadingBuilder?.call(i),
+                trailing: i == selected
+                    ? const HyperIcon(Icons.check_rounded)
+                    : null,
+                selected: selected == i,
+                onTap: () => Navigator.pop(sheet, i),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 class GlassBottomSheet extends StatelessWidget {
   const GlassBottomSheet({
     super.key,

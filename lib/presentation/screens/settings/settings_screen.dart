@@ -14,16 +14,17 @@ import 'package:receipt_tamer/data/services/update_preferences.dart';
 import 'package:receipt_tamer/data/services/update_service.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_action.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_icon.dart';
+import 'package:receipt_tamer/presentation/hyper/hyper_input.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_press.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_preference.dart';
 import 'package:receipt_tamer/presentation/hyper/hyper_progress.dart';
-import 'package:receipt_tamer/presentation/hyper/hyper_toggle.dart';
 import 'package:receipt_tamer/presentation/hyper/preference_page.dart';
 import 'package:receipt_tamer/presentation/screens/export/saved_files_screen.dart';
 import 'package:receipt_tamer/presentation/utils/project_links.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_card.dart';
 import 'package:receipt_tamer/presentation/widgets/common/app_notice.dart';
 import 'package:receipt_tamer/presentation/widgets/common/feature_icon.dart';
+import 'package:receipt_tamer/presentation/widgets/common/glass_bottom_sheet.dart';
 import 'package:receipt_tamer/presentation/widgets/common/receipt_icon.dart';
 import 'package:receipt_tamer/presentation/widgets/common/update_dialog.dart';
 import 'package:receipt_tamer/presentation/widgets/settings/backup_dialog.dart';
@@ -141,7 +142,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Future<void> _setShareDefault(bool value) async {
-    if (_savingShare) return;
+    if (_savingShare || value == _inbox.preferAssistant.value) return;
     setState(() => _savingShare = true);
     final saved = await _inbox.setPreferAssistant(value);
     if (!mounted) return;
@@ -235,22 +236,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             icon: Icons.memory,
             onTap: () => context.push('/settings/model-management'),
           ),
-          ValueListenableBuilder(
-            valueListenable: _inbox.preferAssistant,
-            builder: (context, enabled, _) => HyperToggleRow(
-              title: const Text('分享时默认用助手'),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 5,
-              ),
-              leading: const FeatureIcon(
-                Icons.share_outlined,
-                color: FeatureIcon.orange,
-              ),
-              value: enabled,
-              onChanged: _savingShare ? null : _setShareDefault,
-            ),
-          ),
           _row(
             title: '存储管理',
             hint: '存储占用、缓存与数据',
@@ -271,6 +256,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             icon: Icons.cleaning_services_outlined,
             color: FeatureIcon.orange,
             onTap: () => context.push('/settings/cleanup'),
+          ),
+          ValueListenableBuilder(
+            valueListenable: _inbox.preferAssistant,
+            builder: _sharePreference,
           ),
         ]),
         const SizedBox(height: 13),
@@ -410,6 +399,88 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     textColor: Theme.of(context).colorScheme.onSurfaceVariant,
     insideMargin: const EdgeInsets.fromLTRB(13, 8, 12, 10),
   );
+
+  Widget _sharePreference(BuildContext context, bool assistant, Widget? _) {
+    const title = '共享文件接收方式';
+    const options = ['手动选择', '助手'];
+    final selected = assistant ? 1 : 0;
+    final scaler = MediaQuery.textScalerOf(context);
+    final mi = MiuixTheme.of(context);
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    void choose(int index) => _setShareDefault(index == 1);
+    Future<void> openAccessibleList() async {
+      final index = await showGlassChoiceSheet(
+        context: context,
+        title: title,
+        labels: options,
+        selected: selected,
+      );
+      if (mounted && index != null) choose(index);
+    }
+
+    Widget dropdown(BuildContext context, BoxConstraints bounds) {
+      // Reserve the longer value, insets, leading icon and arrows in both modes.
+      final textWidth =
+          title.length * scaler.scale(17) +
+          options.first.length * scaler.scale(14);
+      final inline = bounds.maxWidth >= textWidth + 36 + 48 + 26;
+      // The menu needs only the longer label, side padding and a checkmark.
+      final menuWidth = (options.first.length * scaler.scale(16) + 80).clamp(
+        144.0,
+        288.0,
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: ClipPath(
+          clipper: const ShapeBorderClipper(
+            shape: MiuixSquircleBorder(cornerRadius: AppRadii.card - 4),
+          ),
+          child: MiuixGlassDropdownPreference(
+            title: title,
+            items: options,
+            selectedIndex: selected,
+            showValue: inline,
+            summary: inline ? null : options[selected],
+            enabled: !_savingShare,
+            sizing: MiuixGlassPopupSizing(minWidth: 144, maxWidth: menuWidth),
+            insideMargin: const EdgeInsets.all(14),
+            startAction: const Padding(
+              padding: EdgeInsetsDirectional.only(end: 6),
+              child: FeatureIcon(Icons.inbox_outlined, color: FeatureIcon.blue),
+            ),
+            onSelectedIndexChange: choose,
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      button: true,
+      label: title,
+      value: options[selected],
+      enabled: !_savingShare,
+      onTap: _savingShare ? null : openAccessibleList,
+      child: MiuixInputHost(
+        child: MiuixTheme(
+          data: mi.copyWith(
+            colors: mi.colors.copy(onSurfaceVariantActions: muted),
+            // Miuix gives dropdown titles w500. Match the other w400 rows
+            // while keeping the value and the system bold-text adjustment.
+            fontWeightAdjustment: mi.fontWeightAdjustment - 100,
+            textStyles: mi.textStyles.copy(
+              main: mi.textStyles.main.copyWith(
+                fontWeight: FontWeight.w500,
+                height: 1.32,
+              ),
+            ),
+          ),
+          child: LayoutBuilder(builder: dropdown),
+        ),
+      ),
+    );
+  }
 
   Widget _group(List<Widget> children) => AppCard(
     padding: const EdgeInsets.symmetric(vertical: 4),
